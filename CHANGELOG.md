@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Changed
+
+- `formatter<reloco::error>` now uses `reloco::error_name()`, so every enumerator (including the new POSIX `errno` counterparts) prints its name.
+
 ## v0.5.3
 
 ## v0.5.2

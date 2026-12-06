@@ -678,7 +678,7 @@ format_to(out, "{}", reloco::masked_pointer<int>());                     // -> (
 format_to(out, "{}", reloco::masked_pointer<int>(&x));                   // -> 0x... (address)
 format_to(out, "{}", reloco::variant<int,bool>{3});                      // -> 3
 ```
-- **Notes:** `reloco::function_ref` has no formatter by design. `reloco::error` valid values: allocation_failed … page_fault (one name per enumerator, 31 cases).
+- **Notes:** `reloco::function_ref` has no formatter by design. `reloco::error` valid values: every enumerator prints its own name (taken from `reloco::error_name()`, so new reloco members, including the POSIX `errno` counterparts such as `connection_refused` or `no_space`, need no change here).
 
 ---
 

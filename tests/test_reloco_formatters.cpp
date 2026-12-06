@@ -616,6 +616,8 @@ TEST(RelocoFormattersTest, FormatsExternalVectorAndRing) {
 
 TEST(RelocoFormattersTest, FormatsMiscellaneousTypes) {
   EXPECT_EQ(microfmt::format_as<std::string>("{}", reloco::error::out_of_range), "out_of_range");
+  EXPECT_EQ(microfmt::format_as<std::string>("{}", reloco::error::connection_refused), "connection_refused");
+  EXPECT_EQ(microfmt::format_as<std::string>("{}", reloco::error::bad_message), "bad_message");
   EXPECT_EQ(microfmt::format_as<std::string>("{}", reloco::cell<int>(5)), "5");
   EXPECT_EQ(microfmt::format_as<std::string>("{}", reloco::call_location{"a.cpp", 12}), "a.cpp:12");
   EXPECT_EQ(microfmt::format_as<std::string>("{}", reloco::call_location_ref{}), "<no location>");

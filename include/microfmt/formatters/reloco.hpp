@@ -1245,111 +1245,19 @@ template <> struct formatter<reloco::type_id> {
 
 /**
  * @brief Formatter for `reloco::error`: the enum member's own name (e.g.
- * `out_of_range`), via a hand-written name table kept in sync with
- * `error.hpp`'s member list, since the enum has no name-lookup helper.
+ * `out_of_range`), taken from `reloco::error_name()` so new enumerators need
+ * no change here. A value outside the enum prints as `error(N)`.
  */
 template <> struct formatter<reloco::error> {
   constexpr void parse(format_parse_context &) noexcept {}
 
   void format(const reloco::error &val, const sink &out) const noexcept {
-    using reloco::error;
-    switch (val) {
-    case error::allocation_failed:
-      out.write("allocation_failed");
-      return;
-    case error::in_place_growth_failed:
-      out.write("in_place_growth_failed");
-      return;
-    case error::unsupported_operation:
-      out.write("unsupported_operation");
-      return;
-    case error::out_of_range:
-      out.write("out_of_range");
-      return;
-    case error::invalid_argument:
-      out.write("invalid_argument");
-      return;
-    case error::already_exists:
-      out.write("already_exists");
-      return;
-    case error::empty_pointer:
-      out.write("empty_pointer");
-      return;
-    case error::pointer_expired:
-      out.write("pointer_expired");
-      return;
-    case error::no_owner:
-      out.write("no_owner");
-      return;
-    case error::out_of_bounds:
-      out.write("out_of_bounds");
-      return;
-    case error::deadlock:
-      out.write("deadlock");
-      return;
-    case error::invalid_owner:
-      out.write("invalid_owner");
-      return;
-    case error::still_locked:
-      out.write("still_locked");
-      return;
-    case error::not_locked:
-      out.write("not_locked");
-      return;
-    case error::timed_out:
-      out.write("timed_out");
-      return;
-    case error::try_again:
-      out.write("try_again");
-      return;
-    case error::not_initialized:
-      out.write("not_initialized");
-      return;
-    case error::container_empty:
-      out.write("container_empty");
-      return;
-    case error::not_found:
-      out.write("not_found");
-      return;
-    case error::integer_overflow:
-      out.write("integer_overflow");
-      return;
-    case error::division_by_zero:
-      out.write("division_by_zero");
-      return;
-    case error::capacity_exceeded:
-      out.write("capacity_exceeded");
-      return;
-    case error::invalid_state:
-      out.write("invalid_state");
-      return;
-    case error::permission_denied:
-      out.write("permission_denied");
-      return;
-    case error::interrupted:
-      out.write("interrupted");
-      return;
-    case error::resource_exhausted:
-      out.write("resource_exhausted");
-      return;
-    case error::busy:
-      out.write("busy");
-      return;
-    case error::io_error:
-      out.write("io_error");
-      return;
-    case error::operation_canceled:
-      out.write("operation_canceled");
-      return;
-    case error::security_violation:
-      out.write("security_violation");
-      return;
-    case error::page_fault:
-      out.write("page_fault");
+    const microfmt::string_view name{reloco::error_name(val)};
+    if (name == "unknown") {
+      microfmt::format_to(out, "error({})", static_cast<int>(val));
       return;
     }
-    // Defensive fallback for members added to `reloco::error` without a matching case above.
-    microfmt::format_to(out, "error({})", static_cast<int>(val));
+    out.write(name);
   }
 };
 

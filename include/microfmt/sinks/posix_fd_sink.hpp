@@ -76,7 +76,7 @@ public:
       if (written < 0 && errno == EINTR) {
         continue;
       }
-      if (written < 0 && policy_ == posix_fd_policy::retry && (errno == EAGAIN || errno == EWOULDBLOCK)) {
+      if (written < 0 && policy_ == posix_fd_policy::retry && would_block(errno)) {
         continue;
       }
       dropped_ += data.size();
@@ -91,6 +91,15 @@ public:
   [[nodiscard]] int fd() const noexcept { return fd_; }
 
 private:
+  // EAGAIN and EWOULDBLOCK are the same value on most systems, which `-Wlogical-op` rejects when or-ed directly.
+  static constexpr bool would_block(int err) noexcept {
+#if EAGAIN != EWOULDBLOCK
+    return err == EAGAIN || err == EWOULDBLOCK;
+#else
+    return err == EAGAIN;
+#endif
+  }
+
 #if !defined(_WIN32)
   // bridges to the C `write(2)` API, which takes a raw pointer.
   RELOCO_BEGIN_UNSAFE_CODE
