@@ -649,3 +649,101 @@ TEST(RelocoFormattersTest, FormatsWideAndFixedInts) {
   EXPECT_EQ(microfmt::format_as<std::string>("{}", n), "1267650600228229401496703205376");
   EXPECT_EQ(microfmt::format_as<std::string>("{}", reloco::fixed_uint<128>(0)), "0");
 }
+
+namespace {
+
+enum class perm : unsigned { read = 1, write = 2, exec = 4 };
+
+} // namespace
+
+template <> struct reloco::flag_set_traits<perm> {
+  static constexpr unsigned all = 7;
+};
+
+template <> struct microfmt::formatter<perm> {
+  constexpr void parse(format_parse_context &) noexcept {}
+  void format(perm p, const sink &out) const noexcept {
+    out.write(p == perm::read ? "read" : p == perm::write ? "write" : "exec");
+  }
+};
+
+TEST(RelocoFormattersTest, FormatsFlagSet) {
+  reloco::flag_set<perm> flags(perm::read);
+  flags.insert(reloco::flag_set<perm>(perm::exec));
+  EXPECT_EQ(microfmt::format_as<std::string>("{}|{}", flags, reloco::flag_set<perm>{}), "read | exec|(none)");
+}
+
+TEST(RelocoFormattersTest, FormatsOnceAndLazyCell) {
+  reloco::once_cell<int> cell;
+  EXPECT_EQ(microfmt::format_as<std::string>("{}", cell), "(uninit)");
+  ASSERT_TRUE(cell.try_set(7));
+  EXPECT_EQ(microfmt::format_as<std::string>("{}", cell), "7");
+
+  int calls = 0;
+  reloco::lazy_cell lazy([&calls] {
+    ++calls;
+    return 5;
+  });
+  EXPECT_EQ(microfmt::format_as<std::string>("{}", lazy), "(uninit)");
+  EXPECT_EQ(calls, 0);
+  EXPECT_EQ(*lazy, 5);
+  EXPECT_EQ(microfmt::format_as<std::string>("{}", lazy), "5");
+}
+
+TEST(RelocoFormattersTest, FormatsControlFlow) {
+  using flow = reloco::control_flow<int, int>;
+  EXPECT_EQ(microfmt::format_as<std::string>("{} {} {}", flow::break_with(3), flow::continue_with(4),
+                                             reloco::control_flow<int>::continue_with()),
+            "Break(3) Continue(4) Continue(())");
+}
+
+TEST(RelocoFormattersTest, FormatsTuple) {
+  reloco::tuple<int, bool> value{1, true};
+  EXPECT_EQ(microfmt::format_as<std::string>("{}", value),
+            microfmt::format_as<std::string>("{}", std::tuple<int, bool>{1, true}));
+}
+
+TEST(RelocoFormattersTest, FormatsMapAndSet) {
+  auto set = reloco::set<int>::try_create();
+  ASSERT_TRUE(set);
+  ASSERT_TRUE(set->try_insert(3));
+  ASSERT_TRUE(set->try_insert(1));
+  auto map = reloco::map<int, int>::try_create();
+  ASSERT_TRUE(map);
+  ASSERT_TRUE(map->try_insert(2, 20));
+  ASSERT_TRUE(map->try_insert(1, 10));
+  EXPECT_EQ(microfmt::format_as<std::string>("{} {}", *set, *map), "[1, 3] {1: 10, 2: 20}");
+}
+
+TEST(RelocoFormattersTest, FormatsOwningLists) {
+  auto list = reloco::list<int>::try_create();
+  ASSERT_TRUE(list);
+  ASSERT_TRUE(list->try_push_front(1));
+  ASSERT_TRUE(list->try_push_front(2));
+  auto ring = reloco::circular_list<int>::try_create();
+  ASSERT_TRUE(ring);
+  ASSERT_TRUE(ring->try_push_back(5));
+  EXPECT_EQ(microfmt::format_as<std::string>("{} {}", *list, *ring), "[2, 1] [5]");
+}
+
+TEST(RelocoFormattersTest, FormatsDigraph) {
+  auto graph = reloco::digraph::try_create();
+  ASSERT_TRUE(graph);
+  ASSERT_TRUE(graph->try_add_node());
+  ASSERT_TRUE(graph->try_add_node());
+  ASSERT_TRUE(graph->try_add_edge(0, 1));
+  EXPECT_EQ(microfmt::format_as<std::string>("{}", *graph), "digraph{nodes: 2, edges: [0->1]}");
+}
+
+TEST(RelocoFormattersTest, FormatsBytes) {
+  const std::byte raw[] = {std::byte{0xde}, std::byte{0xad}, std::byte{0x01}};
+  auto bytes = reloco::bytes::try_copy_from(reloco::span<const std::byte>(raw, 3));
+  ASSERT_TRUE(bytes);
+  EXPECT_EQ(microfmt::format_as<std::string>("{}|{}", *bytes, reloco::bytes{}), "dead01|");
+}
+
+TEST(RelocoFormattersTest, FormatsErrorChain) {
+  reloco::error_chain<2> chain(reloco::error::not_found);
+  chain.with_context("opening").with_context("loading");
+  EXPECT_EQ(microfmt::format_as<std::string>("{}", chain), "error not_found: loading: opening");
+}

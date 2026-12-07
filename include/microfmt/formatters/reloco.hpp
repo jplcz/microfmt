@@ -1,19 +1,26 @@
 #pragma once
 #include <microfmt/formatters/floating.hpp>
+#include <microfmt/formatters/tuple.hpp>
 #include <microfmt/formatters/variant.hpp>
 #include <microfmt/microfmt.hpp>
 #include <reloco/binary_heap.hpp>
 #include <reloco/boxed_slice.hpp>
+#include <reloco/bytes.hpp>
 #include <reloco/call_location.hpp>
 #include <reloco/cell.hpp>
 #include <reloco/checked.hpp>
+#include <reloco/circular_list.hpp>
 #include <reloco/collection_view.hpp>
+#include <reloco/control_flow.hpp>
 #include <reloco/cow.hpp>
+#include <reloco/digraph.hpp>
 #include <reloco/duration.hpp>
 #include <reloco/error.hpp>
+#include <reloco/error_context.hpp>
 #include <reloco/external_vector.hpp>
 #include <reloco/fixed_int.hpp>
 #include <reloco/fixed_point.hpp>
+#include <reloco/flag_set.hpp>
 #include <reloco/flat_hash_map.hpp>
 #include <reloco/flat_hash_set.hpp>
 #include <reloco/flat_map.hpp>
@@ -24,11 +31,16 @@
 #include <reloco/inline_vec_deque.hpp>
 #include <reloco/inline_vector.hpp>
 #include <reloco/instant.hpp>
+#include <reloco/intrusive_c_list.hpp>
+#include <reloco/lazy_cell.hpp>
 #include <reloco/lifetime.hpp>
+#include <reloco/list.hpp>
 #include <reloco/lru_cache.hpp>
+#include <reloco/map.hpp>
 #include <reloco/masked_pointer.hpp>
 #include <reloco/non_zero.hpp>
 #include <reloco/obfuscated_string.hpp>
+#include <reloco/once_cell.hpp>
 #include <reloco/ordering.hpp>
 #include <reloco/outline_vec_deque.hpp>
 #include <reloco/outline_vector.hpp>
@@ -36,16 +48,22 @@
 #include <reloco/rc.hpp>
 #include <reloco/ring_buffer.hpp>
 #include <reloco/saturating.hpp>
+#include <reloco/set.hpp>
 #include <reloco/shared_ptr.hpp>
+#include <reloco/slist.hpp>
 #include <reloco/sso_flat_map.hpp>
 #include <reloco/sso_flat_set.hpp>
 #include <reloco/sso_string.hpp>
 #include <reloco/sso_vec_deque.hpp>
 #include <reloco/sso_vector.hpp>
+#include <reloco/stailq.hpp>
 #include <reloco/string.hpp>
+#include <reloco/tailq.hpp>
 #include <reloco/tree_map.hpp>
 #include <reloco/tree_set.hpp>
+#include <reloco/tuple.hpp>
 #include <reloco/type_id.hpp>
+#include <reloco/unique_polymorphic_ptr.hpp>
 #include <reloco/unique_ptr.hpp>
 #include <reloco/variant.hpp>
 #include <reloco/vec_deque.hpp>
@@ -55,6 +73,17 @@
 namespace microfmt {
 
 namespace detail {
+
+template <typename Bytes> void write_reloco_hex(const sink &out, const Bytes &bytes) noexcept {
+  const auto digit = [](unsigned nibble) noexcept {
+    return static_cast<char>(nibble < 10U ? '0' + nibble : 'a' + (nibble - 10U));
+  };
+  for (const std::byte b : bytes) {
+    const auto value = static_cast<unsigned>(b);
+    out.put(digit(value >> 4U));
+    out.put(digit(value & 0xFU));
+  }
+}
 
 template <typename Formatter, typename Range>
 void format_reloco_sequence(const Formatter &elem_formatter, const Range &range, const sink &out) noexcept {
@@ -1517,6 +1546,238 @@ struct formatter<reloco::detail::wide_int<N, Signed>> : detail::int_formatter_sp
     RELOCO_END_UNSAFE_BUFFER_USAGE;
   }
   RELOCO_END_UNSAFE_CODE
+};
+
+// ============================================================================
+// Rust-like containers and cells
+// ============================================================================
+
+/** @brief Formatter for `reloco::set<T, Compare>`: `[val1, val2, ...]` in sorted order. */
+template <typename T, typename Compare> struct formatter<reloco::set<T, Compare>> {
+  detail::element_formatter<std::remove_cv_t<T>> underlying_formatter;
+
+  constexpr void parse(format_parse_context &ctx) noexcept { underlying_formatter.parse(ctx); }
+
+  void format(const reloco::set<T, Compare> &set, const sink &out) const noexcept {
+    detail::format_reloco_sequence(underlying_formatter, set, out);
+  }
+};
+
+/** @brief Formatter for `reloco::map<Key, Mapped, Compare>`: `{key1: val1, ...}` in key order. */
+template <typename Key, typename Mapped, typename Compare> struct formatter<reloco::map<Key, Mapped, Compare>> {
+  detail::element_formatter<std::remove_cv_t<Key>> key_formatter;
+  detail::element_formatter<std::remove_cv_t<Mapped>> value_formatter;
+
+  constexpr void parse(format_parse_context &ctx) noexcept {
+    key_formatter.parse(ctx);
+    value_formatter.parse(ctx);
+  }
+
+  void format(const reloco::map<Key, Mapped, Compare> &map, const sink &out) const noexcept {
+    detail::format_reloco_map(key_formatter, value_formatter, map, out);
+  }
+};
+
+#define MICROFMT_RELOCO_LIST_FORMATTER(LIST)                                                                           \
+  /** @brief Formatter for `reloco::LIST<T>`: `[val1, val2, ...]` in list order. */                                    \
+  template <typename T> struct formatter<reloco::LIST<T>> {                                                            \
+    detail::element_formatter<std::remove_cv_t<T>> underlying_formatter;                                               \
+                                                                                                                       \
+    constexpr void parse(format_parse_context &ctx) noexcept { underlying_formatter.parse(ctx); }                      \
+                                                                                                                       \
+    void format(const reloco::LIST<T> &list, const sink &out) const noexcept {                                         \
+      detail::format_reloco_sequence(underlying_formatter, list, out);                                                 \
+    }                                                                                                                  \
+  }
+
+MICROFMT_RELOCO_LIST_FORMATTER(list);
+MICROFMT_RELOCO_LIST_FORMATTER(slist);
+MICROFMT_RELOCO_LIST_FORMATTER(tailq);
+MICROFMT_RELOCO_LIST_FORMATTER(stailq);
+MICROFMT_RELOCO_LIST_FORMATTER(circular_list);
+#undef MICROFMT_RELOCO_LIST_FORMATTER
+
+/** @brief Formatter for the intrusive `reloco::c_list<T, Hook>`: `[val1, ...]` over the linked elements. */
+template <typename T, auto Hook> struct formatter<reloco::c_list<T, Hook>> {
+  detail::element_formatter<std::remove_cv_t<T>> underlying_formatter;
+
+  constexpr void parse(format_parse_context &ctx) noexcept { underlying_formatter.parse(ctx); }
+
+  void format(const reloco::c_list<T, Hook> &list, const sink &out) const noexcept {
+    detail::format_reloco_sequence(underlying_formatter, list, out);
+  }
+};
+
+/**
+ * @brief Formatter for `reloco::digraph`: `digraph{nodes: N, edges: [0->1, 0->2, ...]}`.
+ *
+ * Edges are found by probing `has_edge()` (the graph exposes no edge iterator), so this is O(N^2): meant for
+ * diagnostics, not hot paths.
+ */
+template <> struct formatter<reloco::digraph> {
+  constexpr void parse(format_parse_context &) noexcept {}
+
+  void format(const reloco::digraph &graph, const sink &out) const noexcept {
+    const auto count = graph.node_count();
+    microfmt::format_to(out, "digraph{{nodes: {}, edges: [", count);
+    bool is_first = true;
+    for (std::size_t from = 0; from < count; ++from) {
+      for (std::size_t to = 0; to < count; ++to) {
+        if (!graph.has_edge(from, to)) {
+          continue;
+        }
+        if (!is_first) {
+          out.write(", ");
+        }
+        is_first = false;
+        microfmt::format_to(out, "{}->{}", from, to);
+      }
+    }
+    out.write("]}");
+  }
+};
+
+/** @brief Formatter for `reloco::bytes`: the contents as contiguous lowercase hex (`deadbeef`); empty prints nothing.
+ */
+template <> struct formatter<reloco::bytes> {
+  constexpr void parse(format_parse_context &) noexcept {}
+
+  void format(const reloco::bytes &value, const sink &out) const noexcept { detail::write_reloco_hex(out, value); }
+};
+
+/** @brief Formatter for `reloco::bytes_mut`: same hex rendering as `reloco::bytes`. */
+template <> struct formatter<reloco::bytes_mut> {
+  constexpr void parse(format_parse_context &) noexcept {}
+
+  void format(const reloco::bytes_mut &value, const sink &out) const noexcept {
+    detail::write_reloco_hex(out, reloco::span<const std::byte>(value.data(), value.size()));
+  }
+};
+
+/**
+ * @brief Formatter for `reloco::flag_set<E>`: the set flags joined with ` | `, each formatted as `E` (so a
+ * reflectable enum prints its enumerator names); an empty set prints `(none)`.
+ *
+ * The set is split into single bits, so a named combination (`read_write = 3`) prints as its member bits.
+ */
+template <typename E> struct formatter<reloco::flag_set<E>> {
+  constexpr void parse(format_parse_context &) noexcept {}
+
+  void format(const reloco::flag_set<E> &flags, const sink &out) const noexcept {
+    using bits_type = typename reloco::flag_set<E>::underlying_type;
+    if (flags.is_empty()) {
+      out.write("(none)");
+      return;
+    }
+    bool is_first = true;
+    for (std::size_t bit = 0; bit < sizeof(bits_type) * 8; ++bit) {
+      const auto mask = static_cast<bits_type>(static_cast<bits_type>(1) << bit);
+      if ((flags.bits() & mask) == 0) {
+        continue;
+      }
+      if (!is_first) {
+        out.write(" | ");
+      }
+      is_first = false;
+      microfmt::format_to(out, "{}", static_cast<E>(mask));
+    }
+  }
+};
+
+/** @brief Formatter for `reloco::once_cell<T>`: the value, or `(uninit)` while the cell is empty. */
+template <typename T> struct formatter<reloco::once_cell<T>> {
+  detail::element_formatter<std::remove_cv_t<T>> underlying_formatter;
+
+  constexpr void parse(format_parse_context &ctx) noexcept { underlying_formatter.parse(ctx); }
+
+  void format(const reloco::once_cell<T> &cell, const sink &out) const noexcept {
+    const T *value = cell.get();
+    if (value == nullptr) {
+      out.write("(uninit)");
+      return;
+    }
+    underlying_formatter.format(*value, out);
+  }
+};
+
+/** @brief Formatter for `reloco::lazy_cell<T, F>`: the value if already computed, else `(uninit)`; never forces it. */
+template <typename T, typename F> struct formatter<reloco::lazy_cell<T, F>> {
+  detail::element_formatter<std::remove_cv_t<T>> underlying_formatter;
+
+  constexpr void parse(format_parse_context &ctx) noexcept { underlying_formatter.parse(ctx); }
+
+  void format(const reloco::lazy_cell<T, F> &cell, const sink &out) const noexcept {
+    const T *value = cell.get_if_initialized();
+    if (value == nullptr) {
+      out.write("(uninit)");
+      return;
+    }
+    underlying_formatter.format(*value, out);
+  }
+};
+
+/** @brief Formatter for `reloco::control_flow_none`: `()`, Rust's unit value. */
+template <> struct formatter<reloco::control_flow_none> {
+  constexpr void parse(format_parse_context &) noexcept {}
+
+  void format(const reloco::control_flow_none &, const sink &out) const noexcept { out.write("()"); }
+};
+
+/** @brief Formatter for `reloco::control_flow<B, C>`: `Break(value)` or `Continue(value)`. Needs copyable B and C. */
+template <typename B, typename C> struct formatter<reloco::control_flow<B, C>> {
+  detail::element_formatter<std::remove_cv_t<B>> break_formatter;
+  detail::element_formatter<std::remove_cv_t<C>> continue_formatter;
+
+  constexpr void parse(format_parse_context &ctx) noexcept {
+    break_formatter.parse(ctx);
+    continue_formatter.parse(ctx);
+  }
+
+  void format(const reloco::control_flow<B, C> &flow, const sink &out) const noexcept {
+    if (flow.is_break()) {
+      out.write("Break(");
+      break_formatter.format(*flow.break_value(), out);
+    } else {
+      out.write("Continue(");
+      continue_formatter.format(*flow.continue_value(), out);
+    }
+    out.put(')');
+  }
+};
+
+/** @brief Formatter for `reloco::unique_polymorphic_ptr<Base>`: the pointee formatted as `Base`, or `(null)`. */
+template <typename Base> struct formatter<reloco::unique_polymorphic_ptr<Base>> {
+  detail::element_formatter<std::remove_cv_t<Base>> underlying_formatter;
+
+  constexpr void parse(format_parse_context &ctx) noexcept { underlying_formatter.parse(ctx); }
+
+  void format(const reloco::unique_polymorphic_ptr<Base> &ptr, const sink &out) const noexcept {
+    if (!ptr) {
+      out.write("(null)");
+      return;
+    }
+    underlying_formatter.format(*ptr.get(), out);
+  }
+};
+
+/**
+ * @brief Formatter for `reloco::error_chain<Depth>`: `error <name>: <newest note>: ...: <oldest note>`, with a
+ * trailing `: ...` when older notes were dropped. Same text as the chain's own `write_to()`.
+ */
+template <std::size_t Depth> struct formatter<reloco::error_chain<Depth>> {
+  constexpr void parse(format_parse_context &) noexcept {}
+
+  void format(const reloco::error_chain<Depth> &chain, const sink &out) const noexcept {
+    out.write("error ");
+    formatter<reloco::error>{}.format(chain.code(), out);
+    for (std::size_t i = 0; i < chain.size(); ++i) {
+      out.write(": ");
+      out.write(microfmt::string_view{chain.note(i)});
+    }
+    if (chain.truncated()) {
+      out.write(": ...");
+    }
+  }
 };
 
 #if defined(__SIZEOF_INT128__)

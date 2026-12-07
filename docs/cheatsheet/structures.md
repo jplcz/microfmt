@@ -555,7 +555,7 @@ format_to(out, "{} {} {}", tribool(true), tribool(false), tribool(indeterminate)
 **Include:** `<microfmt/formatters/reloco.hpp>` (also pulls `floating.hpp` and `variant.hpp`). Containers/wrappers use `element_formatter` for elements → `formatter`, then `Display`, then `Debug` of the element.
 
 ### Family 1 — sequence containers → `[a, b, c]`
-`reloco::vector<T>`, `inline_vector<T,Cap>`, `sso_vector<T,N>`, `outline_vector<T>`, `external_vector<T>`, `boxed_slice<T>`, `vec_deque<T>`, `inline_vec_deque<T,Cap>`, `sso_vec_deque<T,N>`, `outline_vec_deque<T>`, `binary_heap<T,Cmp>`, `flat_set<T,Cmp>`, `inline_flat_set`, `sso_flat_set`, `tree_set<T,Cmp>`, `flat_hash_set<T,H,Eq>`, ring buffers (`ring_buffer<T>`, `outline_ring_buffer<T>`, `inline_ring_buffer<T,N>`, `sso_ring_buffer<T,N>`, `ring_buffer_ref<T>`: oldest→newest), type-erased `collection_view<T>` and `mutable_sequence_container_ref<T>` (via `as_collection_view(c)`).
+`reloco::vector<T>`, `inline_vector<T,Cap>`, `sso_vector<T,N>`, `outline_vector<T>`, `external_vector<T>`, `boxed_slice<T>`, `vec_deque<T>`, `inline_vec_deque<T,Cap>`, `sso_vec_deque<T,N>`, `outline_vec_deque<T>`, `binary_heap<T,Cmp>`, `flat_set<T,Cmp>`, `inline_flat_set`, `sso_flat_set`, `tree_set<T,Cmp>`, `set<T,Cmp>`, `flat_hash_set<T,H,Eq>`, owning lists (`list<T>`, `slist<T>`, `tailq<T>`, `stailq<T>`, `circular_list<T>`: list order), intrusive `c_list<T,Hook>`, ring buffers (`ring_buffer<T>`, `outline_ring_buffer<T>`, `inline_ring_buffer<T,N>`, `sso_ring_buffer<T,N>`, `ring_buffer_ref<T>`: oldest→newest), type-erased `collection_view<T>` and `mutable_sequence_container_ref<T>` (via `as_collection_view(c)`).
 - **Spec:** `{:<elem-spec>}` forwarded to every element. **No delimiter flags** (always `[ ]`, sep `", "`).
 - **Order:** sets sorted (flat/tree); `flat_hash_set` bucket order (unspecified); `binary_heap` = internal heap order (not sorted); deques front→back.
 
@@ -575,7 +575,7 @@ format_to(out, "{}", ring /* wrote 1,2,3 */);     // -> [1, 2, 3]
 ```
 
 ### Family 2 — map containers → `{k: v, k: v}`
-`flat_map<K,V,Cmp>`, `inline_flat_map<K,V,Cap,Cmp>`, `sso_flat_map`, `tree_map<K,V,Cmp>`, `flat_hash_map<K,V,H,Eq>`, `lru_cache<K,V,H,Eq>` (most→least recently used, does not promote), `mutable_associative_container_ref<T,Key>`.
+`flat_map<K,V,Cmp>`, `inline_flat_map<K,V,Cap,Cmp>`, `sso_flat_map`, `tree_map<K,V,Cmp>`, `map<K,V,Cmp>`, `flat_hash_map<K,V,H,Eq>`, `lru_cache<K,V,H,Eq>` (most→least recently used, does not promote), `mutable_associative_container_ref<T,Key>`.
 - **Spec:** `{:<spec>}` forwarded to **both keys and values** for all concrete maps; for `mutable_associative_container_ref` (type-erased) it applies to **values only**. No delimiter flags.
 
 ```cpp
@@ -586,6 +586,18 @@ format_to(out, "{:03}", tree_map);        // -> {001: 010, 002: 020}
 format_to(out, "{}", lru /* put 1,"one"; put 2,"two" */); // -> {2: two, 1: one}
 format_to(out, "{}", flat_hash_map{{1,2}}); // -> {1: 2}
 ```
+
+### Family 2b — Rust-like cells, flags and misc
+| Type | Output |
+|---|---|
+| `flag_set<E>` | `read \| exec` (each set bit formatted as `E`, so a reflectable/own-formatter enum prints names); empty → `(none)` |
+| `once_cell<T>` / `lazy_cell<T,F>` | the value, or `(uninit)`; `lazy_cell` never runs its initializer |
+| `control_flow<B,C>` | `Break(b)` / `Continue(c)`; `control_flow_none` prints `()` |
+| `reloco::tuple<Ts...>` | same as `std::tuple` |
+| `unique_polymorphic_ptr<Base>` | pointee as `Base`, or `(null)` |
+| `bytes` / `bytes_mut` | contiguous lowercase hex (`dead01`) |
+| `error_chain<N>` | `error not_found: loading: opening` (newest note first; trailing `: ...` if truncated) |
+| `digraph` | `digraph{nodes: 2, edges: [0->1]}` (O(N²) edge probe; diagnostics only) |
 
 ### Family 3 — strings and obfuscated strings (text written raw)
 `reloco::basic_string<C,T>` (`string`), `basic_inline_string<Cap,C,T>`, `basic_sso_string<C,T>`, `obfuscated_string<N>`, `obfuscated_string_ref`, `obfuscated_decrypted_view<N>` (from `RELOCO_OBFUSCATED_STR`).
