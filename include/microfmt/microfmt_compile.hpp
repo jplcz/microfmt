@@ -14,7 +14,7 @@
  * microfmt.hpp/microfmt.ipp; formatters: format_hexdump, formatter<
  * std::error_category>/<std::error_code>, formatter<semver>, formatter<
  * styled_str_view>, formatter<raw_ptr_view>, formatter<escaped_view>,
- * formatter<bitfield_view>, detail::format_uuid_bytes -- see their
+ * formatter<bitfield_view>, detail::format_uuid_bytes, vprintf_to (printf.hpp/printf.ipp) -- see their
  * respective formatters/<name>.hpp and formatters/<name>.ipp pairs, and
  * any more added over time)
  * only gets its out-of-line *definition* compiled into a translation unit
@@ -59,3 +59,4 @@
 #include "formatters/semver.hpp"
 #include "formatters/styled.hpp"
 #include "formatters/uuid.hpp"
+#include "printf.hpp"

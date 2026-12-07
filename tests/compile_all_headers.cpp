@@ -69,6 +69,8 @@
 #include <microfmt/parsing/string_pool_ref.hpp>
 #include <microfmt/parsing/token_stream.hpp>
 #include <microfmt/parsing/token_stream_formatters.hpp>
+#include <microfmt/printf.hpp>
+#include <microfmt/printf_stdio.hpp>
 #include <microfmt/scan.hpp>
 #include <microfmt/scan_float.hpp>
 #include <microfmt/scan_reloco.hpp>
