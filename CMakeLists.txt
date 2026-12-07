@@ -647,6 +647,7 @@ if(JPLCZ_MICROFMT_BUILD_TESTS)
         tests/test_mini_lang.cpp
         tests/test_number_parse.cpp
         tests/test_number_parse_float.cpp
+        tests/test_scan.cpp
         tests/test_debug_float.cpp
         tests/test_fmt_priority.cpp
         tests/test_source_location.cpp

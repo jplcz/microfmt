@@ -222,3 +222,9 @@ template <typename T, typename = std::enable_if_t<detail::is_parsable_float_v<T>
 }
 
 } // namespace microfmt
+
+// Float targets for `microfmt::scan` appear as soon as both headers are included, in either order.
+#define MICROFMT_NUMBER_PARSE_FLOAT_INCLUDED
+#ifdef MICROFMT_SCAN_INCLUDED
+#include "../scan_float.hpp"
+#endif

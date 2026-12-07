@@ -136,3 +136,8 @@ C++ literal suffixes (`10UL`, `1.5f`) are the caller's job to strip first; the
 engine reports them as `invalid_digit` at the suffix offset.
 
 Demo: `examples/number_parse_demo.cpp`.
+
+## Reading several values
+
+To read several numbers (and text) from one line with the same `{}` language
+as `format`, see [scanning.md](scanning.md) (`microfmt::scan`).

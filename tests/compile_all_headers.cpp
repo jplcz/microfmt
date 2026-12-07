@@ -69,6 +69,9 @@
 #include <microfmt/parsing/string_pool_ref.hpp>
 #include <microfmt/parsing/token_stream.hpp>
 #include <microfmt/parsing/token_stream_formatters.hpp>
+#include <microfmt/scan.hpp>
+#include <microfmt/scan_float.hpp>
+#include <microfmt/scan_reloco.hpp>
 #if defined(__linux__) || defined(__FreeBSD__) || defined(__OpenBSD__) || defined(__NetBSD__) || defined(__DragonFly__)
 #include <microfmt/inspector/dl_elf_enumerator.hpp>
 #include <microfmt/inspector/dl_symbol_resolver.hpp>
