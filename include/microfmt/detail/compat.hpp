@@ -118,10 +118,11 @@
 //     `MICROFMT_API` -> `inline`; current, unchanged header-only behavior.
 //   - MICROFMT_SHARED defined, MICROFMT_SHARED_BUILD not defined (consume):
 //     `MICROFMT_API` -> plain declaration, no body
-//     (+ `__declspec(dllimport)` on MSVC).
+//     (+ `__declspec(dllimport)` on Windows, MSVC and MinGW alike).
 //   - MICROFMT_SHARED and MICROFMT_SHARED_BUILD both defined (build):
 //     `MICROFMT_API` -> exported, out-of-line definition
-//     (`__declspec(dllexport)` on MSVC, default visibility elsewhere).
+//     (`__declspec(dllexport)` on Windows -- keyed on `_WIN32`, as MinGW
+//     ignores the visibility attribute -- default visibility elsewhere).
 //
 // `MICROFMT_SHARED_PROVIDE_DEFINITIONS` is 1 exactly when the current TU
 // should pull in `*.ipp` bodies at all (default header-only mode, or the
@@ -135,7 +136,7 @@
 #define MICROFMT_API inline
 #define MICROFMT_SHARED_PROVIDE_DEFINITIONS 1
 #elif defined(MICROFMT_SHARED_BUILD)
-#if defined(_MSC_VER)
+#if defined(_WIN32)
 #define MICROFMT_API __declspec(dllexport)
 #elif RELOCO_HAS_ATTRIBUTE(visibility)
 #define MICROFMT_API __attribute__((visibility("default")))
@@ -144,7 +145,7 @@
 #endif
 #define MICROFMT_SHARED_PROVIDE_DEFINITIONS 1
 #else
-#if defined(_MSC_VER)
+#if defined(_WIN32)
 #define MICROFMT_API __declspec(dllimport)
 #else
 #define MICROFMT_API
@@ -180,7 +181,7 @@
 #if !defined(MICROFMT_SHARED)
 #define MICROFMT_API_CLASS
 #elif defined(MICROFMT_SHARED_BUILD)
-#if defined(_MSC_VER)
+#if defined(_WIN32)
 #define MICROFMT_API_CLASS __declspec(dllexport)
 #elif RELOCO_HAS_ATTRIBUTE(visibility)
 #define MICROFMT_API_CLASS __attribute__((visibility("default")))
@@ -188,7 +189,7 @@
 #define MICROFMT_API_CLASS
 #endif
 #else
-#if defined(_MSC_VER)
+#if defined(_WIN32)
 #define MICROFMT_API_CLASS __declspec(dllimport)
 #else
 #define MICROFMT_API_CLASS
@@ -203,8 +204,8 @@
 // attribute on such a late explicit instantiation ("type attributes ignored
 // after type is already defined") and leaves its members hidden under
 // -fvisibility=hidden, so the attribute has to be on the template itself.
-// MSVC keeps using MICROFMT_API's dllexport/dllimport on the instantiation.
-#if defined(MICROFMT_SHARED) && !defined(_MSC_VER) && RELOCO_HAS_ATTRIBUTE(visibility)
+// Windows keeps using MICROFMT_API's dllexport/dllimport on the instantiation.
+#if defined(MICROFMT_SHARED) && !defined(_WIN32) && RELOCO_HAS_ATTRIBUTE(visibility)
 #define MICROFMT_DETAIL_TEMPLATE_EXPORT __attribute__((visibility("default")))
 #else
 #define MICROFMT_DETAIL_TEMPLATE_EXPORT

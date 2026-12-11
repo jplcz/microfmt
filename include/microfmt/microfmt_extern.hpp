@@ -70,7 +70,7 @@
 
 #include "microfmt.hpp"
 
-// The class instantiation carries MICROFMT_API only on MSVC (dllexport/
+// The class instantiation carries MICROFMT_API only on Windows (dllexport/
 // dllimport). On ELF the formatter template itself has default visibility
 // under MICROFMT_SHARED (MICROFMT_DETAIL_TEMPLATE_EXPORT, detail/compat.hpp):
 // GCC ignores a visibility attribute on an explicit instantiation of a class
@@ -78,7 +78,7 @@
 // bodies do for formatter<int> and friends. A Type that is itself hidden (an
 // anonymous-namespace type, or one declared under -fvisibility=hidden without
 // an export attribute) therefore stays hidden: export it.
-#if defined(_MSC_VER)
+#if defined(_WIN32)
 #define MICROFMT_DETAIL_INSTANCE_CLASS_API MICROFMT_API
 #else
 #define MICROFMT_DETAIL_INSTANCE_CLASS_API
