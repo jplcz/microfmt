@@ -61,10 +61,9 @@
 #include "formatters/uuid.hpp"
 #include "printf.hpp"
 
-// fallible_address_space.hpp's recovery-context slot (RELOCO_TLS_DECLARE'd
-// there under MICROFMT_SHARED) is owned by this translation unit. The header
-// needs POSIX signals, so it is only pulled in where they exist.
+// fallible_address_space.hpp's MICROFMT_API recovery-context accessors
+// (and the thread-local slot behind them). The header needs POSIX signals,
+// so it is only pulled in where they exist.
 #if MICROFMT_HAS_POSIX_FD
 #include "inspector/fallible_address_space.hpp"
-RELOCO_TLS_DEFINE(microfmt::detail::fault_recovery_context *, microfmt::detail::fallible_space_tls_tag);
 #endif

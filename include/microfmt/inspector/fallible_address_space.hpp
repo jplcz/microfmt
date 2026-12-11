@@ -48,55 +48,29 @@ struct MICROFMT_API_CLASS fault_recovery_context {
  */
 struct fallible_space_tls_tag {};
 
-} // namespace detail
-} // namespace microfmt
-
-// Under MICROFMT_SHARED the recovery-context slot has one owner, the
-// MICROFMT_SHARED_BUILD translation unit (microfmt_compile.hpp defines it).
-// Otherwise every shared object would get its own copy of the slot, while the
-// SIGSEGV/SIGBUS handler is process-wide: whichever module installed it last
-// would read its own empty copy when another module's guarded read faults, and
-// re-raise the signal instead of recovering. The declaration must come before
-// anything below uses the slot (see reloco's tls_provider.hpp,
-// RELOCO_TLS_DECLARE).
-#if defined(MICROFMT_SHARED)
-RELOCO_TLS_DECLARE(microfmt::detail::fault_recovery_context *, microfmt::detail::fallible_space_tls_tag);
-#endif
-
-namespace microfmt {
-namespace detail {
-
-// Convenience alias for the tag-differentiated TLS state
-using fallible_tls = reloco::tls_provider<fault_recovery_context *, fallible_space_tls_tag>;
-
 /**
- * @brief Unwraps `fallible_tls::get()`'s result to a plain pointer.
+ * @brief The calling thread's recovery context, or nullptr when no fallible
+ * operation is active on it (also on a `tls_provider::get()` failure).
  *
- * `reloco::tls_provider<T *, Tag>::get()` returns
- * `result<std::reference_wrapper<T *>>` for every model with genuine
- * addressable per-thread storage, or `result<T *>` by value for
- * `RELOCO_TLS_MODEL_PTHREAD`'s bit-packed-pointer specialization (see
- * `tls_provider.hpp`'s file-level docs); this unwraps either shape to a
- * plain pointer, and treats an outright `tls_provider::get()` failure the
- * same as "no fallible operation active/nested" (nullptr), matching this
- * slot's un-set default.
+ * `MICROFMT_API`, like `fallible_tls_set`: under `MICROFMT_SHARED` both
+ * bodies, and with them the thread-local slot, exist only in the
+ * `MICROFMT_SHARED_BUILD` translation unit (fallible_address_space.ipp,
+ * pulled in by microfmt_compile.hpp). Otherwise every shared object would
+ * get its own copy of the slot, while the SIGSEGV/SIGBUS handler is
+ * process-wide: whichever module installed it last would read its own empty
+ * copy when another module's guarded read faults, and re-raise the signal
+ * instead of recovering.
  */
-[[nodiscard]] inline fault_recovery_context *fallible_tls_get() noexcept {
-  auto result = fallible_tls::get();
-  if (!result)
-    return nullptr;
-  using value_type = std::decay_t<decltype(*result)>;
-  if constexpr (std::is_same_v<value_type, std::reference_wrapper<fault_recovery_context *>>) {
-    return result->get();
-  } else {
-    return *result;
-  }
-}
+[[nodiscard]] MICROFMT_API fault_recovery_context *fallible_tls_get() noexcept;
 
 /** @brief Sets the calling thread's recovery-context slot; returns `false`
  * if the underlying `tls_provider::set()` itself failed (surfaced to
  * callers the same way a fault during the guarded copy is). */
-inline bool fallible_tls_set(fault_recovery_context *ctx) noexcept { return fallible_tls::set(ctx).has_value(); }
+MICROFMT_API bool fallible_tls_set(fault_recovery_context *ctx) noexcept;
+
+#if MICROFMT_SHARED_PROVIDE_DEFINITIONS
+#include "fallible_address_space.ipp"
+#endif
 
 inline void fallible_signal_handler(int sig, siginfo_t *, void *) noexcept {
   auto *ctx = fallible_tls_get();
