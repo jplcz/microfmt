@@ -38,8 +38,8 @@
 #include <string>
 #include <string_view>
 #include <system_error>
-#include <vector>
 #include <utility>
+#include <vector>
 
 // Class templates instantiated by generate_modules.py's SHAPE_CATALOG (see
 // common.hpp) that are themselves reloco containers/wrappers over a
@@ -103,20 +103,22 @@ MICROFMT_FORMATTER_INSTANCE(reloco::wrapping<std::uint8_t>);
 // here, same as an app-templated Type.
 MICROFMT_FORMATTER_INSTANCE(int);
 MICROFMT_FORMATTER_INSTANCE(unsigned int);
-MICROFMT_FORMATTER_INSTANCE(microfmt::semver);
-MICROFMT_FORMATTER_INSTANCE(microfmt::escaped_view);
-MICROFMT_FORMATTER_INSTANCE(microfmt::bitfield_view);
-MICROFMT_FORMATTER_INSTANCE(microfmt::uuid_view);
-MICROFMT_FORMATTER_INSTANCE(microfmt::hexdump_view);
-MICROFMT_FORMATTER_INSTANCE(microfmt::styled_str_view);
-MICROFMT_FORMATTER_INSTANCE(microfmt::raw_ptr_view);
-MICROFMT_FORMATTER_INSTANCE(std::error_code);
-MICROFMT_FORMATTER_INSTANCE(reloco::ordering);
+// formatter<T> for the types below is a full explicit specialization, so
+// only the thunk can be instantiated (see microfmt_extern.hpp).
+MICROFMT_FORMATTER_THUNK_INSTANCE(microfmt::semver);
+MICROFMT_FORMATTER_THUNK_INSTANCE(microfmt::escaped_view);
+MICROFMT_FORMATTER_THUNK_INSTANCE(microfmt::bitfield_view);
+MICROFMT_FORMATTER_THUNK_INSTANCE(microfmt::uuid_view);
+MICROFMT_FORMATTER_THUNK_INSTANCE(microfmt::hexdump_view);
+MICROFMT_FORMATTER_THUNK_INSTANCE(microfmt::styled_str_view);
+MICROFMT_FORMATTER_THUNK_INSTANCE(microfmt::raw_ptr_view);
+MICROFMT_FORMATTER_THUNK_INSTANCE(std::error_code);
+MICROFMT_FORMATTER_THUNK_INSTANCE(reloco::ordering);
 MICROFMT_FORMATTER_INSTANCE(reloco::non_zero<std::uint16_t>);
-MICROFMT_FORMATTER_INSTANCE(testbed::point3);
+MICROFMT_FORMATTER_THUNK_INSTANCE(testbed::point3);
 MICROFMT_FORMATTER_INSTANCE(reloco::expected<testbed::point3, std::error_code>);
 MICROFMT_FORMATTER_INSTANCE(std::string);
-MICROFMT_FORMATTER_INSTANCE(std::string_view);
+MICROFMT_FORMATTER_THUNK_INSTANCE(std::string_view);
 MICROFMT_FORMATTER_INSTANCE(reloco::basic_sso_string<char>);
 
 // microfmt::join(...)'s return type, join_view<It, Sentinel>, is templated

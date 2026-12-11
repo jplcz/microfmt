@@ -48,6 +48,24 @@ struct MICROFMT_API_CLASS fault_recovery_context {
  */
 struct fallible_space_tls_tag {};
 
+} // namespace detail
+} // namespace microfmt
+
+// Under MICROFMT_SHARED the recovery-context slot has one owner, the
+// MICROFMT_SHARED_BUILD translation unit (microfmt_compile.hpp defines it).
+// Otherwise every shared object would get its own copy of the slot, while the
+// SIGSEGV/SIGBUS handler is process-wide: whichever module installed it last
+// would read its own empty copy when another module's guarded read faults, and
+// re-raise the signal instead of recovering. The declaration must come before
+// anything below uses the slot (see reloco's tls_provider.hpp,
+// RELOCO_TLS_DECLARE).
+#if defined(MICROFMT_SHARED)
+RELOCO_TLS_DECLARE(microfmt::detail::fault_recovery_context *, microfmt::detail::fallible_space_tls_tag);
+#endif
+
+namespace microfmt {
+namespace detail {
+
 // Convenience alias for the tag-differentiated TLS state
 using fallible_tls = reloco::tls_provider<fault_recovery_context *, fallible_space_tls_tag>;
 

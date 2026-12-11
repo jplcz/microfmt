@@ -29,6 +29,13 @@ if ! "${compiler}" --version | head -n 1 | grep -Eq 'clang version 24(\.| )'; th
   exit 1
 fi
 
+# Mirror CMakeLists.txt's header checks: without the Tizen SDK's dlog.h,
+# compile tizen_dlog_sink.hpp against its host-side stub instead.
+dlog_flags=()
+if ! printf '#include <dlog.h>\n' | "${compiler}" -x c++ -fsyntax-only - >/dev/null 2>&1; then
+  dlog_flags=(-DMICROFMT_COMPILE_WITHOUT_TIZEN_DLOG=1)
+fi
+
 failures=()
 
 for standard in "${standards[@]}"; do
@@ -38,6 +45,7 @@ for standard in "${standards[@]}"; do
   if ! "${compiler}" \
       "-std=c++${standard}" \
       "-DMICROFMT_HEADER_CHECK_STANDARD=${standard}" \
+      "${dlog_flags[@]}" \
       -I"${source_dir}/include" \
       -I"${reloco_include}" \
       -Wunsafe-buffer-usage \

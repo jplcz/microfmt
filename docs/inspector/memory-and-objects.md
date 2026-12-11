@@ -133,6 +133,12 @@ are safe. An unrelated fault (no fallible operation active on the faulting
 thread) falls through to the default handler and re-raises, so genuine crashes
 are not silently swallowed.
 
+In a `MICROFMT_SHARED` build the thread-local recovery slot is owned by the
+`MICROFMT_SHARED_BUILD` translation unit (`microfmt_compile.hpp`), so every
+shared object shares one slot with the process-wide signal handler. Modules
+that use this header must link against that library. This needs a reloco with
+`RELOCO_TLS_DECLARE`/`RELOCO_TLS_DEFINE`.
+
 This transport only protects the local process's own memory accesses; it does
 not read or write another process's or target's memory, and it is not a
 substitute for validating addresses ahead of time when performance matters.

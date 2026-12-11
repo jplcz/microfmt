@@ -53,6 +53,14 @@
  * with the matching MICROFMT_SHARED_BUILD instantiation) surfaces as an
  * ordinary "undefined reference" link error, not a silent miscompile.
  *
+ * MICROFMT_FORMATTER_THUNK_INSTANCE(Type) instantiates only the
+ * format_type_thunk<Type> trampoline. Use it instead when formatter<Type> is
+ * a full explicit specialization (`template <> struct formatter<semver>`,
+ * microfmt's own concrete formatters, or one of yours): an explicit
+ * instantiation of an explicit specialization has no effect (Clang warns
+ * -Winstantiation-after-specialization), and such a formatter's out-of-line
+ * members are exported through MICROFMT_API (or are inline) already.
+ *
  * In a plain header-only build (MICROFMT_SHARED not defined at all), this
  * macro expands to nothing: ordinary per-translation-unit implicit
  * instantiation -- already deduplicated by the linker's normal
@@ -62,6 +70,20 @@
 
 #include "microfmt.hpp"
 
+// The class instantiation carries MICROFMT_API only on MSVC (dllexport/
+// dllimport). On ELF the formatter template itself has default visibility
+// under MICROFMT_SHARED (MICROFMT_DETAIL_TEMPLATE_EXPORT, detail/compat.hpp):
+// GCC ignores a visibility attribute on an explicit instantiation of a class
+// that was already implicitly instantiated, which microfmt_compile.hpp's own
+// bodies do for formatter<int> and friends. A Type that is itself hidden (an
+// anonymous-namespace type, or one declared under -fvisibility=hidden without
+// an export attribute) therefore stays hidden: export it.
+#if defined(_MSC_VER)
+#define MICROFMT_DETAIL_INSTANCE_CLASS_API MICROFMT_API
+#else
+#define MICROFMT_DETAIL_INSTANCE_CLASS_API
+#endif
+
 #if defined(MICROFMT_SHARED_BUILD)
 // MICROFMT_API (see detail/compat.hpp) is the export attribute here --
 // MICROFMT_SHARED_BUILD is defined, so it expands to `__declspec(dllexport)`
@@ -69,20 +91,25 @@
 // instantiation *definitions* as publicly visible symbols so that the
 // `extern template` declarations below (seen by ordinary MICROFMT_SHARED
 // consumers) can actually bind to them at link time.
-#define MICROFMT_FORMATTER_INSTANCE(...)                                                                               \
-  template struct MICROFMT_API microfmt::formatter<__VA_ARGS__>;                                                       \
+#define MICROFMT_FORMATTER_THUNK_INSTANCE(...)                                                                         \
   template MICROFMT_API void microfmt::detail::format_type_thunk<__VA_ARGS__>(const void *, microfmt::string_view,     \
                                                                               const microfmt::sink &)
+#define MICROFMT_FORMATTER_INSTANCE(...)                                                                               \
+  template struct MICROFMT_DETAIL_INSTANCE_CLASS_API microfmt::formatter<__VA_ARGS__>;                                 \
+  MICROFMT_FORMATTER_THUNK_INSTANCE(__VA_ARGS__)
 #elif defined(MICROFMT_SHARED)
 // MICROFMT_API here expands to `__declspec(dllimport)` on MSVC (and to
 // nothing elsewhere) -- MSVC requires the `extern template` declaration
 // importing a dllexport-instantiated template to itself be decorated
 // dllimport, or it silently re-instantiates its own local copy instead of
 // binding to the shared library's definition above.
-#define MICROFMT_FORMATTER_INSTANCE(...)                                                                               \
-  extern template struct MICROFMT_API microfmt::formatter<__VA_ARGS__>;                                                \
+#define MICROFMT_FORMATTER_THUNK_INSTANCE(...)                                                                         \
   extern template MICROFMT_API void microfmt::detail::format_type_thunk<__VA_ARGS__>(                                  \
       const void *, microfmt::string_view, const microfmt::sink &)
+#define MICROFMT_FORMATTER_INSTANCE(...)                                                                               \
+  extern template struct MICROFMT_DETAIL_INSTANCE_CLASS_API microfmt::formatter<__VA_ARGS__>;                          \
+  MICROFMT_FORMATTER_THUNK_INSTANCE(__VA_ARGS__)
 #else
+#define MICROFMT_FORMATTER_THUNK_INSTANCE(...)
 #define MICROFMT_FORMATTER_INSTANCE(...)
 #endif

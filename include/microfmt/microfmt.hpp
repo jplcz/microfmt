@@ -984,7 +984,8 @@ private:
   microfmt::string_view m_spec;
 };
 
-template <typename T, typename Enable = void> struct formatter;
+// MICROFMT_DETAIL_TEMPLATE_EXPORT: see detail/compat.hpp and microfmt_extern.hpp.
+template <typename T, typename Enable = void> struct MICROFMT_DETAIL_TEMPLATE_EXPORT formatter;
 
 /**
  * @brief An argument labelled with a name so a format string can say `{name}`.

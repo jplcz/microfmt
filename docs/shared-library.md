@@ -243,6 +243,19 @@ are ordinary (non-force-inlined) templates over your own types --
 `formatter<reloco::vector<T>>`, and similar container/wrapper formatters
 all qualify.
 
+When `formatter<Type>` is a full explicit specialization
+(`template <> struct formatter<Type> { ... };`, which is how microfmt's own
+concrete formatters such as `formatter<semver>` are written), use
+`MICROFMT_FORMATTER_THUNK_INSTANCE(Type)` instead. It instantiates only the
+`format_type_thunk<Type>` trampoline; explicitly instantiating an explicit
+specialization does nothing.
+
+On ELF, `MICROFMT_SHARED` gives the `formatter` template default
+visibility, so its instantiations are exported even under
+`-fvisibility=hidden` as long as `Type` itself is not hidden. Give a
+`Type` declared under `-fvisibility=hidden` an export attribute before
+listing it.
+
 ## General guidance for reducing code size in multi-`.so` projects
 
 Beyond the two mechanisms above, a few broader points from

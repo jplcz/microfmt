@@ -195,6 +195,21 @@
 #endif
 #endif
 
+// MICROFMT_DETAIL_TEMPLATE_EXPORT gives a class template default visibility
+// under MICROFMT_SHARED (ELF only), so every instantiation of it over
+// default-visibility types is exported too, including instantiations that
+// MICROFMT_FORMATTER_INSTANCE(Type) explicitly instantiates after microfmt's
+// own code already instantiated them implicitly. GCC refuses a visibility
+// attribute on such a late explicit instantiation ("type attributes ignored
+// after type is already defined") and leaves its members hidden under
+// -fvisibility=hidden, so the attribute has to be on the template itself.
+// MSVC keeps using MICROFMT_API's dllexport/dllimport on the instantiation.
+#if defined(MICROFMT_SHARED) && !defined(_MSC_VER) && RELOCO_HAS_ATTRIBUTE(visibility)
+#define MICROFMT_DETAIL_TEMPLATE_EXPORT __attribute__((visibility("default")))
+#else
+#define MICROFMT_DETAIL_TEMPLATE_EXPORT
+#endif
+
 // dlog availability cannot be reliably inferred from a compiler-predefined
 // macro (unlike MICROFMT_HAS_ANDROID_LOG's __ANDROID__ check); headers
 // assume the real Tizen SDK is available unless the includer opts out via
