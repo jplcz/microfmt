@@ -8,8 +8,8 @@
 
 #include "../microfmt.hpp"
 #include <cstdint>
+#include <reloco/call_location.hpp>
 #include <reloco/type_id.hpp>
-#include <source_location>
 #include <string_view>
 
 namespace microfmt::log {
@@ -71,8 +71,9 @@ struct MICROFMT_API_CLASS RELOCO_POINTER log_msg {
   level lvl{level::info};
   microfmt::instant time{microfmt::instant::now()};
   microfmt::string_view payload{};
-  // NOLINTNEXTLINE(reloco-banned-std-type): portable C++20 interop type
-  std::source_location loc{std::source_location::current()};
+  /** Where the record was logged (`file`/`line`). Empty when `RELOCO_ENABLE_CALL_LOCATION` is 0, or for records
+   * logged without a location. Same two-word layout in every language mode and build setting. */
+  reloco::call_location_ref loc{};
 };
 
 } // namespace microfmt::log

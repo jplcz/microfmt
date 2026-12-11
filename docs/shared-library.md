@@ -289,6 +289,42 @@ Beyond the two mechanisms above, a few broader points from
   `measure.py multiso` against your own binaries to find your actual
   biggest offenders before spending migration effort.
 
+## Process-wide state
+
+microfmt keeps a few process-wide values. Under `MICROFMT_SHARED` each one is
+defined only by the `MICROFMT_SHARED_BUILD` translation unit
+(`microfmt_compile.hpp`), so every module sees the same one, also on Windows
+and with `-Bsymbolic`:
+
+- the process-default logger (`log::default_logger`/`set_default_logger`,
+  `log/logger.ipp`). Whether the built-in fallback logger exists is decided by
+  how the library was built (`MICROFMT_ENABLE_DEFAULT_LOGGER`);
+- `ansi::style::colors_enabled`, defined in `ansi.ipp`;
+- the fault-recovery context of `fallible_address_space.hpp`
+  (`fallible_address_space.ipp`, POSIX only).
+
+## Configuration must match: the link-time check
+
+`MICROFMT_DISABLE_DEBUG_FLAG` changes the layout of the exported string
+formatters. Under `MICROFMT_SHARED`, a module built with a different setting
+than the microfmt shared library fails to link (or, for a plugin, to load)
+with `microfmt_abi_debug_flag_<0|1>` in the error (`detail/abi_check.hpp`,
+built on reloco's). Settings that only change code at the call site
+(`MICROFMT_COMPACT_STRING`, `MICROFMT_ACTIVE_LEVEL`) may differ. reloco checks
+its own settings the same way.
+
+## Testing a shared build
+
+`tests/shared_objects/` builds a core library (the `RELOCO_SHARED_BUILD` and
+`MICROFMT_SHARED_BUILD` unit), two plugins and a test program, all with hidden
+visibility and in C++17. The tests format through the exported string
+formatter from both plugins, toggle colors in the program and observe it in
+the plugins, log from the plugins into a default logger the program set, and
+recover from faults in both plugins (POSIX). A separate ctest checks that a
+`MICROFMT_DISABLE_DEBUG_FLAG` consumer fails to link.
+`scripts/check-windows-dlls.sh` runs the same tests as MinGW-w64 DLLs under
+Wine.
+
 ## See also
 
 - [`microfmt/detail/compat.hpp`](../include/microfmt/detail/compat.hpp) --

@@ -10,8 +10,12 @@
 #include "sink.hpp"
 #include "sync.hpp"
 #include <cstddef>
+#include <reloco/call_location.hpp>
 #include <string_view>
 #include <utility>
+#if MICROFMT_HAS_STD_SOURCE_LOCATION
+#include <source_location>
+#endif
 
 namespace microfmt::log {
 
@@ -69,8 +73,7 @@ class basic_logger {
 public:
   explicit constexpr basic_logger(microfmt::string_view name) noexcept : name_(name) {}
 
-  template <typename... Sinks>
-    requires(sizeof...(Sinks) <= MaxSinks)
+  template <typename... Sinks, std::enable_if_t<(sizeof...(Sinks) <= MaxSinks), int> = 0>
   explicit constexpr basic_logger(microfmt::string_view name, Sinks... sinks) noexcept
       : name_(name), sinks_{sinks...}, sink_count_(sizeof...(Sinks)) {}
 
@@ -105,17 +108,14 @@ public:
     dispatch(msg);
   }
 
-  // NOLINTBEGIN(reloco-banned-std-type): std::source_location is the portable C++20 interop type
-  // (reloco::call_location_ref is freestanding-only)
   template <typename... Args> void log(level lvl, microfmt::string_view fmt_str, const Args &...args) const noexcept {
-    log_impl(std::source_location::current(), lvl, fmt_str, args...);
+    log_impl(reloco::call_location_ref::current(), lvl, fmt_str, args...);
   }
 
   template <typename StrProvider, typename... Args>
   void log(level lvl, compile_string_holder<StrProvider> fmt_str, const Args &...args) const noexcept {
-    log_impl(std::source_location::current(), lvl, fmt_str, args...);
+    log_impl(reloco::call_location_ref::current(), lvl, fmt_str, args...);
   }
-  // NOLINTEND(reloco-banned-std-type)
 
   template <typename... Args> void trace(microfmt::string_view fmt, const Args &...args) const noexcept {
     log(level::trace, fmt, args...);
@@ -178,22 +178,44 @@ public:
     }
   }
 
-  // NOLINTBEGIN(reloco-banned-std-type): std::source_location is the portable C++20 interop type
-  // (reloco::call_location_ref is freestanding-only)
+  /** @brief Logs with an explicit call location (what the `MICROFMT_LOGGER_*` macros pass). */
+  template <typename... Args>
+  void log_loc(reloco::call_location_ref loc, level lvl, microfmt::string_view fmt_str,
+               const Args &...args) const noexcept {
+    log_impl(loc, lvl, fmt_str, args...);
+  }
+
+  template <typename StrProvider, typename... Args>
+  void log_loc(reloco::call_location_ref loc, level lvl, compile_string_holder<StrProvider> fmt_str,
+               const Args &...args) const noexcept {
+    log_impl(loc, lvl, fmt_str, args...);
+  }
+
+#if MICROFMT_HAS_STD_SOURCE_LOCATION
+  // NOLINTBEGIN(reloco-banned-std-type): std::source_location interop; recorded as its file and line
   template <typename... Args>
   void log_loc(std::source_location loc, level lvl, microfmt::string_view fmt_str, const Args &...args) const noexcept {
-    log_impl(loc, lvl, fmt_str, args...);
+    log_impl(to_call_location(loc), lvl, fmt_str, args...);
   }
 
   template <typename StrProvider, typename... Args>
   void log_loc(std::source_location loc, level lvl, compile_string_holder<StrProvider> fmt_str,
                const Args &...args) const noexcept {
-    log_impl(loc, lvl, fmt_str, args...);
+    log_impl(to_call_location(loc), lvl, fmt_str, args...);
   }
+  // NOLINTEND(reloco-banned-std-type)
+#endif
 
 private:
+#if MICROFMT_HAS_STD_SOURCE_LOCATION
+  // NOLINTNEXTLINE(reloco-banned-std-type): see log_loc above
+  [[nodiscard]] static reloco::call_location_ref to_call_location(std::source_location loc) noexcept {
+    return reloco::call_location{loc.file_name(), static_cast<int>(loc.line())};
+  }
+#endif
+
   template <typename Format, typename... Args>
-  void log_impl(std::source_location loc, level lvl, Format fmt_str, const Args &...args) const noexcept {
+  void log_impl(reloco::call_location_ref loc, level lvl, Format fmt_str, const Args &...args) const noexcept {
     if (!should_log(lvl) || sink_count_ == 0) {
       return;
     }
@@ -203,11 +225,15 @@ private:
     auto sink_stream = buf.as_sink();
     format_to(sink_stream, fmt_str, args...);
 
-    log_msg msg{.logger_name = name_, .lvl = lvl, .time = microfmt::instant::now(), .payload = buf.view(), .loc = loc};
+    log_msg msg;
+    msg.logger_name = name_;
+    msg.lvl = lvl;
+    msg.time = microfmt::instant::now();
+    msg.payload = buf.view();
+    msg.loc = loc;
 
     dispatch(msg);
   }
-  // NOLINTEND(reloco-banned-std-type)
 
 protected:
   /** @brief The message decorator, e.g. to configure a metadata callback. */
@@ -244,11 +270,6 @@ using logger = basic_logger<4, 256>;
 // The process-default logger API is a nullable `logger *` by contract (nullptr = unset); callers null-check it.
 RELOCO_BEGIN_UNSAFE_CODE
 namespace detail {
-
-inline logger *&configured_default_logger() noexcept {
-  static logger *instance = nullptr;
-  return instance;
-}
 
 #if defined(MICROFMT_ENABLE_DEFAULT_LOGGER) && !defined(MICROFMT_DEFAULT_LOG_SINK_BACKEND_CUSTOM)
 inline stdout_color_sink<256> &default_console_sink() noexcept {
@@ -301,22 +322,18 @@ inline logger &built_in_default_logger() noexcept {
 
 namespace microfmt::log {
 
-/** @brief Returns the configured default logger, or @c nullptr when unset. */
-[[nodiscard]] inline logger *default_logger() noexcept {
-  logger *configured = detail::configured_default_logger();
-  if (configured != nullptr) {
-    return configured;
-  }
-
-#if defined(MICROFMT_ENABLE_DEFAULT_LOGGER)
-  return &detail::built_in_default_logger();
-#else
-  return nullptr;
-#endif
-}
+/** @brief Returns the configured default logger, or @c nullptr when unset.
+ * `MICROFMT_API` (logger.ipp): under `MICROFMT_SHARED` one process-default logger serves every module, so a
+ * logger set by the program is the one a plugin's `MICROFMT_LOG_*` calls reach. With `MICROFMT_SHARED`, whether the
+ * built-in fallback exists is decided by how the library was built (`MICROFMT_ENABLE_DEFAULT_LOGGER`). */
+[[nodiscard]] MICROFMT_API logger *default_logger() noexcept;
 
 /** @brief Sets or clears the process-default logger used by free helpers. */
-inline void set_default_logger(logger *instance) noexcept { detail::configured_default_logger() = instance; }
+MICROFMT_API void set_default_logger(logger *instance) noexcept;
+
+#if MICROFMT_SHARED_PROVIDE_DEFINITIONS
+#include "logger.ipp"
+#endif
 
 template <typename... Args> inline void trace(microfmt::string_view fmt, const Args &...args) noexcept {
   if (logger *instance = default_logger(); instance != nullptr) {

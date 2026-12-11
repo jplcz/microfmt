@@ -708,6 +708,52 @@ if(JPLCZ_MICROFMT_BUILD_TESTS)
             tests/test_map_view_boost.cpp)
     endif()
 
+    # tests/shared_objects/: real shared libraries (DLLs on Windows). A core
+    # library (the RELOCO_SHARED_BUILD and MICROFMT_SHARED_BUILD unit, owner
+    # of reloco's and microfmt's process-wide state), two plugin libraries and
+    # the test program, all MICROFMT_SHARED consumers built with hidden
+    # visibility, in C++17. Each test changes state in one module and observes
+    # it in another. Bare-metal toolchains have no shared libraries.
+    if(NOT CMAKE_SYSTEM_NAME STREQUAL "Generic")
+        set(mf_so_core jplcz_microfmt_so_core)
+        add_library(${mf_so_core} SHARED tests/shared_objects/core.cpp)
+        target_link_libraries(${mf_so_core} PUBLIC jplcz_microfmt)
+        target_compile_definitions(${mf_so_core}
+            PUBLIC RELOCO_SHARED MICROFMT_SHARED $<$<PLATFORM_ID:Windows>:NOMINMAX>
+            PRIVATE RELOCO_SHARED_BUILD MICROFMT_SHARED_BUILD)
+        set(mf_so_targets ${mf_so_core})
+        foreach(plugin a b)
+            add_library(jplcz_microfmt_so_plugin_${plugin} SHARED tests/shared_objects/plugin.cpp)
+            target_link_libraries(jplcz_microfmt_so_plugin_${plugin} PRIVATE ${mf_so_core})
+            target_compile_definitions(jplcz_microfmt_so_plugin_${plugin} PRIVATE MF_SO_PLUGIN=${plugin})
+            list(APPEND mf_so_targets jplcz_microfmt_so_plugin_${plugin})
+        endforeach()
+        add_executable(jplcz_microfmt_shared_objects_tests tests/shared_objects/test_shared_objects.cpp)
+        target_link_libraries(jplcz_microfmt_shared_objects_tests PRIVATE ${mf_so_core}
+            jplcz_microfmt_so_plugin_a jplcz_microfmt_so_plugin_b GTest::gtest_main)
+        list(APPEND mf_so_targets jplcz_microfmt_shared_objects_tests)
+        foreach(target ${mf_so_targets})
+            jplcz_microfmt_enable_warnings(${target})
+            set_target_properties(${target} PROPERTIES
+                CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF
+                CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
+        endforeach()
+        gtest_discover_tests(jplcz_microfmt_shared_objects_tests)
+
+        # detail/abi_check.hpp: a consumer built with MICROFMT_DISABLE_DEBUG_FLAG
+        # against a core library built without it must fail to link, naming
+        # the setting. Built only by the test, never by `all`.
+        add_executable(jplcz_microfmt_abi_mismatch_probe EXCLUDE_FROM_ALL tests/shared_objects/abi_mismatch.cpp)
+        target_link_libraries(jplcz_microfmt_abi_mismatch_probe PRIVATE ${mf_so_core})
+        target_compile_definitions(jplcz_microfmt_abi_mismatch_probe PRIVATE MICROFMT_DISABLE_DEBUG_FLAG)
+        set_target_properties(jplcz_microfmt_abi_mismatch_probe PROPERTIES CXX_STANDARD 17)
+        add_test(NAME jplcz_microfmt_abi_mismatch_fails_to_link
+            COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR} --target jplcz_microfmt_abi_mismatch_probe
+                --config $<CONFIG>)
+        set_tests_properties(jplcz_microfmt_abi_mismatch_fails_to_link PROPERTIES
+            PASS_REGULAR_EXPRESSION "microfmt_abi_debug_flag_0")
+    endif()
+
     add_executable(jplcz_microfmt_cxx17_container_sink_tests
         tests/test_container_sink.cpp)
     target_link_libraries(jplcz_microfmt_cxx17_container_sink_tests PRIVATE

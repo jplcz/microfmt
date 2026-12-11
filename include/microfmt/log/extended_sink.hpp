@@ -39,7 +39,6 @@
 #include "sink.hpp"
 #include "sync.hpp"
 #include <atomic>
-#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <type_traits>
@@ -57,16 +56,23 @@ template <typename Tag> struct extended_log_sink_traits;
 
 namespace detail {
 
+template <typename Tag, typename = void> struct has_extended_full_impl : std::false_type {};
 template <typename Tag>
-concept has_extended_full =
-    requires(value_ref<typename extended_log_sink_traits<Tag>::context_type> ctx, const extended_log_msg &msg) {
-      { extended_log_sink_traits<Tag>::full(ctx, msg) } -> std::convertible_to<bool>;
-    };
+struct has_extended_full_impl<
+    Tag, std::enable_if_t<
+             std::is_convertible_v<decltype(extended_log_sink_traits<Tag>::full(
+                                       std::declval<value_ref<typename extended_log_sink_traits<Tag>::context_type>>(),
+                                       std::declval<const extended_log_msg &>())),
+                                   bool>>> : std::true_type {};
+template <typename Tag> inline constexpr bool has_extended_full = has_extended_full_impl<Tag>::value;
 
+template <typename Tag, typename = void> struct has_extended_flush_impl : std::false_type {};
 template <typename Tag>
-concept has_extended_flush = requires(value_ref<typename extended_log_sink_traits<Tag>::context_type> ctx) {
-  extended_log_sink_traits<Tag>::flush(ctx);
-};
+struct has_extended_flush_impl<Tag,
+                               std::void_t<decltype(extended_log_sink_traits<Tag>::flush(
+                                   std::declval<value_ref<typename extended_log_sink_traits<Tag>::context_type>>()))>>
+    : std::true_type {};
+template <typename Tag> inline constexpr bool has_extended_flush = has_extended_flush_impl<Tag>::value;
 
 } // namespace detail
 
@@ -86,15 +92,14 @@ public:
 
   constexpr extended_log_sink() noexcept = default;
 
-  template <typename Tag, typename Context, typename Traits = extended_log_sink_traits<Tag>>
-    requires(std::is_convertible_v<Context *, typename Traits::context_type *>)
+  template <typename Tag, typename Context, typename Traits = extended_log_sink_traits<Tag>,
+            std::enable_if_t<std::is_convertible_v<Context *, typename Traits::context_type *>, int> = 0>
   constexpr extended_log_sink(Tag, Context &ctx RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS,
                               level lvl = level::trace) noexcept
       : ctx_(&ctx), vtbl_(&s_vtbl<Tag>), lvl_(lvl) {}
 
   // A temporary context would dangle immediately.
-  template <typename Tag, typename Context>
-    requires(!std::is_lvalue_reference_v<Context>)
+  template <typename Tag, typename Context, std::enable_if_t<!std::is_lvalue_reference_v<Context>, int> = 0>
   constexpr extended_log_sink(Tag, Context &&, level = level::trace) = delete;
 
   /** @brief Emits @p msg unless it is below this sink's threshold. */

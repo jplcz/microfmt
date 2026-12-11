@@ -3,6 +3,17 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
 namespace microfmt::ansi {
+
+// One process-wide toggle. Under MICROFMT_SHARED only the MICROFMT_SHARED_BUILD unit defines it (the exported
+// style class carries it), so a program that turns colors off turns them off for every module.
+#if defined(MICROFMT_SHARED)
+// NOLINTNEXTLINE(reloco-mutable-global): see the declaration
+bool style::colors_enabled = true;
+#else
+// NOLINTNEXTLINE(reloco-mutable-global): see the declaration
+inline bool style::colors_enabled = true;
+#endif
+
 // low-level formatting: raw character pointers and integer width conversions bounded by the buffer sizes checked here.
 RELOCO_BEGIN_UNSAFE_CODE
 MICROFMT_API void emit_style(const style &s, const sink &out) noexcept {

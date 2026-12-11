@@ -51,6 +51,7 @@
 // (i.e. as soon as any of their entities switch from a plain `inline`
 // definition to MICROFMT_API + a sibling *.ipp file); consumers are
 // unaffected either way, since they only include what they actually use.
+#include "formatters/ansi.hpp"
 #include "formatters/bitfield.hpp"
 #include "formatters/error.hpp"
 #include "formatters/escaped.hpp"
@@ -59,6 +60,7 @@
 #include "formatters/semver.hpp"
 #include "formatters/styled.hpp"
 #include "formatters/uuid.hpp"
+#include "log/logger.hpp"
 #include "printf.hpp"
 
 // fallible_address_space.hpp's MICROFMT_API recovery-context accessors

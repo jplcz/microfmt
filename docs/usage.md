@@ -43,8 +43,9 @@ target_link_libraries(my_target PRIVATE jplcz_microfmt::microfmt)
 Embedded builds default all jplcz_microfmt development targets and install
 rules to off. They do not modify `CMAKE_CXX_STANDARD`; linking
 `jplcz_microfmt::microfmt` requests C++17 through target compile features.
-On MSVC, the target also propagates `/Zc:preprocessor`, which is required by
-the C++20 logging macros that use `__VA_OPT__`.
+On MSVC, the target also propagates `/Zc:preprocessor`, the conforming
+preprocessor that microfmt's variadic macros (logging included) rely on to
+forward `__VA_ARGS__` correctly.
 
 ### The `jplcz_reloco` dependency, and reusing a parent project's own copy
 

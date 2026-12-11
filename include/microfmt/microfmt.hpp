@@ -21,6 +21,15 @@
 
 #include <reloco/fmt.hpp>
 
+// The debug flag sets the layout of detail::const_char_like (exported) and the string formatters: every
+// MICROFMT_SHARED module must agree (detail/abi_check.hpp).
+#include "detail/abi_check.hpp"
+#if defined(MICROFMT_DISABLE_DEBUG_FLAG)
+MICROFMT_DETAIL_ABI_CHECK(debug_flag_0);
+#else
+MICROFMT_DETAIL_ABI_CHECK(debug_flag_1);
+#endif
+
 namespace microfmt {
 
 // ============================================================================

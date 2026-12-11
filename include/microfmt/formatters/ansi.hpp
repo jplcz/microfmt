@@ -69,11 +69,8 @@ struct MICROFMT_API_CLASS RELOCO_COPYABLE style {
   attribute attr{attribute::none};
 
   // NOLINTNEXTLINE(reloco-mutable-global): process-wide runtime toggle, set once at start-up before formatting
-  static bool colors_enabled; // Runtime toggle for serial/non-TTY sinks
+  static bool colors_enabled; // Runtime toggle for serial/non-TTY sinks; defined in ansi.ipp
 };
-
-// NOLINTNEXTLINE(reloco-mutable-global): see the declaration
-inline bool style::colors_enabled = true;
 
 // Reset
 inline constexpr style reset{};
