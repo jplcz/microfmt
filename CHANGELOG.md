@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v0.6.0
+
 ### Fixed
 
 - Tests failed under MSVC when a source file held non-ASCII literals: MSVC read them in the ANSI code page. Test targets now build with `/utf-8`; the library's interface flags are unchanged.
