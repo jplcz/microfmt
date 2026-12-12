@@ -62,7 +62,7 @@ TEST(WideStringTest, ExplicitLengthKeepsEmbeddedNul) {
 
 TEST(WideStringTest, RelocoViewsAndStrings) {
   EXPECT_FMT("view", "{}", reloco::basic_string_view<char16_t>(u"view"));
-  EXPECT_FMT("\xC3\xA9", "{}", reloco::basic_string_view<char32_t>(U"é"));
+  EXPECT_FMT("\xC3\xA9", "{}", reloco::basic_string_view<char32_t>(U"\u00E9"));
   EXPECT_FMT(R"("q")", "{:?}", reloco::basic_string_view<char16_t>(u"q"));
 }
 
