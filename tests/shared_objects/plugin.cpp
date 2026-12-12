@@ -32,8 +32,11 @@ namespace {
 template <std::size_t N> std::size_t copy_out(const microfmt::buffer_sink<N> &buffer, char *out, std::size_t capacity) {
   const microfmt::string_view text = buffer.view();
   const std::size_t size = text.size() < capacity ? text.size() : capacity;
+  // The C-ABI out-parameter is a raw buffer the caller sized.
+  RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
   if (size != 0)
     std::memcpy(out, text.data(), size);
+  RELOCO_END_UNSAFE_BUFFER_USAGE;
   return size;
 }
 

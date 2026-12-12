@@ -30,6 +30,7 @@
 #include "../reloco.hpp"
 #include <cstddef>
 #include <cstdint>
+#include <reloco/crc.hpp>
 
 namespace microfmt::coredump {
 
@@ -43,14 +44,7 @@ constexpr char low_byte(std::uint64_t value) noexcept {
 
 /** @brief Continues a CRC-16/CCITT-FALSE computation over @p data. */
 constexpr std::uint16_t crc16_update(std::uint16_t crc, string_view data) noexcept {
-  for (const char ch : data) {
-    std::uint32_t value = crc;
-    value ^= static_cast<std::uint32_t>(static_cast<unsigned char>(ch)) << 8U;
-    for (int bit = 0; bit < 8; ++bit)
-      value = (((value & 0x8000U) != 0U ? ((value << 1U) ^ 0x1021U) : (value << 1U)) & 0xFFFFU);
-    crc = static_cast<std::uint16_t>(value & 0xFFFFU);
-  }
-  return crc;
+  return reloco::crc16_ccitt_false::resume(crc).update(reloco::span<const char>(data)).value();
 }
 
 } // namespace detail

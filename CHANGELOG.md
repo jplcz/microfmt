@@ -14,12 +14,13 @@
 
 ### Added
 
-- Under `MICROFMT_SHARED`, a module built with a different `MICROFMT_DISABLE_DEBUG_FLAG` than the microfmt shared library now fails to link (or a plugin fails to load), naming the setting (`detail/abi_check.hpp`).
+- `MICROFMT_ENABLE_ABI_CHECK` (off by default): under `MICROFMT_SHARED`, a module built with a different `MICROFMT_DISABLE_DEBUG_FLAG` than the microfmt shared library fails to link (or a plugin fails to load), naming the setting (`detail/abi_check.hpp`). It is opt-in because its exported marker symbols become part of the library's interface, which breaks mixing separately built packages.
 - Shared-object tests (`tests/shared_objects/`): a core library, two plugins and a test program, all built with hidden visibility in C++17, check formatting, colors, the default logger and fault recovery across modules. `scripts/check-windows-dlls.sh` runs them as MinGW-w64 DLLs under Wine.
 - `MICROFMT_FORMATTER_THUNK_INSTANCE(Type)`: instantiates only `format_type_thunk<Type>`, for types whose `formatter` is a full explicit specialization. `MICROFMT_FORMATTER_INSTANCE` on those had no effect (Clang's `-Winstantiation-after-specialization`); the codesize testbed now uses the new macro for them.
 
 ### Changed
 
+- The coredump frame checksum (`coredump::detail::crc16_update`, CRC-16/CCITT-FALSE) now uses reloco's `crc.hpp`. The values are unchanged.
 - Logging (`log/`) no longer needs C++20: `log_msg::loc` is now a `reloco::call_location_ref` (`file`/`line`, the same two-word layout in every language mode, and empty when `RELOCO_ENABLE_CALL_LOCATION` is 0) instead of `std::source_location`. The macros no longer use `__VA_OPT__`, and the concepts became traits. Code that read `msg.loc.file_name()`/`line()` reads `msg.loc.value().file`/`line` after checking `has_value()`; `function_name()` and `column()` are no longer recorded. In C++20, `log_loc` still accepts a `std::source_location`.
 - `formatter<reloco::error>` now uses `reloco::error_name()`, so every enumerator (including the new POSIX `errno` counterparts) prints its name.
 

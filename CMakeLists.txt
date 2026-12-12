@@ -719,7 +719,7 @@ if(JPLCZ_MICROFMT_BUILD_TESTS)
         add_library(${mf_so_core} SHARED tests/shared_objects/core.cpp)
         target_link_libraries(${mf_so_core} PUBLIC jplcz_microfmt)
         target_compile_definitions(${mf_so_core}
-            PUBLIC RELOCO_SHARED MICROFMT_SHARED $<$<PLATFORM_ID:Windows>:NOMINMAX>
+            PUBLIC RELOCO_SHARED MICROFMT_SHARED RELOCO_ENABLE_ABI_CHECK=1 MICROFMT_ENABLE_ABI_CHECK=1 $<$<PLATFORM_ID:Windows>:NOMINMAX>
             PRIVATE RELOCO_SHARED_BUILD MICROFMT_SHARED_BUILD)
         set(mf_so_targets ${mf_so_core})
         foreach(plugin a b)

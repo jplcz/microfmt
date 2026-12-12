@@ -19,13 +19,23 @@
  * formatters). Settings that only change macros or inline code at the call site (`MICROFMT_COMPACT_STRING`,
  * `MICROFMT_ACTIVE_LEVEL`) may differ freely; `MICROFMT_ENABLE_DEFAULT_LOGGER` is decided by the library under
  * `MICROFMT_SHARED`. reloco's own settings are checked by reloco.
+ *
+ * Off by default, like reloco's: the markers become part of the shared library's exported interface, which causes
+ * trouble once a distribution mixes packages built with and without them. Set `MICROFMT_ENABLE_ABI_CHECK` to 1 (in
+ * `microfmt_user_config.hpp` or with `-D`) for the library and every consumer alike to turn it on.
  */
 
 #include "compat.hpp"
 
 #include <reloco/detail/abi_check.hpp>
 
-#if defined(MICROFMT_SHARED) && defined(MICROFMT_SHARED_BUILD)
+#if !defined(MICROFMT_ENABLE_ABI_CHECK)
+#define MICROFMT_ENABLE_ABI_CHECK 0
+#endif
+
+#if !MICROFMT_ENABLE_ABI_CHECK
+#define MICROFMT_DETAIL_ABI_CHECK(setting) static_assert(true, "require a semicolon")
+#elif defined(MICROFMT_SHARED) && defined(MICROFMT_SHARED_BUILD)
 #define MICROFMT_DETAIL_ABI_CHECK(setting)                                                                             \
   extern "C" MICROFMT_API void RELOCO_DETAIL_ABI_CAT(microfmt_abi_, setting)() noexcept {}                             \
   static_assert(true, "require a semicolon")

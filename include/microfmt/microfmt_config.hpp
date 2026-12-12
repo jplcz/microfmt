@@ -130,6 +130,16 @@
 //     MICROFMT_FORMATTER_INSTANCE(Type), which lets the *application*
 //     explicitly instantiate/extern-declare the specific Types it uses.
 //
+// MICROFMT_ENABLE_ABI_CHECK
+//     Set to 1 to turn a MICROFMT_SHARED module built with a different
+//     MICROFMT_DISABLE_DEBUG_FLAG than the microfmt shared library into a
+//     link (or plugin load) error naming the setting. Defaults to 0: the
+//     check exports marker symbols that become part of the library's
+//     interface, so packages built with and without it cannot be mixed.
+//     The library and every consumer must use the same value. reloco's
+//     own check is RELOCO_ENABLE_ABI_CHECK. See
+//     microfmt/detail/abi_check.hpp.
+//
 // MICROFMT_UNWIND_HINT_POINTER_SIZE
 //     Pointer size (4 or 8) used by the assembler-only helpers in
 //     microfmt/inspector/unwind_hint_asm.h when __SIZEOF_POINTER__ is

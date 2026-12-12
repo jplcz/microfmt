@@ -306,12 +306,16 @@ and with `-Bsymbolic`:
 ## Configuration must match: the link-time check
 
 `MICROFMT_DISABLE_DEBUG_FLAG` changes the layout of the exported string
-formatters. Under `MICROFMT_SHARED`, a module built with a different setting
+formatters. With `MICROFMT_ENABLE_ABI_CHECK` set to 1 under
+`MICROFMT_SHARED`, a module built with a different setting
 than the microfmt shared library fails to link (or, for a plugin, to load)
 with `microfmt_abi_debug_flag_<0|1>` in the error (`detail/abi_check.hpp`,
 built on reloco's). Settings that only change code at the call site
 (`MICROFMT_COMPACT_STRING`, `MICROFMT_ACTIVE_LEVEL`) may differ. reloco checks
-its own settings the same way.
+its own settings the same way (`RELOCO_ENABLE_ABI_CHECK`). Both checks are off
+by default, because their exported marker symbols become part of the library's
+interface and break mixing packages built with and without them; turn them on
+for the library and every consumer alike.
 
 ## Testing a shared build
 
@@ -320,8 +324,8 @@ its own settings the same way.
 visibility and in C++17. The tests format through the exported string
 formatter from both plugins, toggle colors in the program and observe it in
 the plugins, log from the plugins into a default logger the program set, and
-recover from faults in both plugins (POSIX). A separate ctest checks that a
-`MICROFMT_DISABLE_DEBUG_FLAG` consumer fails to link.
+recover from faults in both plugins (POSIX). A separate ctest checks that, with the ABI check
+enabled, a `MICROFMT_DISABLE_DEBUG_FLAG` consumer fails to link.
 `scripts/check-windows-dlls.sh` runs the same tests as MinGW-w64 DLLs under
 Wine.
 
