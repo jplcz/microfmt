@@ -254,7 +254,8 @@ Three more sinks solve common production problems:
   containing newlines use the protocol's length-prefixed binary form. Long
   messages are truncated to `Capacity`; failed sends are counted in
   `dropped_records()`. Create the socket with `journald_native_open()`; the sink
-  borrows it.
+  borrows it. The socket functions exist only on Linux; elsewhere only the
+  constructor taking a send function is available.
 
 ```cpp
 microfmt::async_queue_sink<4096> queue;

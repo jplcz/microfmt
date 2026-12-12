@@ -4,6 +4,8 @@
 
 ### Fixed
 
+- `MICROFMT_SHARED` builds with MSVC failed with C2487: `detail::const_char_like` and `detail::int_formatter_specs` were exported both as whole classes and member by member, which Windows compilers other than MinGW GCC reject. They are now exported member by member only.
+- `sinks/journald_native_sink.hpp` did not compile on macOS (no `SOCK_CLOEXEC` or `MSG_NOSIGNAL`). journald is Linux-only, so `journald_native_open()` and the socket constructor are now declared only on Linux; the constructor taking a send function works everywhere.
 - `itanium_demangler::format_symbol` (and `demangle_view`) wrote partial demangled text followed by the raw symbol when parsing failed partway; it now validates first and writes either the demangled name or the raw symbol. Anonymous namespaces print as `(anonymous namespace)` rather than `_GLOBAL__N_1`, and integer template arguments (`Tmpl<int, 3>`, `A<true, -2u, (char)65>`) no longer fail the parse.
 - The `system_clock` time-point formatter (`chrono.hpp`) wrote years before 0 as a wrapped 32-bit number; it now writes them ISO 8601-expanded (`-0001-12-31T...`), as it does years past 9999 (`+10000-...`).
 - `gdb_printers.hpp` failed to assemble with Clang on 32-bit ARM, where `@` starts a comment: the generator (`tools/gdb/generate_embedded_header.py`) now emits `%progbits` there, as structo's already did.

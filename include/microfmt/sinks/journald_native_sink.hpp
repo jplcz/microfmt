@@ -20,6 +20,11 @@
  * `SYSLOG_IDENTIFIER` (the logger name) and `MESSAGE`. Messages that do not
  * fit `Capacity` are truncated, never sent partially-formed. Failures are
  * counted in `dropped_records()`.
+ *
+ * journald exists only on Linux, so `journald_native_open()` and the socket
+ * constructor are declared only there (they also use the Linux-only
+ * `SOCK_CLOEXEC` and `MSG_NOSIGNAL`). The constructor taking a send function
+ * works everywhere, e.g. to build journal datagrams for another transport.
  */
 
 #include "../log/sink.hpp"
@@ -27,7 +32,7 @@
 #include <cstddef>
 #include <cstdint>
 
-#if !defined(_WIN32)
+#if defined(__linux__)
 #include <sys/socket.h>
 #include <sys/un.h>
 #include <unistd.h>
@@ -40,7 +45,7 @@ template <std::size_t Capacity> class journald_native_sink;
 /** @brief Tag selecting `journald_native_sink<Capacity>` as a `log_sink` backend. */
 template <std::size_t Capacity> struct journald_native_sink_tag {};
 
-#if !defined(_WIN32)
+#if defined(__linux__)
 /** @brief Creates an unbound `AF_UNIX` datagram socket for the journal; returns -1 on failure. Caller closes it. */
 [[nodiscard]] inline int journald_native_open() noexcept { return ::socket(AF_UNIX, SOCK_DGRAM | SOCK_CLOEXEC, 0); }
 #endif
@@ -53,7 +58,7 @@ public:
   /** @brief Sends one datagram on @p socket; returns true on success. */
   using send_fn_t = bool (*)(int socket, string_view datagram) noexcept;
 
-#if !defined(_WIN32)
+#if defined(__linux__)
   /** @brief Borrows @p socket (see `journald_native_open()`); sends with `sendto(2)` to the journal socket. */
   explicit journald_native_sink(int socket) noexcept : socket_(socket), send_fn_(&send_to_journal) {}
 #endif
@@ -111,7 +116,7 @@ public:
   [[nodiscard]] std::size_t dropped_records() const noexcept { return dropped_; }
 
 private:
-#if !defined(_WIN32)
+#if defined(__linux__)
   // bridges to the C `sendto(2)` API, which takes raw pointers.
   RELOCO_BEGIN_UNSAFE_CODE
   static bool send_to_journal(int socket, string_view datagram) noexcept {

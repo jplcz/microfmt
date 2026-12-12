@@ -1096,7 +1096,9 @@ template <> struct formatter<std::string_view> {
 
 namespace detail {
 
-struct MICROFMT_API_CLASS const_char_like {
+// Not MICROFMT_API_CLASS: its out-of-line members are exported one by one, and Windows rejects a
+// dllexport/dllimport member inside a dllexport/dllimport class (MSVC C2487).
+struct const_char_like {
 #ifndef MICROFMT_DISABLE_DEBUG_FLAG
   bool debug{false};
 
@@ -1208,7 +1210,9 @@ inline void emit_formatted_int(const sink &out, const char *digits, size_t digit
 RELOCO_END_UNSAFE_CODE
 
 // Integers (Signed & Unsigned)
-struct MICROFMT_API_CLASS int_formatter_specs {
+// Not MICROFMT_API_CLASS: its out-of-line members are exported one by one, and Windows rejects a
+// dllexport/dllimport member inside a dllexport/dllimport class (MSVC C2487).
+struct int_formatter_specs {
   uint16_t width{0};
 
   // Bitfield backing all boolean state in a single byte
