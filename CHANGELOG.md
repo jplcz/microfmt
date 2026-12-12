@@ -4,6 +4,7 @@
 
 ### Fixed
 
+- `itanium_demangler::format_symbol` (and `demangle_view`) wrote partial demangled text followed by the raw symbol when parsing failed partway; it now validates first and writes either the demangled name or the raw symbol. Anonymous namespaces print as `(anonymous namespace)` rather than `_GLOBAL__N_1`, and integer template arguments (`Tmpl<int, 3>`, `A<true, -2u, (char)65>`) no longer fail the parse.
 - The `system_clock` time-point formatter (`chrono.hpp`) wrote years before 0 as a wrapped 32-bit number; it now writes them ISO 8601-expanded (`-0001-12-31T...`), as it does years past 9999 (`+10000-...`).
 - `gdb_printers.hpp` failed to assemble with Clang on 32-bit ARM, where `@` starts a comment: the generator (`tools/gdb/generate_embedded_header.py`) now emits `%progbits` there, as structo's already did.
 - Under `MICROFMT_SHARED`, the process-default logger (`log::default_logger`/`set_default_logger`) now sits behind `MICROFMT_API` functions (new `log/logger.ipp`), defined only by `microfmt_compile.hpp`. Before, each shared object kept its own pointer in an inline function, so a logger set by the program never reached a plugin's `MICROFMT_LOG_*` calls.
@@ -16,6 +17,7 @@
 
 ### Added
 
+- `itanium_demangler::format_type` and `demangle_type_to`: demangle a bare mangled type such as a `type_info` name (`N2ns7DerivedE` → `ns::Derived`), falling back to the raw name. Back-references (`S_`, `S0_`), which the demangler does not track, fail the parse here instead of printing placeholders.
 - `log/rate_limit.hpp`: `MICROFMT_LOGGER_LOG_ONCE`, `MICROFMT_LOGGER_LOG_EVERY_N` and `MICROFMT_LOGGER_LOG_RATE_LIMITED` (and `MICROFMT_LOG_*` forms for the default logger) thin out a noisy call site; the rate-limited form logs how many messages it dropped. Their state (`log::once_flag`, `log::every_n_counter`, `log::rate_limiter`) is constant-initialized, lock-free and never blocks, without 64-bit atomics.
 - `formatters/wide_string.hpp`: UTF-16/UTF-32 text (`char16_t`, `char32_t`, `wchar_t`) written as UTF-8, from reloco and `std` `u16`/`u32` string views and from `as_wide_string(...)`; malformed input becomes U+FFFD, `{:?}` escapes it. It needs no wide-character support from the C++ runtime; `std::wstring_view` is formatted only when `MICROFMT_HAS_STD_WSTRING_VIEW` (detected, overridable) is 1.
 - `formatters/text_encoding.hpp`: `percent_encoded` (RFC 3986, path and form variants), `csv_field` (RFC 4180) and `shell_quoted` (POSIX shell, as `shlex.quote`). `base_views.hpp`: `base32` and `base32hex` (RFC 4648).

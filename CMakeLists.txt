@@ -645,6 +645,7 @@ if(JPLCZ_MICROFMT_BUILD_TESTS)
         tests/test_engineering.cpp
         tests/test_checksum.cpp
         tests/test_log_rate_limit.cpp
+        tests/test_demangle.cpp
         tests/test_lexer.cpp
         tests/test_lexer_formatters.cpp
         tests/test_lexer_languages.cpp

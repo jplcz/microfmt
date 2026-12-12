@@ -80,11 +80,13 @@ public:
    * @brief Demangles a bare mangled `<type>` (no `_Z` prefix), such as `std::type_info::name()` returns with the
    * Itanium ABI: `N2ns7DerivedE` becomes `ns::Derived`.
    * @param out Destination sink.
-   * @return `false` (with possibly partial output) when the input is not a complete mangled type.
+   * @return `false` (with possibly partial output) when the input is not a complete mangled type, or uses a
+   * back-reference (`S_`, `S0_`, ...), which this demangler does not resolve.
    */
   bool demangle_type_to(const sink &out) noexcept {
     pos_ = 0;
     depth_ = 0;
+    strict_ = true;
     return !src_.empty() && parse_type(out) && eof();
   }
 
@@ -115,6 +117,8 @@ private:
   static constexpr size_t kMaxRecursionDepth = 16;
   /// Current recursion depth.
   size_t depth_{0};
+  /// Fail on constructs printed as placeholders (unresolved back-references) instead of guessing.
+  bool strict_{false};
 
   /**
    * @brief Reports whether reading is past the end of the source.
@@ -232,10 +236,74 @@ private:
       if (!first)
         out.write(", ");
       first = false;
-      if (!parse_type(out))
+      if (match('L')) {
+        if (!parse_literal_arg(out))
+          return false;
+      } else if (!parse_type(out)) {
         return false;
+      }
     }
     out.write(">");
+    return match('E');
+  }
+
+  /**
+   * @brief Parses an integer `<expr-primary>` template argument after its `L`: `Li3E` is `3`, `Lb1E` `true`,
+   * `Lj3E` `3u`; other types print as `(type)value`, like c++filt.
+   */
+  bool parse_literal_arg(const sink &out) noexcept {
+    const char type = peek();
+    microfmt::string_view suffix;
+    bool cast = false;
+    switch (type) {
+    case 'b':
+      ++pos_;
+      if (match('0')) {
+        out.write("false");
+      } else if (match('1')) {
+        out.write("true");
+      } else {
+        return false;
+      }
+      return match('E');
+    case 'i':
+      break;
+    case 'j':
+      suffix = "u";
+      break;
+    case 'l':
+      suffix = "l";
+      break;
+    case 'm':
+      suffix = "ul";
+      break;
+    case 'x':
+      suffix = "ll";
+      break;
+    case 'y':
+      suffix = "ull";
+      break;
+    default:
+      cast = true;
+      break;
+    }
+    if (cast) {
+      out.write("(");
+      if (!parse_type(out))
+        return false;
+      out.write(")");
+    } else {
+      ++pos_;
+    }
+    if (match('n'))
+      out.write("-");
+    const size_t start = pos_;
+    while (!eof() && peek() >= '0' && peek() <= '9')
+      ++pos_;
+    if (pos_ == start)
+      return false;
+    out.write(src_.substr(start, pos_ - start));
+    out.write(suffix);
     return match('E');
   }
 
@@ -282,7 +350,9 @@ private:
         return false;
       if (pos_ + len > src_.size())
         return false;
-      out.write(src_.substr(pos_, len));
+      const microfmt::string_view id = src_.substr(pos_, len);
+      // GCC and Clang name anonymous namespaces `_GLOBAL__N_<n>`.
+      out.write(detail::starts_with(id, "_GLOBAL__N") ? microfmt::string_view("(anonymous namespace)") : id);
       pos_ += len;
       return true;
     }
@@ -384,7 +454,11 @@ private:
       return true;
     }
 
-    // S_ or S<seq>_ (numbered substitutions)
+    // S_ or S<seq>_ (numbered substitutions): back-references are not tracked, so they print as placeholders, or
+    // fail the parse in strict mode.
+    if (strict_) {
+      return false;
+    }
     if (match('_')) {
       out.write("self");
       return true;

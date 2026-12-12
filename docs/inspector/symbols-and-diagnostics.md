@@ -123,6 +123,11 @@ diagnostic output remains useful without symbols.
 policy: keep its target text and working storage in the view or resolver
 context rather than creating a large formatter-local buffer.
 
+`itanium_demangler::format_type(name, sink)` demangles a bare mangled type
+instead of a whole symbol, such as an Itanium `type_info` name:
+`N2ns7DerivedE` becomes `ns::Derived`. Names it cannot parse, including ones
+with back-references (`S_`), are written raw, so the output is never a guess.
+
 Use a resolver's demangling option only when its additional code and output are
 appropriate for the diagnostic path. Stripped images and non-C++ symbols
 should continue to render cleanly.
