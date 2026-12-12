@@ -31,6 +31,23 @@ microfmt::format_to(out, "{}", std::chrono::milliseconds{42});
 `steady_clock::time_point` renders as an uptime-like duration. See
 `examples/chrono_demo.cpp`.
 
+## `rfc3339.hpp`
+
+`rfc3339(seconds, nanoseconds, digits, utc_offset_minutes)` writes Unix time as
+an RFC 3339 timestamp without `<chrono>` or the C library; overloads take a
+`timespec`-like value and (in `chrono.hpp`) a `system_clock` time point.
+`digits` (0-9, `{:.N}` overrides it) sets the truncated sub-second digits; a
+non-zero offset writes local time with `+hh:mm`/`-hh:mm` instead of `Z`.
+
+```cpp
+microfmt::format_to(out, "{}", microfmt::rfc3339(1700000000, 123456789, 3, 60));
+// 2023-11-14T23:13:20.123+01:00
+```
+
+Years outside 0000-9999 are written ISO 8601-expanded (`+10000-01-01T...`,
+`-0001-12-31T...`); the plain `system_clock` formatter now does the same instead
+of wrapping negative years.
+
 ## `chrono_calendar.hpp`
 
 C++20 calendar types have no formatter in `chrono.hpp` (which only covers
@@ -103,6 +120,17 @@ microfmt::format_to(out, "{:.2}", microfmt::hertz(50'000'000));
 An optional single precision digit after `.` controls fractional output for
 auto-scaled values. `auto_si`, `auto_bytes`, and `hertz` require integral
 inputs. See `examples/units_demo.cpp`.
+
+For floating-point values, `engineering.hpp` adds `si(value, unit, precision)`,
+which also uses the small prefixes (`m`, `µ`, `n`, `p` down to `q`) and rounds
+into the next prefix (`999.996` -> `1.00 k`), and `eng(value, precision)` for
+engineering notation. `{:.N}` sets the precision, `{:a}` writes micro as `u`.
+
+```cpp
+microfmt::format_to(out, "{} {} {}", microfmt::si(4700.0, "Ω"), microfmt::si(0.0000033, "F"),
+                    microfmt::eng(-0.000047));
+// 4.70 kΩ 3.30 µF -47.00e-6
+```
 
 ## `source_location.hpp`
 

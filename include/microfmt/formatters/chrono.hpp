@@ -7,6 +7,7 @@
 /** @file chrono.hpp @brief std::chrono duration and time-point formatters. */
 
 #include "../microfmt.hpp"
+#include "rfc3339.hpp"
 #include <chrono>
 #include <cstdint>
 #include <ratio>
@@ -152,7 +153,7 @@ template <typename Duration> struct formatter<std::chrono::time_point<std::chron
 
     if (!want_time_only) {
       const auto date = detail::civil_from_days(days);
-      detail::format_unsigned<detail::radix::decimal>(out, static_cast<uint32_t>(date.year), false, 4);
+      detail::write_iso_year(out, date.year);
       out.put('-');
       detail::format_unsigned<detail::radix::decimal>(out, date.month, false, 2);
       out.put('-');
@@ -204,5 +205,24 @@ template <typename Duration> struct formatter<std::chrono::time_point<std::chron
     detail::format_unsigned<detail::radix::decimal>(out, static_cast<uint32_t>(ms), false, 3);
   }
 };
+
+// ============================================================================
+// RFC 3339 view of a system_clock time point
+// ============================================================================
+
+/**
+ * @brief `rfc3339_view` (see `rfc3339.hpp`) of a `system_clock` time point, with @p digits sub-second digits
+ * (milliseconds by default) and an optional UTC offset in minutes. The plain `{}` formatter above always writes
+ * milliseconds and `Z`.
+ */
+template <typename Duration>
+[[nodiscard]] constexpr rfc3339_view rfc3339(const std::chrono::time_point<std::chrono::system_clock, Duration> &tp,
+                                             uint8_t digits = 3, int16_t utc_offset_minutes = 0) noexcept {
+  using namespace std::chrono;
+  const auto since_epoch = tp.time_since_epoch();
+  const auto whole = floor<seconds>(since_epoch);
+  const auto nanos = duration_cast<nanoseconds>(since_epoch - whole).count();
+  return rfc3339_view{static_cast<int64_t>(whole.count()), static_cast<uint32_t>(nanos), digits, utc_offset_minutes};
+}
 
 } // namespace microfmt

@@ -120,8 +120,8 @@ template <typename T> struct formatter<auto_unit_view<T>> {
   RELOCO_END_UNSAFE_CODE
 
   void format(const auto_unit_view<T> &auv, const sink &out) const noexcept {
-    static constexpr reloco::array<string_view, 6> SI_PREFIXES = {"", "k", "M", "G", "T", "P"};
-    static constexpr reloco::array<string_view, 6> IEC_PREFIXES = {"", "Ki", "Mi", "Gi", "Ti", "Pi"};
+    static constexpr reloco::array<string_view, 7> SI_PREFIXES = {"", "k", "M", "G", "T", "P", "E"};
+    static constexpr reloco::array<string_view, 7> IEC_PREFIXES = {"", "Ki", "Mi", "Gi", "Ti", "Pi", "Ei"};
 
     const uint32_t base_div = static_cast<uint32_t>(auv.base);
     const auto &prefixes = (auv.base == scale_base::binary) ? IEC_PREFIXES : SI_PREFIXES;
@@ -134,7 +134,7 @@ template <typename T> struct formatter<auto_unit_view<T>> {
     uint64_t current_div = 1;
 
     // Scale up until value fits under the base divisor
-    while (abs_val >= base_div && scale_idx < 5) {
+    while (abs_val >= base_div && scale_idx < 6) {
       remainder = abs_val % base_div;
       abs_val /= base_div;
       current_div = base_div;

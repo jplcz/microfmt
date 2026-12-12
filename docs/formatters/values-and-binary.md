@@ -23,6 +23,14 @@ microfmt::format_to(out, "{}", microfmt::base64(payload));
 
 The view borrows the byte sequence. See `examples/base_views_demo.cpp`.
 
+`base32(bytes)` and `base32hex(bytes)` write RFC 4648 base32 (TOTP secrets) and
+its sort-preserving "extended hex" alphabet (DNSSEC NSEC3); pass `false` as the
+second argument to drop the `=` padding.
+
+```cpp
+microfmt::format_to(out, "{}", microfmt::base32(bytes)); // "foobar" -> MZXW6YTBOI======
+```
+
 ## `binary.hpp`
 
 `bin(value)`, `bin<Bits>(value)`, `bin_prefixed(value)`, and
@@ -61,6 +69,22 @@ microfmt::format_to(out, "{}", microfmt::bits(status, fields));
 ```
 
 See `examples/bitfield_demo.cpp`.
+
+## `checksum.hpp`
+
+`crc32_of(bytes)`, `crc32c_of(bytes)`, `xxh64_of(bytes, seed)` and
+`checksum_of<Crc>(bytes)` (any `reloco::crc<...>`) compute a checksum of a byte
+span or string and return a `digest_view`, written as hex zero-padded to the
+algorithm's width. `{:X}` writes upper case, `{:#}` adds `0x`, and
+`as_digest(value, bits)` formats a value computed elsewhere the same way.
+
+```cpp
+microfmt::format_to(out, "{} {:#X}", microfmt::crc32_of("123456789"), microfmt::crc32c_of("123456789"));
+// cbf43926 0XE3069283
+```
+
+The CRCs use reloco's smallest (bitwise) implementation; for long buffers pass a
+table-driven type: `checksum_of<reloco::crc<reloco::crc32_params, reloco::crc_mode::table>>(bytes)`.
 
 ## `escaped.hpp`
 
@@ -346,6 +370,26 @@ microfmt::format_to(out, "{:*>12.8?}", microfmt::as_string(name));
 
 A null C string renders as `(null)`.
 
+## `text_encoding.hpp`
+
+Views that escape text for another language, writing unchanged runs in one sink
+call:
+
+- `percent_encoded(text, mode)`: URL percent-encoding (RFC 3986). `percent_mode::component`
+  (default) keeps only unreserved characters, `path` also keeps `/`, `form` is
+  `application/x-www-form-urlencoded` with spaces as `+`.
+- `csv_field(text, separator = ',', always_quote = false)`: one RFC 4180 field,
+  quoted when it holds the separator, `"`, a line break, or leading or trailing
+  spaces, with `"` doubled.
+- `shell_quoted(text)`: one POSIX shell word, as Python's `shlex.quote`: bare when
+  it only holds `A-Z a-z 0-9 _ @ % + = : , . / -`, otherwise single-quoted.
+
+```cpp
+microfmt::format_to(out, "{}", microfmt::percent_encoded("a b&c"));       // a%20b%26c
+microfmt::format_to(out, "{},{}", microfmt::csv_field("a,b"), microfmt::csv_field("x")); // "a,b",x
+microfmt::format_to(out, "{}", microfmt::shell_quoted("my file's.txt"));  // 'my file'"'"'s.txt'
+```
+
 ## `uuid.hpp`
 
 `uuid(...)` creates a `uuid_view` from a 16-byte span, fixed array, or
@@ -359,6 +403,27 @@ compatible contiguous container.
 When `MICROFMT_ENABLE_BOOST_UUID` is enabled and Boost.UUID is available, the
 header also formats `boost::uuids::uuid` directly. Short input spans render as
 the canonical zero UUID. See `examples/uuid_demo.cpp`.
+
+## `wide_string.hpp`
+
+UTF-16 and UTF-32 text (`char16_t`, `char32_t`, `wchar_t`) written as UTF-8:
+`reloco::basic_string_view<C>` (and the owning reloco strings, with
+`formatters/reloco.hpp`), `std::u16string_view`, `std::u32string_view`, and
+literals or null-terminated pointers wrapped in `as_wide_string(...)`. Arguments
+are decayed before lookup, so a bare `u"text"` is a `const char16_t *` and still
+prints as a pointer; single wide characters still print as numbers.
+
+```cpp
+microfmt::format_to(out, "{}", microfmt::as_wide_string(u"h\u00e9llo"));   // héllo
+microfmt::format_to(out, "{:?}", microfmt::as_wide_string(bad_utf16));     // "a\u{d800}b"
+```
+
+Malformed input (unpaired surrogates, values past U+10FFFF) becomes U+FFFD;
+`{:?}` quotes and escapes instead, writing non-ASCII as `\u{hex}`. Nothing needs
+the runtime's wide-character support (`wcslen`, `char_traits<wchar_t>`), which
+small embedded C++ runtimes often lack: `std::wstring_view` is formatted only
+when `MICROFMT_HAS_STD_WSTRING_VIEW` is 1, detected from the standard library
+and overridable.
 
 ## `variant.hpp`
 

@@ -11,9 +11,11 @@
 #include <microfmt/formatters/bitfield.hpp>
 #include <microfmt/formatters/can.hpp>
 #include <microfmt/formatters/cbor.hpp>
+#include <microfmt/formatters/checksum.hpp>
 #include <microfmt/formatters/chrono.hpp>
 #include <microfmt/formatters/chrono_calendar.hpp>
 #include <microfmt/formatters/debug_float.hpp>
+#include <microfmt/formatters/engineering.hpp>
 #include <microfmt/formatters/errno.hpp>
 #include <microfmt/formatters/error.hpp>
 #include <microfmt/formatters/escaped.hpp>
@@ -40,6 +42,7 @@
 #include <microfmt/formatters/reloco.hpp>
 #include <microfmt/formatters/reloco_debug.hpp>
 #include <microfmt/formatters/repeated_view.hpp>
+#include <microfmt/formatters/rfc3339.hpp>
 #include <microfmt/formatters/semver.hpp>
 #include <microfmt/formatters/sequence_views.hpp>
 #include <microfmt/formatters/source_location.hpp>
@@ -49,13 +52,16 @@
 #include <microfmt/formatters/std_types.hpp>
 #include <microfmt/formatters/string.hpp>
 #include <microfmt/formatters/styled.hpp>
+#include <microfmt/formatters/text_encoding.hpp>
 #include <microfmt/formatters/tuple.hpp>
 #include <microfmt/formatters/units.hpp>
 #include <microfmt/formatters/uuid.hpp>
 #include <microfmt/formatters/variant.hpp>
+#include <microfmt/formatters/wide_string.hpp>
 #include <microfmt/inspector/address_translator.hpp>
 #include <microfmt/inspector/advanced_scanners.hpp>
 #include <microfmt/inspector/concrete_metadata_map.hpp>
+#include <microfmt/log/rate_limit.hpp>
 #include <microfmt/parsing/ast_pool.hpp>
 #include <microfmt/parsing/lexer.hpp>
 #include <microfmt/parsing/lexer_formatters.hpp>

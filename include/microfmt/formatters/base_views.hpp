@@ -4,7 +4,7 @@
 
 #pragma once
 
-/** @file base_views.hpp @brief Base64 and configurable binary formatting views. */
+/** @file base_views.hpp @brief Base64, base32 and configurable binary formatting views. */
 
 #include "binary.hpp"
 #include <cstddef>
@@ -32,6 +32,34 @@ template <> struct formatter<base64_view> {
   constexpr void parse(format_parse_context &) noexcept {}
 
   MICROFMT_API void format(const base64_view &bv, const sink &out) const noexcept;
+};
+
+// ============================================================================
+// Base32 Stream View (RFC 4648)
+// ============================================================================
+
+/** @brief Bytes written as RFC 4648 base32 (`ABC...234567`) or base32hex (`0-9A-V`), optionally `=`-padded. */
+struct MICROFMT_API_CLASS RELOCO_POINTER base32_view {
+  span<const uint8_t> data;
+  bool extended_hex{false}; ///< base32hex alphabet, which keeps the sort order of the bytes.
+  bool padding{true};       ///< Pad the last group to 8 characters with `=`.
+};
+
+/** @brief Base32 (RFC 4648 section 6), as used by TOTP secrets and DNS-safe names: `"foobar"` -> `MZXW6YTBOI======`. */
+[[nodiscard]] constexpr base32_view base32(span<const uint8_t> bytes, bool padding = true) noexcept {
+  return base32_view{bytes, false, padding};
+}
+
+/** @brief Base32 with the "extended hex" alphabet (RFC 4648 section 7, DNSSEC NSEC3): `"foobar"` -> `CPNMUOJ1E8======`.
+ */
+[[nodiscard]] constexpr base32_view base32hex(span<const uint8_t> bytes, bool padding = true) noexcept {
+  return base32_view{bytes, true, padding};
+}
+
+template <> struct formatter<base32_view> {
+  constexpr void parse(format_parse_context &) noexcept {}
+
+  MICROFMT_API void format(const base32_view &bv, const sink &out) const noexcept;
 };
 
 // ============================================================================

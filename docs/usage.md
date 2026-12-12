@@ -498,6 +498,29 @@ affected; calling `logger.info(...)` directly or `MICROFMT_LOGGER_LOG` with a
 run-time level is never removed. Unused-variable warnings for values only
 used in disabled log calls are the caller's concern.
 
+### Logging once, every Nth time, or at a limited rate
+
+`<microfmt/log/rate_limit.hpp>` adds macros that thin out a noisy call site.
+Each keeps its own state in a constant-initialized static, checks the level
+first (a disabled level does not use up the quota), and never blocks, so they
+can be used in interrupt handlers where the logger can:
+
+```cpp
+#include <microfmt/log/rate_limit.hpp>
+
+MICROFMT_LOGGER_LOG_ONCE(log, microfmt::log::level::warn, "sensor {} not calibrated", id);
+MICROFMT_LOGGER_LOG_EVERY_N(log, microfmt::log::level::debug, 1000, "rx queue depth {}", depth);
+MICROFMT_LOGGER_LOG_RATE_LIMITED(log, microfmt::log::level::err, 5, reloco::duration::from_secs(1),
+                                 "CRC error on frame {}", seq);
+```
+
+The rate limit allows a burst of 5 and then one message every 200 ms; when a
+message gets through after others were dropped, `N similar messages suppressed`
+is logged first. `MICROFMT_LOG_ONCE`, `MICROFMT_LOG_EVERY_N` and
+`MICROFMT_LOG_RATE_LIMITED` do the same with the default logger. The rate-limited
+forms need `reloco::instant::now()`; without a clock, call
+`log::rate_limiter::try_acquire(now_ns, burst, period_ns)` with your own time.
+
 ## Platform and language support
 
 The core supports C++17 and later. C++20 and C++23 APIs are exposed only when

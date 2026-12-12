@@ -281,6 +281,8 @@ milli<int64_t>(-1) [-0.001]  milli(INT32_MIN) [-2147483.648]  milli(int64_t(INT6
 ### `base64(span<const uint8_t>)`, `base64(const uint8_t(&)[N])` → `base64_view` (borrows)
 - **Spec:** none. Standard alphabet, `=` padding, no line wrapping. `base64("Man")` `[TWFu]`, 2 bytes `[TWE=]`, 1 byte `[TQ==]`, empty `[]`.
 - `base64(const char[])`/std::string not accepted; use `span<const uint8_t>(ptr, size_t{n})` (note: `span(p, 3)` with int literal is ambiguous → use `size_t{3}`).
+### `base32(span<const uint8_t>, bool padding = true)`, `base32hex(...)` → `base32_view` (borrows)
+- **Spec:** none. RFC 4648 alphabets (`A-Z2-7` / extended hex `0-9A-V`), `=` padding to groups of 8 unless `padding` is false. `"foobar"` → `[MZXW6YTBOI======]` / `[CPNMUOJ1E8======]`; `"f"` → `[MY======]`, without padding `[MY]`.
 ### `bin_grouped(T val, uint8_t group, char sep='_')` → `bin_grouped_view<T>`
 - T integral non-bool. **Spec:** none. Always full bit‑width of T, `0b` prefix, separator every `group` bits counted from the LSB (0 = no separators).
 
@@ -317,6 +319,15 @@ bin(uint8_t(42)) [00101010]  bin<4>(uint8_t(5)) [0101]  bin<12>(uint16_t(0xa53c)
 ### `join(span of const T, string_view delim)` → `joined_span_view` (borrows; default delimiter is a comma and a space)
 - Needs an explicit `span` of const T (T not deducible from arrays); elements via `element_formatter` with EMPTY spec. `join(span<const int>(arr,size_t{3}))` `[1, 2, 3]`, a dash as the delimiter gives `[1-2-3]`, empty `[]`, doubles `[1.5, 2.5]` (needs floating.hpp). Spec on the view is ignored (`{:x}` → `[1, 2, 3]`). For ranges/iterators use `ranges.hpp`'s `join`.
 
+## `checksum.hpp` — CRC / XXH64 of a buffer as hex
+- **Include:** `<microfmt/formatters/checksum.hpp>` (reloco `crc.hpp`, `xxhash.hpp`).
+- **Factories → `digest_view{uint64_t value; uint8_t hex_digits}`** (value computed at the call, owns nothing): `crc32_of(x)`, `crc32c_of(x)`, `xxh64_of(x, seed = 0)`, `checksum_of<Crc>(x)` for any `reloco::crc<Params, Mode>`; `x` is a `string_view` or a `span` of a byte-like type. `as_digest(value, bits)` for a value computed elsewhere (bits clamped to 1-64).
+- **Spec:** `X` upper case, `#` adds `0x`/`0X`; zero-padded to the algorithm width.
+```cpp
+crc32_of("123456789") [cbf43926]  crc32c_of("123456789") [e3069283]  xxh64_of("") [ef46db3751d8e999]
+{:#X} crc32_of("123456789") [0XCBF43926]  checksum_of<reloco::crc16_modbus>("123456789") [4b37]  as_digest(0xFF, 32) [000000ff]
+```
+
 ## `escaped.hpp` — C-style escaped string literal
 - **Include:** `<microfmt/formatters/escaped.hpp>`
 - **Factories → `escaped_view{span<const char> data; bool quote=true; bool escape_quotes=true}`** (borrows):
@@ -331,6 +342,37 @@ bin(uint8_t(42)) [00101010]  bin<4>(uint8_t(5)) [0101]  bin<12>(uint16_t(0xa53c)
 ```text
 escaped("line 1\nline 2") ["line 1\nline 2"]   escaped("q\"uote'") ["q\"uote'"]   escaped("q\"uote'",false,false) [q"uote']   escaped("q\"uote",true,false) ["q"uote"]
 escaped("a\tb\\c\x01\x7f\xc3\xa9\a\b\v\f\r\0z") ["a\tb\\c\x01\x7f\xc3\xa9\a\b\v\f\r\0z"]   escaped("abc",2) ["ab"]   escaped(uint8_t[]{'M','a','n'}) ["Man"]
+```
+
+## `text_encoding.hpp` — URL, CSV, shell escaping
+- **Include:** `<microfmt/formatters/text_encoding.hpp>`. All views borrow the text; **Spec:** none.
+- `percent_encoded(sv, percent_mode m = component)`: bytes outside the kept set → `%XX` (upper case). `component` keeps `A-Za-z0-9-._~`; `path` also `/`; `form` keeps `A-Za-z0-9*-._`, space → `+`.
+- `csv_field(sv, char sep = ',', bool always_quote = false)`: RFC 4180; quoted if it holds `sep`, `"`, CR, LF, or leading/trailing space; `"` doubled.
+- `shell_quoted(sv)`: POSIX sh word like `shlex.quote`; bare if only `A-Za-z0-9_@%+=:,./-`, else `'...'` with `'` → `'"'"'`; empty → `''`.
+```cpp
+percent_encoded("a b&c/?=*") [a%20b%26c%2F%3F%3D%2A]  percent_encoded("/usr/my dir/~x", percent_mode::path) [/usr/my%20dir/~x]
+percent_encoded("a b&c/~*-._", percent_mode::form) [a+b%26c%2F%7E*-._]
+csv_field("say \"hi\"") ["say ""hi"""]  csv_field(" pad") [" pad"]  csv_field("plain text") [plain text]
+shell_quoted("my file's.txt") ['my file'"'"'s.txt']  shell_quoted("$HOME") ['$HOME']  shell_quoted("safe/path-1.txt") [safe/path-1.txt]
+```
+
+## `wide_string.hpp` — UTF-16 / UTF-32 text as UTF-8
+- **Include:** `<microfmt/formatters/wide_string.hpp>`. Code units `char16_t`, `char32_t`, `wchar_t` (2 bytes = UTF-16, 4 = UTF-32).
+- **Formatted:** `reloco::basic_string_view<C>` (+ owning reloco strings with `formatters/reloco.hpp`), `std::u16string_view`, `std::u32string_view`, `std::wstring_view` only if `MICROFMT_HAS_STD_WSTRING_VIEW` (auto-detected; 0 when the runtime lacks wide-char support), and `as_wide_string(const C *)` (null-terminated, `(null)` for nullptr), `as_wide_string(span<const C>)` (NULs kept), `as_wide_string(const C *, size_t)` (unsafe-buffer API).
+- **Not formatted as text:** bare `u"..."`/`const char16_t *` (decays to a pointer → prints the address) and single `char16_t`/`char32_t`/`wchar_t` (print as numbers) — unchanged, so including the header never changes existing output.
+- **Spec:** `?` → quoted, ASCII escaped like `string_view`'s `{:?}`, non-ASCII and malformed units as `\u{hex}`. Without `?`, malformed units → U+FFFD.
+```cpp
+as_wide_string(u"héllo \U0001F600") [héllo 😀]  as_wide_string(U"zß") [zß]  {:?} {u'a',0xD800,u'"',u'\n',0xE9} ["a\u{d800}\"\n\u{e9}"]
+{u'a',0xD800,u'b',0xDC00} [a�b�]  as_wide_string((const char16_t *)nullptr) [(null)]  std::u16string_view(u"std16") [std16]
+```
+
+## `engineering.hpp` — floating-point SI prefixes and engineering notation
+- **Include:** `<microfmt/formatters/engineering.hpp>` (pulls `floating.hpp`, snprintf).
+- `si(T floating, string_view unit = {}, uint8_t precision = 2)` → `si_view`: prefix from q (1e-30) to Q (1e30), micro as UTF-8 `µ`; rounds into the next prefix; outside the range → `%e`; NaN/inf as `formatter<double>`; no space when unit and prefix are both empty. **Spec:** `.N` precision (≤15), `a` micro as `u`.
+- `eng(T floating, uint8_t precision = 2)` → `eng_view`: mantissa in [1,1000), exponent multiple of 3, `e0` kept; outside 1e-30..1e33 → `%e`. **Spec:** `.N`.
+```cpp
+si(4700.0, "Ω") [4.70 kΩ]  si(0.0000033, "F") [3.30 µF]  si(-0.0004, "A") [-400.00 µA]  si(999.996, "Hz") [1.00 kHz]  si(0.99999) [999.99 m]
+{:a.1} si(2.2e-6, "F") [2.2 uF]  si(0.0) [0.00]  si(1e40, "W") [1.00e+40 W]  eng(4700.0) [4.70e3]  eng(-0.000047) [-47.00e-6]  {:.3} eng(123456.0) [123.456e3]
 ```
 
 ## `hash.hpp` — `std::hash` value
@@ -413,6 +455,11 @@ fmt::join(std::vector<int>{1,2,3}, "; ") // -> [1; 2; 3]
 | `1,234,567` | `thousands(v, sep, group)` | none |
 | fixed-point `3.300` | `milli/centi/micro/fixed(raw)` (Scale and Decimals template arguments) | none |
 | base64 | `base64(span of const uint8_t)` | none |
+| base32 / base32hex | `base32(span)`, `base32hex(span)` | none |
+| CRC / XXH64 as hex | `crc32_of`/`crc32c_of`/`xxh64_of`/`checksum_of<Crc>` | `X`, `#` |
+| URL / CSV / shell escaping | `percent_encoded`, `csv_field`, `shell_quoted` | none |
+| UTF-16/UTF-32 text | `as_wide_string(...)`, reloco/std `u16`/`u32` views | `?` |
+| `4.70 kΩ`, `4.70e3` (floating) | `si(v, unit)`, `eng(v)` | `.N`, `a` (si) |
 | escaped C literal | `escaped(...)` | none |
 | hash value | `as_hash(v)` | integer spec (`x`, `016X`…) |
 | errno text | `format_errno(e)` / `current_errno()` | none |

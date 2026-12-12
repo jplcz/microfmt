@@ -46,6 +46,15 @@ Printing helper used: `auto out = microfmt::stdout_sink(); microfmt::println(out
 
 ---
 
+## include/microfmt/formatters/rfc3339.hpp
+
+**Include:** `<microfmt/formatters/rfc3339.hpp>` (no `<chrono>`); `chrono.hpp` adds the `system_clock` overload.
+`rfc3339(int64_t unix_seconds, uint32_t nanos = 0, uint8_t digits = 0, int16_t utc_offset_minutes = 0)`, `rfc3339(timespec_like, digits = 3, offset = 0)`, `rfc3339(system_clock::time_point, digits = 3, offset = 0)` → `rfc3339_view`. **Spec:** `.N` sub-second digits (0-9, truncated). Nanos ≥1e9 / negative `tv_nsec` carry; offset clamped to ±23:59; years outside 0000-9999 ISO-expanded with sign.
+```cpp
+rfc3339(0) [1970-01-01T00:00:00Z]  rfc3339(1700000000, 123456789, 3, 60) [2023-11-14T23:13:20.123+01:00]  rfc3339(1700000000, 0, 0, -330) [2023-11-14T16:43:20-05:30]
+{:.6} rfc3339(1700000000, 1999) [2023-11-14T22:13:20.000001Z]  rfc3339(timespec{5, -1}, 9) [1970-01-01T00:00:04.999999999Z]  rfc3339(253402300800) [+10000-01-01T00:00:00Z]  rfc3339(-62167219201) [-0001-12-31T23:59:59Z]
+```
+
 ## include/microfmt/formatters/chrono_calendar.hpp
 
 **Include:** `<microfmt/formatters/chrono_calendar.hpp>` — only available when `MICROFMT_HAS_CHRONO_CALENDAR` (`__cpp_lib_chrono >= 201907L`, C++20 calendar types).
@@ -113,8 +122,8 @@ Wraps an int64 in 32.32 fixed point (seconds in the high 32 bits).
 enum class scale_base { decimal = 1000, binary = 1024 };
 template <class T> struct auto_unit_view { T value; string_view unit_symbol; scale_base base; uint8_t precision; };
 template <class T> struct unit_view      { T value; string_view unit_symbol; };
-auto_unit_view<T> auto_si(T integral, string_view unit, uint8_t precision = 2);   // k M G T P
-auto_unit_view<T> auto_bytes(T integral, uint8_t precision = 2);                  // "B", base 1024: Ki Mi Gi Ti Pi
+auto_unit_view<T> auto_si(T integral, string_view unit, uint8_t precision = 2);   // k M G T P E
+auto_unit_view<T> auto_bytes(T integral, uint8_t precision = 2);                  // "B", base 1024: Ki Mi Gi Ti Pi Ei
 auto_unit_view<T> hertz(T integral, uint8_t precision = 2);                       // "Hz", SI prefixes
 unit_view<T>      with_unit(T val, string_view unit);                             // any T with a formatter
 ```
@@ -122,7 +131,7 @@ unit_view<T>      with_unit(T val, string_view unit);                           
 ### `auto_unit_view<T>` (`auto_si`, `auto_bytes`, `hertz`)
 **Spec:** `.D` where `D` is a decimal number (0-15, larger values are capped) that overrides the factory precision (`{:.12}` is 12 decimals). Other characters are ignored. Width/alignment are not applied to the whole text.
 **Example:** `hertz(50000000)` → `50.00 MHz`; `hertz(999)` → `999 Hz`; `{:.0}` of 50000000 → `50 MHz`; `{:.3}` of 1234567 → `1.234 MHz`; `auto_bytes(1048576)` → `1.00 MiB`; `1536` → `1.50 KiB`; `{:.1}` → `1.5 KiB`; `512` → `512 B`; `auto_bytes(1536,0)` → `1 KiB`; `auto_bytes(-2048)` → `-2.00 KiB`; `auto_si(42,"V")` → `42 V`; `auto_si(2500,"W",3)` with `{:.1}` → `2.5 kW`; `auto_si(-1500,"A",1)` → `-1.5 kA`.
-**Notes:** Fraction is truncated (not rounded) and printed only when scaled (prefix > none). Max prefix is P (`2^60 B` → `1024.00 PiB`). One space separates value and unit.
+**Notes:** Fraction is truncated (not rounded) and printed only when scaled (prefix > none). Max prefix is E (`2^60 B` → `1.00 EiB`, `UINT64_MAX` → `15.99 EiB`); floating-point values and small prefixes: `engineering.hpp`. One space separates value and unit.
 
 ### `unit_view<T>` (`with_unit`)
 **Spec:** the WHOLE spec is forwarded to `formatter<T>`, then ` unit` is appended.

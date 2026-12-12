@@ -4,6 +4,8 @@
 
 ### Fixed
 
+- The `system_clock` time-point formatter (`chrono.hpp`) wrote years before 0 as a wrapped 32-bit number; it now writes them ISO 8601-expanded (`-0001-12-31T...`), as it does years past 9999 (`+10000-...`).
+- `gdb_printers.hpp` failed to assemble with Clang on 32-bit ARM, where `@` starts a comment: the generator (`tools/gdb/generate_embedded_header.py`) now emits `%progbits` there, as structo's already did.
 - Under `MICROFMT_SHARED`, the process-default logger (`log::default_logger`/`set_default_logger`) now sits behind `MICROFMT_API` functions (new `log/logger.ipp`), defined only by `microfmt_compile.hpp`. Before, each shared object kept its own pointer in an inline function, so a logger set by the program never reached a plugin's `MICROFMT_LOG_*` calls.
 - Under `MICROFMT_SHARED`, `ansi::style::colors_enabled` is defined once, in `ansi.ipp`. Before, its `inline` definition gave each DLL its own copy, and turning colors off in the program did not affect formatting done by the library.
 - `microfmt_compile.hpp` now includes `formatters/ansi.hpp` and `log/logger.hpp`, so the shared library actually defines their `MICROFMT_API` functions (`ansi::emit_style` was missing before).
@@ -14,12 +16,19 @@
 
 ### Added
 
+- `log/rate_limit.hpp`: `MICROFMT_LOGGER_LOG_ONCE`, `MICROFMT_LOGGER_LOG_EVERY_N` and `MICROFMT_LOGGER_LOG_RATE_LIMITED` (and `MICROFMT_LOG_*` forms for the default logger) thin out a noisy call site; the rate-limited form logs how many messages it dropped. Their state (`log::once_flag`, `log::every_n_counter`, `log::rate_limiter`) is constant-initialized, lock-free and never blocks, without 64-bit atomics.
+- `formatters/wide_string.hpp`: UTF-16/UTF-32 text (`char16_t`, `char32_t`, `wchar_t`) written as UTF-8, from reloco and `std` `u16`/`u32` string views and from `as_wide_string(...)`; malformed input becomes U+FFFD, `{:?}` escapes it. It needs no wide-character support from the C++ runtime; `std::wstring_view` is formatted only when `MICROFMT_HAS_STD_WSTRING_VIEW` (detected, overridable) is 1.
+- `formatters/text_encoding.hpp`: `percent_encoded` (RFC 3986, path and form variants), `csv_field` (RFC 4180) and `shell_quoted` (POSIX shell, as `shlex.quote`). `base_views.hpp`: `base32` and `base32hex` (RFC 4648).
+- `formatters/rfc3339.hpp`: `rfc3339(...)` timestamps from Unix seconds and nanoseconds, `timespec`, or (in `chrono.hpp`) `system_clock` time points, with 0-9 sub-second digits and a UTC offset, without `<chrono>` or the C library.
+- `formatters/engineering.hpp`: `si(value, unit)` for floating-point values with SI prefixes from quecto to quetta (`3.30 µF`), rounding into the next prefix, and `eng(value)` for engineering notation (`4.70e3`).
+- `formatters/checksum.hpp`: `crc32_of`, `crc32c_of`, `xxh64_of` and `checksum_of<Crc>` write a buffer's checksum as fixed-width hex (`{:X}`, `{:#}`), using reloco's `crc.hpp` and `xxhash.hpp`.
 - `MICROFMT_ENABLE_ABI_CHECK` (off by default): under `MICROFMT_SHARED`, a module built with a different `MICROFMT_DISABLE_DEBUG_FLAG` than the microfmt shared library fails to link (or a plugin fails to load), naming the setting (`detail/abi_check.hpp`). It is opt-in because its exported marker symbols become part of the library's interface, which breaks mixing separately built packages.
 - Shared-object tests (`tests/shared_objects/`): a core library, two plugins and a test program, all built with hidden visibility in C++17, check formatting, colors, the default logger and fault recovery across modules. `scripts/check-windows-dlls.sh` runs them as MinGW-w64 DLLs under Wine.
 - `MICROFMT_FORMATTER_THUNK_INSTANCE(Type)`: instantiates only `format_type_thunk<Type>`, for types whose `formatter` is a full explicit specialization. `MICROFMT_FORMATTER_INSTANCE` on those had no effect (Clang's `-Winstantiation-after-specialization`); the codesize testbed now uses the new macro for them.
 
 ### Changed
 
+- `auto_si` and `auto_bytes` (`units.hpp`) go up to exa (`E`/`Ei`): a `uint64_t` byte count of 2^60 or more printed as `1024.00 PiB` and up, and now prints as `1.00 EiB`.
 - The coredump frame checksum (`coredump::detail::crc16_update`, CRC-16/CCITT-FALSE) now uses reloco's `crc.hpp`. The values are unchanged.
 - Logging (`log/`) no longer needs C++20: `log_msg::loc` is now a `reloco::call_location_ref` (`file`/`line`, the same two-word layout in every language mode, and empty when `RELOCO_ENABLE_CALL_LOCATION` is 0) instead of `std::source_location`. The macros no longer use `__VA_OPT__`, and the concepts became traits. Code that read `msg.loc.file_name()`/`line()` reads `msg.loc.value().file`/`line` after checking `has_value()`; `function_name()` and `column()` are no longer recorded. In C++20, `log_loc` still accepts a `std::source_location`.
 - `formatter<reloco::error>` now uses `reloco::error_name()`, so every enumerator (including the new POSIX `errno` counterparts) prints its name.

@@ -639,6 +639,12 @@ if(JPLCZ_MICROFMT_BUILD_TESTS)
         tests/test_numeric_views.cpp
         tests/test_sequence_views.cpp
         tests/test_chrono_calendar.cpp
+        tests/test_wide_string.cpp
+        tests/test_text_encoding.cpp
+        tests/test_rfc3339.cpp
+        tests/test_engineering.cpp
+        tests/test_checksum.cpp
+        tests/test_log_rate_limit.cpp
         tests/test_lexer.cpp
         tests/test_lexer_formatters.cpp
         tests/test_lexer_languages.cpp
