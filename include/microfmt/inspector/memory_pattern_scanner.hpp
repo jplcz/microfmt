@@ -120,7 +120,7 @@ public:
                                                                        span<const std::byte> pattern,
                                                                        span<const std::byte> mask = {}) const noexcept {
     if (vtbl_ == nullptr)
-      return unexpected(address_space_error::invalid_handle);
+      return reloco::unexpected(address_space_error::invalid_handle);
     return vtbl_->scan(ctx_.get(), start_addr, search_length, pattern, mask);
   }
 
@@ -230,13 +230,13 @@ template <> struct memory_pattern_scanner_traits<linear_memory_scanner_tag> {
       return memory_scan_result{true, start_addr};
     }
     if (ctx->scratch.size() < pattern.size()) {
-      return unexpected(address_space_error::invalid_buffer);
+      return reloco::unexpected(address_space_error::invalid_buffer);
     }
     if (!mask.empty() && mask.size() != pattern.size()) {
-      return unexpected(address_space_error::invalid_buffer);
+      return reloco::unexpected(address_space_error::invalid_buffer);
     }
     if (!ctx->space) {
-      return unexpected(address_space_error::invalid_handle);
+      return reloco::unexpected(address_space_error::invalid_handle);
     }
 
     uintptr_t current_addr = start_addr;
@@ -249,14 +249,14 @@ template <> struct memory_pattern_scanner_traits<linear_memory_scanner_tag> {
       auto read_res = ctx->space.read_bytes(current_addr, ctx->scratch.data(), to_read);
       if (!read_res) {
         // Stop on first read error (e.g., reaching unmapped memory)
-        return unexpected(read_res.error());
+        return reloco::unexpected(read_res.error());
       }
 
       const size_t search_limit = to_read - pattern.size();
       for (size_t i = 0; i <= search_limit; ++i) {
         if (check_match(ctx->scratch.subspan(i), pattern, mask)) {
           if (current_addr > std::numeric_limits<uintptr_t>::max() - i) {
-            return unexpected(address_space_error::invalid_address);
+            return reloco::unexpected(address_space_error::invalid_address);
           }
           return memory_scan_result{true, current_addr + i};
         }
@@ -265,7 +265,7 @@ template <> struct memory_pattern_scanner_traits<linear_memory_scanner_tag> {
       // Advance the window, keeping (pattern.size() - 1) overlap to catch cross-chunk matches
       const size_t advance = to_read - pattern.size() + 1;
       if (current_addr > std::numeric_limits<uintptr_t>::max() - advance) {
-        return unexpected(address_space_error::invalid_address);
+        return reloco::unexpected(address_space_error::invalid_address);
       }
       current_addr += advance;
       remaining_search -= advance;

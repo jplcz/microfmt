@@ -216,17 +216,17 @@ public:
   RELOCO_BEGIN_UNSAFE_CODE
   [[nodiscard]] expected<T *, remote_load_error> load() const noexcept RELOCO_LIFETIMEBOUND {
     if (addr_ == 0)
-      return unexpected(remote_load_error::null_address);
+      return reloco::unexpected(remote_load_error::null_address);
     if (scratch_.size() < sizeof(T))
-      return unexpected(remote_load_error::scratch_too_small);
+      return reloco::unexpected(remote_load_error::scratch_too_small);
     if (reinterpret_cast<uintptr_t>(scratch_.data()) % alignof(T) != 0)
-      return unexpected(remote_load_error::scratch_misaligned);
+      return reloco::unexpected(remote_load_error::scratch_misaligned);
     if (!space_)
-      return unexpected(remote_load_error::invalid_address_space);
+      return reloco::unexpected(remote_load_error::invalid_address_space);
 
     auto *out_ptr = static_cast<T *>(static_cast<void *>(scratch_.data()));
     if (!space_.read_bytes(addr_, out_ptr, sizeof(T)))
-      return unexpected(remote_load_error::read_failed);
+      return reloco::unexpected(remote_load_error::read_failed);
     return out_ptr;
   }
   RELOCO_END_UNSAFE_CODE

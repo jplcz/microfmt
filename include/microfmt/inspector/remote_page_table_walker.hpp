@@ -200,11 +200,11 @@ public:
   walk(uintptr_t root_table_address, uintptr_t virtual_address, remote_page_table_walk_trace &trace) const noexcept {
     trace.reset();
     if (!physical_space_)
-      return unexpected(remote_page_table_walk_error::invalid_physical_space);
+      return reloco::unexpected(remote_page_table_walk_error::invalid_physical_space);
     if (!layout_)
-      return unexpected(remote_page_table_walk_error::invalid_layout);
+      return reloco::unexpected(remote_page_table_walk_error::invalid_layout);
     if (root_table_address == 0)
-      return unexpected(remote_page_table_walk_error::invalid_root);
+      return reloco::unexpected(remote_page_table_walk_error::invalid_root);
 
     uintptr_t table_address = root_table_address;
     const size_t level_count = layout_.level_count();
@@ -213,28 +213,28 @@ public:
       remote_page_table_level description{};
       if (!layout_.describe_level(level, description) || description.index_bits == 0 || description.index_bits >= 64 ||
           description.index_shift >= static_cast<uint8_t>(sizeof(uintptr_t) * 8)) {
-        return unexpected(remote_page_table_walk_error::invalid_level);
+        return reloco::unexpected(remote_page_table_walk_error::invalid_level);
       }
       if (description.entry_size != 1 && description.entry_size != 2 && description.entry_size != 4 &&
           description.entry_size != 8) {
-        return unexpected(remote_page_table_walk_error::unsupported_entry_size);
+        return reloco::unexpected(remote_page_table_walk_error::unsupported_entry_size);
       }
 
       const uint64_t index_mask = (UINT64_C(1) << description.index_bits) - UINT64_C(1);
       const uint64_t index = (static_cast<uint64_t>(virtual_address) >> description.index_shift) & index_mask;
       if (index > std::numeric_limits<uintptr_t>::max() / description.entry_size) {
-        return unexpected(remote_page_table_walk_error::address_overflow);
+        return reloco::unexpected(remote_page_table_walk_error::address_overflow);
       }
       const uintptr_t entry_offset = static_cast<uintptr_t>(index) * description.entry_size;
       if (table_address > std::numeric_limits<uintptr_t>::max() - entry_offset) {
-        return unexpected(remote_page_table_walk_error::address_overflow);
+        return reloco::unexpected(remote_page_table_walk_error::address_overflow);
       }
       const uintptr_t entry_address = table_address + entry_offset;
 
       array<std::byte, 8> entry_bytes{};
       const auto read_result = physical_space_.read_bytes(entry_address, entry_bytes.data(), description.entry_size);
       if (!read_result)
-        return unexpected(remote_page_table_walk_error::read_failed);
+        return reloco::unexpected(remote_page_table_walk_error::read_failed);
 
       uint64_t raw_entry = 0;
       for (size_t byte = 0; byte < description.entry_size; ++byte) {
@@ -243,16 +243,16 @@ public:
 
       remote_page_table_decoded_entry decoded{};
       if (!layout_.decode_entry(level, raw_entry, decoded))
-        return unexpected(remote_page_table_walk_error::decode_failed);
+        return reloco::unexpected(remote_page_table_walk_error::decode_failed);
 
       trace.append(remote_page_table_walk_step{level, table_address, entry_address, raw_entry, decoded});
 
       if (decoded.kind == remote_page_table_entry_kind::invalid)
-        return unexpected(remote_page_table_walk_error::invalid_entry);
+        return reloco::unexpected(remote_page_table_walk_error::invalid_entry);
 
       if (decoded.kind == remote_page_table_entry_kind::next_table) {
         if (level + 1 == level_count || decoded.output_address == 0)
-          return unexpected(remote_page_table_walk_error::unexpected_next_table);
+          return reloco::unexpected(remote_page_table_walk_error::unexpected_next_table);
         table_address = decoded.output_address;
         continue;
       }
@@ -261,7 +261,7 @@ public:
           (decoded.page_size & (decoded.page_size - 1)) != 0 ||
           decoded.output_address >
               std::numeric_limits<uintptr_t>::max() - (virtual_address & (decoded.page_size - 1))) {
-        return unexpected(remote_page_table_walk_error::invalid_leaf);
+        return reloco::unexpected(remote_page_table_walk_error::invalid_leaf);
       }
 
       const uintptr_t physical_address = decoded.output_address + (virtual_address & (decoded.page_size - 1));
@@ -271,7 +271,7 @@ public:
       return remote_page_table_walk_result{physical_address, decoded.page_size, attributes};
     }
 
-    return unexpected(remote_page_table_walk_error::invalid_entry);
+    return reloco::unexpected(remote_page_table_walk_error::invalid_entry);
   }
 
 private:

@@ -96,7 +96,7 @@ public:
                                                                        const T &min_val, const T &max_val,
                                                                        size_t stride = alignof(T)) const noexcept {
     if (!vtbl_)
-      return unexpected(address_space_error::invalid_handle);
+      return reloco::unexpected(address_space_error::invalid_handle);
     return vtbl_->scan(ctx_.get(), start_addr, search_length, min_val, max_val, stride);
   }
 
@@ -255,7 +255,7 @@ public:
                                                                        dependent_predicate_fn predicate,
                                                                        void *user_context = nullptr) const noexcept {
     if (vtbl_ == nullptr)
-      return unexpected(address_space_error::invalid_handle);
+      return reloco::unexpected(address_space_error::invalid_handle);
     return vtbl_->scan(ctx_.get(), start_addr, search_length, window_size, stride, predicate, user_context);
   }
 
@@ -357,9 +357,9 @@ template <typename T> struct value_range_scanner_traits<linear_value_range_scann
       stride = 1;
     const size_t window_size = sizeof(T);
     if (ctx->scratch.size() < window_size)
-      return unexpected(address_space_error::invalid_buffer);
+      return reloco::unexpected(address_space_error::invalid_buffer);
     if (!ctx->space)
-      return unexpected(address_space_error::invalid_handle);
+      return reloco::unexpected(address_space_error::invalid_handle);
 
     uintptr_t current_addr = start_addr;
     size_t remaining = search_length;
@@ -368,7 +368,7 @@ template <typename T> struct value_range_scanner_traits<linear_value_range_scann
       size_t to_read = (remaining < ctx->scratch.size()) ? remaining : ctx->scratch.size();
       auto read_res = ctx->space.read_bytes(current_addr, ctx->scratch.data(), to_read);
       if (!read_res)
-        return unexpected(read_res.error());
+        return reloco::unexpected(read_res.error());
 
       size_t search_limit = to_read - window_size;
       for (size_t offset = 0; offset <= search_limit; offset += stride) {
@@ -378,7 +378,7 @@ template <typename T> struct value_range_scanner_traits<linear_value_range_scann
         RELOCO_END_UNSAFE_BUFFER_USAGE;
         if (val >= min_val && val <= max_val) {
           if (current_addr > std::numeric_limits<uintptr_t>::max() - offset) {
-            return unexpected(address_space_error::invalid_address);
+            return reloco::unexpected(address_space_error::invalid_address);
           }
           return memory_scan_result{true, current_addr + offset};
         }
@@ -386,7 +386,7 @@ template <typename T> struct value_range_scanner_traits<linear_value_range_scann
 
       size_t advance = ((search_limit) / stride) * stride + stride;
       if (current_addr > std::numeric_limits<uintptr_t>::max() - advance) {
-        return unexpected(address_space_error::invalid_address);
+        return reloco::unexpected(address_space_error::invalid_address);
       }
       current_addr += advance;
       remaining = (advance > remaining) ? 0 : remaining - advance;
@@ -410,13 +410,13 @@ template <> struct dependent_value_scanner_traits<linear_dependent_value_scanner
     if (stride == 0)
       stride = 1;
     if (window_size == 0)
-      return unexpected(address_space_error::invalid_buffer);
+      return reloco::unexpected(address_space_error::invalid_buffer);
     if (ctx->scratch.size() < window_size)
-      return unexpected(address_space_error::invalid_buffer);
+      return reloco::unexpected(address_space_error::invalid_buffer);
     if (!ctx->space)
-      return unexpected(address_space_error::invalid_handle);
+      return reloco::unexpected(address_space_error::invalid_handle);
     if (predicate == nullptr)
-      return unexpected(address_space_error::invalid_buffer);
+      return reloco::unexpected(address_space_error::invalid_buffer);
 
     uintptr_t current_addr = start_addr;
     size_t remaining = search_length;
@@ -425,7 +425,7 @@ template <> struct dependent_value_scanner_traits<linear_dependent_value_scanner
       const size_t to_read = (remaining < ctx->scratch.size()) ? remaining : ctx->scratch.size();
       auto read_res = ctx->space.read_bytes(current_addr, ctx->scratch.data(), to_read);
       if (!read_res)
-        return unexpected(read_res.error());
+        return reloco::unexpected(read_res.error());
 
       const size_t search_limit = to_read - window_size;
       for (size_t offset = 0; offset <= search_limit; offset += stride) {
@@ -434,7 +434,7 @@ template <> struct dependent_value_scanner_traits<linear_dependent_value_scanner
         RELOCO_END_UNSAFE_BUFFER_USAGE;
         if (predicate(window, user_context)) {
           if (current_addr > std::numeric_limits<uintptr_t>::max() - offset) {
-            return unexpected(address_space_error::invalid_address);
+            return reloco::unexpected(address_space_error::invalid_address);
           }
           return memory_scan_result{true, current_addr + offset};
         }
@@ -442,7 +442,7 @@ template <> struct dependent_value_scanner_traits<linear_dependent_value_scanner
 
       const size_t advance = ((search_limit) / stride) * stride + stride;
       if (current_addr > std::numeric_limits<uintptr_t>::max() - advance) {
-        return unexpected(address_space_error::invalid_address);
+        return reloco::unexpected(address_space_error::invalid_address);
       }
       current_addr += advance;
       remaining = (advance > remaining) ? 0 : remaining - advance;

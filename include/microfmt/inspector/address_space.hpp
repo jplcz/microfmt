@@ -293,13 +293,13 @@ public:
    */
   [[nodiscard]] expected<void, address_space_error> read_bytes(uintptr_t addr, void *dest, size_t size) const noexcept {
     if (vtbl_ == nullptr)
-      return unexpected(address_space_error::invalid_handle);
+      return reloco::unexpected(address_space_error::invalid_handle);
     if (addr == 0)
-      return unexpected(address_space_error::invalid_address);
+      return reloco::unexpected(address_space_error::invalid_address);
     if (dest == nullptr && size != 0)
-      return unexpected(address_space_error::invalid_buffer);
+      return reloco::unexpected(address_space_error::invalid_buffer);
     if (!vtbl_->read_bytes(ctx_.get(), addr, dest, size))
-      return unexpected(address_space_error::read_failed);
+      return reloco::unexpected(address_space_error::read_failed);
     return {};
   }
 
@@ -330,7 +330,7 @@ public:
     T object{};
     auto result = read_bytes(addr, &object, sizeof(T));
     if (!result)
-      return unexpected(result.error());
+      return reloco::unexpected(result.error());
     return object;
   }
 
@@ -345,15 +345,15 @@ public:
   [[nodiscard]] expected<void, address_space_error> write_bytes(uintptr_t addr, const void *src,
                                                                 size_t size) const noexcept {
     if (vtbl_ == nullptr)
-      return unexpected(address_space_error::invalid_handle);
+      return reloco::unexpected(address_space_error::invalid_handle);
     if (addr == 0)
-      return unexpected(address_space_error::invalid_address);
+      return reloco::unexpected(address_space_error::invalid_address);
     if (src == nullptr && size != 0)
-      return unexpected(address_space_error::invalid_buffer);
+      return reloco::unexpected(address_space_error::invalid_buffer);
     if (vtbl_->write_bytes == nullptr)
-      return unexpected(address_space_error::write_unsupported);
+      return reloco::unexpected(address_space_error::write_unsupported);
     if (!vtbl_->write_bytes(ctx_.get(), addr, src, size))
-      return unexpected(address_space_error::write_failed);
+      return reloco::unexpected(address_space_error::write_failed);
     return {};
   }
 
@@ -380,15 +380,15 @@ public:
   [[nodiscard]] expected<string_chunk, address_space_error> read_string_chunk(uintptr_t addr,
                                                                               span<char> buffer) const noexcept {
     if (vtbl_ == nullptr)
-      return unexpected(address_space_error::invalid_handle);
+      return reloco::unexpected(address_space_error::invalid_handle);
     if (addr == 0)
-      return unexpected(address_space_error::invalid_address);
+      return reloco::unexpected(address_space_error::invalid_address);
     if (buffer.empty())
-      return unexpected(address_space_error::empty_buffer);
+      return reloco::unexpected(address_space_error::empty_buffer);
 
     string_chunk chunk{};
     if (!vtbl_->read_string(ctx_.get(), addr, buffer.data(), buffer.size(), chunk.length, chunk.null_terminated)) {
-      return unexpected(address_space_error::read_failed);
+      return reloco::unexpected(address_space_error::read_failed);
     }
     return chunk;
   }
@@ -617,17 +617,17 @@ public:
   RELOCO_BEGIN_UNSAFE_CODE
   [[nodiscard]] expected<T *, remote_load_error> load() const noexcept {
     if (addr_ == 0)
-      return unexpected(remote_load_error::null_address);
+      return reloco::unexpected(remote_load_error::null_address);
     if (scratch_.size() < sizeof(T))
-      return unexpected(remote_load_error::scratch_too_small);
+      return reloco::unexpected(remote_load_error::scratch_too_small);
     if (reinterpret_cast<uintptr_t>(scratch_.data()) % alignof(T) != 0)
-      return unexpected(remote_load_error::scratch_misaligned);
+      return reloco::unexpected(remote_load_error::scratch_misaligned);
     if (!space_)
-      return unexpected(remote_load_error::invalid_address_space);
+      return reloco::unexpected(remote_load_error::invalid_address_space);
 
     auto *out_ptr = static_cast<T *>(static_cast<void *>(scratch_.data()));
     if (!space_.read_bytes(addr_, out_ptr, sizeof(T)))
-      return unexpected(remote_load_error::read_failed);
+      return reloco::unexpected(remote_load_error::read_failed);
     return out_ptr;
   }
   RELOCO_END_UNSAFE_CODE
