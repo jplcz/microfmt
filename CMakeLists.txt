@@ -573,6 +573,7 @@ if(JPLCZ_MICROFMT_CHECK_NO_STD_TYPES)
 endif()
 
 if(JPLCZ_MICROFMT_BUILD_TESTS)
+    get_property(_jplcz_microfmt_targets_before DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
     include(FetchContent)
     FetchContent_Declare(
         googletest
@@ -1150,6 +1151,19 @@ if(JPLCZ_MICROFMT_BUILD_TESTS)
                 VERBATIM
             )
         endif()
+    endif()
+    # Test sources contain non-ASCII literals; without /utf-8 MSVC reads them in the ANSI code page. Applied only to
+    # the targets created in this block, so library consumers and examples keep their own source-charset choice.
+    if(MSVC)
+        get_property(_jplcz_microfmt_targets_after DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
+        foreach(_target IN LISTS _jplcz_microfmt_targets_after)
+            if(NOT _target IN_LIST _jplcz_microfmt_targets_before)
+                get_target_property(_type ${_target} TYPE)
+                if(NOT _type STREQUAL "INTERFACE_LIBRARY" AND NOT _type STREQUAL "UTILITY")
+                    target_compile_options(${_target} PRIVATE /utf-8)
+                endif()
+            endif()
+        endforeach()
     endif()
 endif()
 
