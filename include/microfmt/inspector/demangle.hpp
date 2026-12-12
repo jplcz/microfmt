@@ -67,9 +67,42 @@ public:
    * @param out Destination sink.
    */
   static void format_symbol(microfmt::string_view sym, const sink &out) noexcept {
-    itanium_demangler d(sym);
-    if (!d.demangle_to(out)) {
+    // Validate first: a parse failing halfway would otherwise leave partial output before the raw fallback.
+    counting_sink probe;
+    if (itanium_demangler(sym).demangle_to(probe.as_sink())) {
+      itanium_demangler(sym).demangle_to(out);
+    } else {
       out.write(sym); // Fallback to raw symbol
+    }
+  }
+
+  /**
+   * @brief Demangles a bare mangled `<type>` (no `_Z` prefix), such as `std::type_info::name()` returns with the
+   * Itanium ABI: `N2ns7DerivedE` becomes `ns::Derived`.
+   * @param out Destination sink.
+   * @return `false` (with possibly partial output) when the input is not a complete mangled type.
+   */
+  bool demangle_type_to(const sink &out) noexcept {
+    pos_ = 0;
+    depth_ = 0;
+    return !src_.empty() && parse_type(out) && eof();
+  }
+
+  /**
+   * @brief Demangles a bare mangled type, falling back to the raw input when it does not parse. A leading `*`
+   * (GCC's mark for type names that must compare by address) is skipped.
+   * @param mangled_type Mangled type, e.g. a `type_info` name.
+   * @param out Destination sink.
+   */
+  static void format_type(microfmt::string_view mangled_type, const sink &out) noexcept {
+    if (!mangled_type.empty() && mangled_type[0] == '*') {
+      mangled_type = mangled_type.substr(1);
+    }
+    counting_sink probe;
+    if (itanium_demangler(mangled_type).demangle_type_to(probe.as_sink())) {
+      itanium_demangler(mangled_type).demangle_type_to(out);
+    } else {
+      out.write(mangled_type);
     }
   }
 
