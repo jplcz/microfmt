@@ -57,6 +57,7 @@
 #include "formatters/escaped.hpp"
 #include "formatters/hexdump.hpp"
 #include "formatters/pointer.hpp"
+#include "formatters/redact.hpp"
 #include "formatters/semver.hpp"
 #include "formatters/styled.hpp"
 #include "formatters/uuid.hpp"

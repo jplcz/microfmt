@@ -146,3 +146,30 @@ Direct formatters are enabled for `std::source_location` in C++20 when
 available. Defining `MICROFMT_ENABLE_BOOST_SOURCE_LOCATION` enables
 `boost::source_location` support when its header is present. See
 `examples/source_location_demo.cpp`.
+
+## Human-friendly values (`human.hpp`)
+
+`<microfmt/formatters/human.hpp>` prints values for people to read. It uses
+integer arithmetic only, so it needs no floating point.
+
+| Expression | Output |
+|---|---|
+| `human_duration(duration::from_secs(3723))` | `1h 02m 03s` |
+| `human_duration(duration::from_secs(183845))` | `2d 03h 04m`; `{:.2}` gives `2d 03h` |
+| `human_duration(duration::from_micros(1500))` | `1.5 ms` |
+| `time_ago(duration::from_secs(190))` | `3 min ago` |
+| `time_until(duration::from_secs(7200))` | `in 2 h` |
+| `relative_time(then, reloco::instant::now())` | `5 s ago`, or `in 5 s` when `then` is later |
+| `ordinal(22)` | `22nd` |
+| `plural(3, "file", "files")` | `3 files`; `{:w}` gives just `files` |
+| `compact(1234567)` | `1.2M`; `{:.2}` gives `1.23M` |
+
+- **Durations:** from one minute up, `human_duration` shows at most three
+  units (`{:.N}` for 1 to 4), starting from the largest non-zero one. Units
+  after the first are zero-padded. Below a minute it uses the largest unit
+  that fits (`s`, `ms`, `us`, `ns`) with one decimal. Digits are truncated,
+  never rounded up.
+- **Relative times:** one unit, truncated: `s`, `min`, `h` or `d`. Under a
+  second prints `just now`, or `now` for a future time.
+- **Compact counts:** rounded half up, so `999950` gives `1.0M`, not
+  `1000.0k`. Every integer type works, including the most negative value.

@@ -85,6 +85,9 @@
 #include <microfmt/inspector/dl_elf_enumerator.hpp>
 #include <microfmt/inspector/dl_symbol_resolver.hpp>
 #endif
+#include <microfmt/formatters/human.hpp>
+#include <microfmt/formatters/redact.hpp>
+#include <microfmt/formatters/text_graphics.hpp>
 #include <microfmt/inspector/gdb_decoders.hpp>
 #include <microfmt/inspector/gdb_encoders.hpp>
 #include <microfmt/inspector/gdb_packet_metadata.hpp>
