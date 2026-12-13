@@ -93,6 +93,7 @@
 #include <microfmt/inspector/gdb_register_array.hpp>
 #include <microfmt/inspector/gdb_registers.hpp>
 #include <microfmt/inspector/gdb_stream.hpp>
+#include <microfmt/inspector/lockup_watchdog.hpp>
 #include <microfmt/inspector/memory_classifier.hpp>
 #include <microfmt/inspector/memory_diff.hpp>
 #include <microfmt/inspector/memory_pattern_scanner.hpp>

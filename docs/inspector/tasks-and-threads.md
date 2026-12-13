@@ -124,6 +124,53 @@ meaningful; the formatter prints `256 B, not scanned` in place of the usage.
 Neither function formats anything, so a handler can test `overflowed()` and
 leave reporting to a safer context.
 
+## Lockup watchdog
+
+`<microfmt/inspector/lockup_watchdog.hpp>` detects CPUs that stopped making
+progress. Each CPU owns a `cpu_watchdog_state` and stamps it with a 32-bit
+tick count (jiffies or any wrapping counter):
+
+```cpp
+#include <microfmt/inspector/lockup_watchdog.hpp>
+
+reloco::array<microfmt::cpu_watchdog_state, MAX_CPUS> watchdog;
+
+void timer_isr(frame &f)        { watchdog[cpu()].on_tick(jiffies, f.pc); }   // interrupts are on
+void context_switch(task *next) { watchdog[cpu()].on_switch(jiffies, reinterpret_cast<uintptr_t>(next)); }
+void cpu_online()               { watchdog[cpu()].arm(jiffies); }
+void cpu_offline()              { watchdog[cpu()].disarm(); }                 // also around tickless idle
+void long_flash_erase()         { /* ... */ watchdog[cpu()].touch(jiffies); /* ... */ }
+
+// From CPU 0's tick, every second or so:
+microfmt::lockup_check_options options{5 * HZ, 2 * HZ};  // soft, hard thresholds in ticks
+reloco::array<microfmt::lockup_report, MAX_CPUS> found{};
+const size_t n = microfmt::check_lockups(watchdog.as_span(), jiffies, options, found.as_span());
+for (size_t i = 0; i < n; ++i) {
+  MICROFMT_LOG_ERROR("{}", found[i]);  // CPU 1: soft lockup for 5200 ticks, thread 0xc0de1000, pc 0x80012a4
+}
+```
+
+- **Soft lockup:** ticks still arrive, but nothing was scheduled for
+  `soft_threshold` ticks. A thread is hogging the CPU, for example spinning
+  on a lock with preemption off.
+- **Hard lockup:** no tick for `hard_threshold` ticks. Interrupts are off,
+  or the CPU is wedged.
+
+A hard lockup wins over a soft one. A threshold of 0 turns that check off.
+
+The report names the thread last switched to and the PC sampled at the
+CPU's last tick. Each lockup is reported once (`report_once`), until the CPU
+makes progress again. Stamps are wrap-safe, and a stamp written after the
+checker read `now` does not count as a lockup.
+
+A CPU can also check itself with `check_cpu_lockup`, from an NMI or a
+hardware watchdog's early-warning interrupt. That handler's own frame then
+gives a full backtrace of the stuck code through the unwinders.
+
+Everything is lock-free and allocation-free, and uses only 32-bit and
+pointer-sized atomics, so it works on Cortex-M and 32-bit RISC-V. It is safe
+in interrupt and NMI context. On SMP, give each state its own cache line.
+
 ## JSON and CBOR export
 
 `<microfmt/inspector/structured.hpp>` writes a task with all its threads, one
