@@ -112,6 +112,7 @@
 #include <microfmt/inspector/remote_page_table_walker.hpp>
 #include <microfmt/inspector/remote_smart_ptr.hpp>
 #include <microfmt/inspector/remote_vector.hpp>
+#include <microfmt/inspector/stack_usage.hpp>
 #include <microfmt/inspector/structured.hpp>
 #include <microfmt/inspector/task.hpp>
 #include <microfmt/inspector/thread.hpp>

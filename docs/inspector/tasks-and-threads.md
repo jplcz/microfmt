@@ -62,6 +62,68 @@ extended thread metadata. Extended callbacks use the same
 `metadata_next_fn_t` contract documented in
 [Inspector: metadata maps](metadata.md).
 
+## Stack usage
+
+`<microfmt/inspector/stack_usage.hpp>` measures a stack through an
+`address_space_ref`. It reports the high-water mark from the fill pattern most
+RTOSes paint stacks with, and checks a guard zone, a canary and the current
+depth:
+
+```cpp
+#include <microfmt/inspector/stack_usage.hpp>
+
+microfmt::stack_region region{stack_base, stack_size};   // lowest address; grows down by default
+microfmt::stack_check_options options;
+options.pattern = microfmt::stack_fill_pattern::freertos(); // 0xa5; also zephyr(), threadx(), word32_le(...)
+options.guard_bytes = 16;                                   // must still hold the pattern
+options.sp = sp;                                            // optional
+reloco::array<std::byte, 64> scratch{};
+auto report = microfmt::measure_stack_usage(space, region, options, scratch.as_span());
+microfmt::format_to(out, "{}", *report);                    // 1840/4096 B (44%), current 512 B
+microfmt::set_thread_stack_usage(thread, *report);          // fills stack_size and stack_usage
+```
+
+The scan starts at the far end of the stack (the end it grows towards) and
+stops at the first byte that lost the pattern. It reads one `scratch`-sized
+chunk at a time, only through the unused part. `overflowed()` is true when
+no unused byte is left, the guard zone or the canary (`stack_canary`) was
+overwritten, or the stack pointer lies outside the stack; the formatter then
+ends with `, OVERFLOW`. A used byte that happens to equal the pattern makes
+the mark that many bytes lower.
+
+`paint_stack` fills a stack with the pattern, for a stack the RTOS does not
+paint. Given a running thread's stack pointer and a margin, it paints only
+the part beyond `sp - margin`, so the thread can be measured from then on.
+That part must not be in use while it is painted.
+
+### Inside a kernel
+
+A kernel checking its own threads' stacks uses the direct forms. They read
+memory in place, need no `address_space_ref` or scratch, allocate and lock
+nothing, use constant stack, and carry `RELOCO_NO_SANITIZE_ADDRESS`, so
+reading unused (poisoned) stack does not trip KASAN or ASan:
+
+```cpp
+// Thread exit: full scan.
+const auto r = microfmt::measure_local_stack({t->stack_base, t->stack_size}, options);
+if (r.overflowed()) { panic(); }
+record_high_water(t, r.high_water);
+
+// Exception or interrupt handler: guard zone, SP and canary only, no scan.
+options.sp = frame->sp;              // or microfmt::approximate_stack_pointer() for the current stack
+const auto q = microfmt::quick_local_stack_check({cur->stack_base, cur->stack_size}, options);
+if (q.overflowed()) { /* report after returning to a safe context */ }
+
+// Thread creation:
+(void)microfmt::paint_local_stack({stack_base, stack_size}, microfmt::stack_fill_pattern::freertos());
+```
+
+`quick_local_stack_check` takes time proportional to `guard_bytes`. Its
+report has `scanned == false`, so `high_water` and `unused` are not
+meaningful; the formatter prints `256 B, not scanned` in place of the usage.
+Neither function formats anything, so a handler can test `overflowed()` and
+leave reporting to a safer context.
+
 ## JSON and CBOR export
 
 `<microfmt/inspector/structured.hpp>` writes a task with all its threads, one
