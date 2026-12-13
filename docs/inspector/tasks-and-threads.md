@@ -171,6 +171,87 @@ Everything is lock-free and allocation-free, and uses only 32-bit and
 pointer-sized atomics, so it works on Cortex-M and 32-bit RISC-V. It is safe
 in interrupt and NMI context. On SMP, give each state its own cache line.
 
+## Wait chains, deadlocks and priority inversion
+
+`<microfmt/inspector/wait_graph.hpp>` shows what each thread is blocked on
+and who holds it. It reads the kernel's own structures through traits:
+nothing is added to them and nothing is allocated.
+
+```cpp
+#include <microfmt/inspector/wait_graph.hpp>
+
+template <> struct microfmt::wait_graph_traits<kernel::task> {
+  using thread_type = kernel::task;
+  using object_type = kernel::lock_object;
+
+  // Required.
+  static value_ptr<const kernel::lock_object> blocked_on(const kernel::task &t) noexcept { return t.pended_on; }
+  static value_ptr<const kernel::task> owner(const kernel::lock_object &o) noexcept {
+    return o.type == kernel::MUTEX ? o.holder : nullptr;   // semaphores have no owner
+  }
+  static int32_t effective_priority(const kernel::task &t) noexcept { return t.prio; }
+
+  // Optional, for printing; each is detected, and addresses are printed without them.
+  static int32_t base_priority(const kernel::task &t) noexcept { return t.base_prio; }
+  static reloco::string_view thread_name(const kernel::task &t) noexcept { return t.name; }
+  static microfmt::wait_object_kind object_kind(const kernel::lock_object &o) noexcept;
+  static reloco::string_view object_name(const kernel::lock_object &o) noexcept;
+  // also thread_id(task) and object_id(lock_object), as uintptr_t
+};
+
+microfmt::wait_graph_summary summary;
+for (kernel::task &t : kernel::all_tasks()) {
+  const auto r = microfmt::analyze_wait_chain(t, options);
+  summary.add(r);
+  if ((r.state == microfmt::wait_state::deadlocked && r.first_in_cycle) || r.priority_inversion) {
+    MICROFMT_LOG_ERROR("{}", microfmt::wait_chain_view(t, options));
+  }
+}
+// net (prio 5) -> mutex rx_lock -> log (prio 2) -> mutex uart -> net (prio 5): deadlock
+// high (prio 9) -> mutex a -> mid (prio 5) -> mutex b -> low (prio 1): running, priority inversion
+```
+
+To use other traits for the same type, pass them as the second template
+argument: `analyze_wait_chain<kernel::task, my_traits>(t)` or
+`wait_chain_view<kernel::task, my_traits>(t)`.
+
+For a kernel that keeps no such data, embed the ready-made hooks, which come
+with their traits. Keep them current under the scheduler lock:
+
+```cpp
+struct task  { /* ... */ microfmt::thread_wait_hook wait{"net", 5}; };
+struct mutex { /* ... */ microfmt::wait_object_hook hook{microfmt::wait_object_kind::mutex, "rx_lock"}; };
+//   blocking on m:  current->wait.blocked_on = &m.hook;   (nullptr when woken)
+//   acquiring m:    m.hook.owner = &current->wait;        (nullptr on release)
+//   inheritance:    t.wait.effective_priority = boosted;
+auto r = microfmt::analyze_wait_chain(t.wait);
+```
+
+Each thread waits on at most one object, and each object has at most one
+owner. So following "thread → object → owner" gives a chain that either
+ends or runs into a cycle. `analyze_wait_chain` follows it with Brent's
+cycle detection, in time proportional to the chain and constant memory, with
+no recursion and no marks written to the threads. It reports one of:
+
+- `running`: the thread is not blocked.
+- `waiting`: the chain ends, either at the running thread holding everyone
+  up (`blocker`) or at an object nobody owns, such as a semaphore, queue or
+  event (`unowned_object`).
+- `deadlocked`: the thread is in a cycle. `first_in_cycle` holds for exactly
+  one thread of each cycle, so a scan over all threads reports each deadlock
+  once.
+- `behind_deadlock`: blocked on a chain that leads into a cycle.
+- `chain_too_long`: the walk passed `max_steps`. The hooks may be corrupted.
+
+Separately, `priority_inversion` is set when an owner down the chain runs at
+a less urgent effective priority than the waiting thread, meaning priority
+inheritance is missing or incomplete. Set `lower_value_is_more_urgent` for
+kernels where lower numbers are more urgent, such as Zephyr and ThreadX.
+
+Read the hooks while they cannot change: with the scheduler lock held, with
+the system halted in a debugger, or in a panic handler with the other CPUs
+stopped. The step bound keeps a torn graph from looping forever.
+
 ## JSON and CBOR export
 
 `<microfmt/inspector/structured.hpp>` writes a task with all its threads, one

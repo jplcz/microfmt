@@ -117,6 +117,7 @@
 #include <microfmt/inspector/structured.hpp>
 #include <microfmt/inspector/task.hpp>
 #include <microfmt/inspector/thread.hpp>
+#include <microfmt/inspector/wait_graph.hpp>
 #include <microfmt/markdown.hpp>
 #include <microfmt/microfmt.hpp>
 #include <microfmt/microfmt_config.hpp>

@@ -609,6 +609,7 @@ if(JPLCZ_MICROFMT_BUILD_TESTS)
         tests/test_inspector.cpp
         tests/test_stack_usage.cpp
         tests/test_lockup_watchdog.cpp
+        tests/test_wait_graph.cpp
         tests/test_bitfield.cpp
         tests/test_can.cpp
         tests/test_cbor.cpp
