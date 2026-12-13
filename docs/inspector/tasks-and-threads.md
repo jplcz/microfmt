@@ -62,6 +62,35 @@ extended thread metadata. Extended callbacks use the same
 `metadata_next_fn_t` contract documented in
 [Inspector: metadata maps](metadata.md).
 
+## JSON and CBOR export
+
+`<microfmt/inspector/structured.hpp>` writes a task with all its threads, one
+thread, or any `metadata_map` through a `reloco::json_writer` or
+`reloco::cbor_writer`, for debugger scripts and CI to read:
+
+```cpp
+#include <microfmt/inspector/structured.hpp>
+
+microfmt::sink_data_target target(uart.as_sink());
+reloco::json_writer w(target);
+reloco::array<char, 128> scratch{};
+microfmt::write_task_data(w, task, scratch.as_span());
+(void)w.finish();
+// {"team_id":7,"name":"init","state":"RUNNING",...,"threads":[{"thread_id":1,...}]}
+```
+
+Each property's printer output becomes a typed value when it is a JSON scalar
+(a number, a quoted string, `true`, `false` or `null`), and a string
+otherwise, such as `RUNNING`. Extended metadata is exported the same way, so
+existing `print_fn`s need no change. `scratch` holds one printed value at a
+time; a value that does not fit is written as its truncated text. In CBOR, a
+number that is not a 64-bit integer stays a string. `write_task_data` runs
+the task's thread generator to the end.
+
+The `formatter<metadata_map>` output is meant for reading, not parsing: it
+writes printed values as they are (`"state": RUNNING`). Use these functions
+when the output must be valid JSON.
+
 ## Example
 
 `examples/task_thread_demo.cpp` creates a task with two threads, enumerates

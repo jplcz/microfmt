@@ -633,6 +633,7 @@ if(JPLCZ_MICROFMT_BUILD_TESTS)
         tests/test_map_view.cpp
         tests/test_monad.cpp
         tests/test_reloco_formatters.cpp
+        tests/test_reloco_json.cpp
         tests/test_reloco_debug.cpp
         tests/test_std_debug.cpp
         tests/test_std_types.cpp

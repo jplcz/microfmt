@@ -522,6 +522,29 @@ is logged first. `MICROFMT_LOG_ONCE`, `MICROFMT_LOG_EVERY_N` and
 forms need `reloco::instant::now()`; without a clock, call
 `log::rate_limiter::try_acquire(now_ns, burst, period_ns)` with your own time.
 
+### JSON lines and CBOR records
+
+`<microfmt/log/structured_sink.hpp>` writes each record as one JSON line or one
+CBOR map, so host tools can parse logs without regular expressions:
+
+```cpp
+#include <microfmt/log/structured_sink.hpp>
+
+microfmt::log::json_lines_log_sink<> jsonl(uart.as_sink());
+auto sink = jsonl.as_sink();          // or as_extended_sink(), which adds log_meta
+// {"t_us":1532000,"level":"info","logger":"net","msg":"link up","file":"net.cpp","line":42}
+
+microfmt::log::cbor_log_sink<> cbor(radio.as_sink()); // a CBOR sequence, for binary links
+```
+
+A record has `t_us`, `level`, `logger` (when set), `msg`, `file` and `line`
+(when known), and with an extended sink `pid`, `tid`, `cpu` (when known) and
+`flags` (when set). A message that is not valid UTF-8 becomes `msg_bytes`
+(base64url in JSON). Each record is built in a `Capacity`-byte buffer on the
+stack (512 by default) and written in one call, so records never interleave.
+A message too long for the buffer is cut to the longest prefix that fits, and
+the record says `"truncated":true`.
+
 ## Platform and language support
 
 The core supports C++17 and later. C++20 and C++23 APIs are exposed only when

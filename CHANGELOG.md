@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Added
+
+- `formatters/reloco_json.hpp`: `json_of(v)` and `cbor_of(v)` print any value reloco can serialize (structs described with `RELOCO_JSON_FIELDS`, reloco containers, `fixed_point`, ...) as JSON (`{:N}` indents) or CBOR (raw, or `{:x}` hex), streamed without allocating. Formatters for `reloco::json`, `reloco::json_cref` and `reloco::data_path`. `sink_data_target` and `hex_data_target` let `reloco::json_writer` and `reloco::cbor_writer` write to any microfmt sink. Needs the reloco version with `json.hpp`.
+- `log/structured_sink.hpp`: `json_lines_log_sink` and `cbor_log_sink` write each log record as one JSON line or one CBOR map (time, level, logger, message, call site, and with an extended sink the `log_meta`). Records are built in a stack buffer and written in one call; a message that does not fit is cut to the longest prefix that does and marked `truncated`.
+- `inspector/structured.hpp`: `write_task_data`, `write_thread_data` and `write_metadata_data` export inspector data through reloco's JSON or CBOR writer, turning each property's printed value into a typed value when it is a JSON scalar.
+
 ## v0.6.0
 
 ### Fixed

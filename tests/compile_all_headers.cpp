@@ -41,6 +41,7 @@
 #include <microfmt/formatters/register.hpp>
 #include <microfmt/formatters/reloco.hpp>
 #include <microfmt/formatters/reloco_debug.hpp>
+#include <microfmt/formatters/reloco_json.hpp>
 #include <microfmt/formatters/repeated_view.hpp>
 #include <microfmt/formatters/rfc3339.hpp>
 #include <microfmt/formatters/semver.hpp>
@@ -111,6 +112,7 @@
 #include <microfmt/inspector/remote_page_table_walker.hpp>
 #include <microfmt/inspector/remote_smart_ptr.hpp>
 #include <microfmt/inspector/remote_vector.hpp>
+#include <microfmt/inspector/structured.hpp>
 #include <microfmt/inspector/task.hpp>
 #include <microfmt/inspector/thread.hpp>
 #include <microfmt/markdown.hpp>
@@ -145,6 +147,7 @@
 #include <microfmt/log/logger.hpp>
 #include <microfmt/log/macros.hpp>
 #include <microfmt/log/sink_adapter.hpp>
+#include <microfmt/log/structured_sink.hpp>
 #include <microfmt/sinks/android_log_sink.hpp>
 #include <microfmt/sinks/async_queue_sink.hpp>
 #include <microfmt/sinks/chunked_sink.hpp>

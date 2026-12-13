@@ -96,3 +96,47 @@ microfmt::format_to(out, "{}", map);
 ```
 
 The view formatter has no custom specifier. See `examples/cbor_demo.cpp`.
+
+## `reloco_json.hpp`
+
+Bridges to reloco's JSON and CBOR support (`reloco/json.hpp`), for values
+reloco can serialize: structs described with `RELOCO_JSON_FIELDS`, reloco
+strings and containers, `optional`, `fixed_point`, and `reloco::json`
+documents. Unlike `json.hpp` and `cbor.hpp` above, you describe a type once
+and print it whole:
+
+```cpp
+#include <microfmt/formatters/reloco_json.hpp>
+
+struct net_cfg { reloco::inline_string<16> name; std::uint16_t mtu; };
+RELOCO_JSON_FIELDS(net_cfg, name, mtu)
+
+microfmt::format_to(out, "cfg={}", microfmt::json_of(cfg));    // cfg={"name":"eth0","mtu":1500}
+microfmt::format_to(out, "{:2}", microfmt::json_of(cfg));      // indented by two spaces
+microfmt::format_to(out, "{:x}", microfmt::cbor_of(cfg));      // a2646e616d65...
+microfmt::format_to(out, "{}", microfmt::cbor_of(cfg));        // raw CBOR bytes
+microfmt::format_to(out, "{} at {}", doc["addrs"], where);     // a json value, a data_path
+```
+
+| Argument | Specifiers | Output |
+|---|---|---|
+| `json_of(v[, work])` | none, or `N` (indent by N spaces) | JSON text |
+| `cbor_of(v[, work])` | none (raw bytes) or `x` (lowercase hex) | CBOR |
+| `reloco::json`, `reloco::json_cref` | none, or `N` | JSON text; a missing `json_cref` is `null` |
+| `reloco::data_path` | none | the JSON Pointer, `...` first when truncated |
+
+Output streams straight into the sink without allocating. The exception is a
+type that has only `to_json`/`from_json` hooks, which goes through a
+temporary `json` from `work` (`reloco::default_allocator()` unless given). A
+sink cannot fail, so a value that fails part way leaves partial output; use
+`reloco::write_json` or `reloco::write_cbor` where the error matters.
+
+`sink_data_target` and `hex_data_target` are the bridges these use. They
+turn a microfmt `sink` into a `reloco::data_sink`, so a `reloco::json_writer`
+or `reloco::cbor_writer` can write to any microfmt sink:
+
+```cpp
+microfmt::sink_data_target target(uart.as_sink());
+reloco::json_writer w(target);
+w.begin_object().key("up").value(true).end_object();
+```

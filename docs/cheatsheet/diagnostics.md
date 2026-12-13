@@ -667,6 +667,10 @@ auto s = format<64>("{}", cv);   // bytes: bf 61 61 01 ff
 | SPI transfer | `spi_duplex(mosi,miso,cs,mode,status)`, `spi_write(mosi,…)`, `spi_read(miso,…)` | `{:[c\|C][x]}` |
 | Stream JSON | `json::object_writer`/`array_writer`, `json::json_obj(lambda)` | none |
 | Stream CBOR | `cbor::map_writer`/`array_writer`, `cbor::cbor_map(lambda)` | none |
+| reloco-described value as JSON | `json_of(v[, work])` (`reloco_json.hpp`) | `{:[N]}` indent |
+| reloco-described value as CBOR | `cbor_of(v[, work])` | `{:[x]}` hex |
+| `reloco::json` / `json_cref` document | plain value | `{:[N]}` indent |
+| `reloco::data_path` (where a read failed) | plain value | none |
 
 ---
 
