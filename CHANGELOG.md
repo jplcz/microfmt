@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v0.7.0
+
 ### Added
 
 - `formatters/redact.hpp`: `redact(v)` prints a sensitive value as `***`, `***` plus its last few characters, a short keyed SipHash (`#3f9a0c12`, so logs still correlate), or as is, under a process-wide atomic policy (`set_redaction_policy`) or a policy given for one value. It works for any formattable type, with the spec forwarded to its formatter, and never buffers the whole text.
