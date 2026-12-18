@@ -43,13 +43,13 @@ struct page_fault_matcher_context {
 template <> struct microfmt::exception_matcher_traits<page_fault_matcher_tag> {
   using context_type = page_fault_matcher_context;
 
-  static bool match_trap_frame(microfmt::value_ref<const context_type> context, uintptr_t, uintptr_t pc,
+  static bool match_trap_frame(const context_type &context, uintptr_t, uintptr_t pc,
                                uintptr_t &out_addr) noexcept {
     if (pc < 0xffff'8000'0010'0200ULL || pc >= 0xffff'8000'0010'0300ULL)
       return false;
-    out_addr = context->trap_frame;
-    context->registers->fp = context->user_fp;
-    context->registers->pc = 0x0000'0000'0040'1044ULL;
+    out_addr = context.trap_frame;
+    context.registers->fp = context.user_fp;
+    context.registers->pc = 0x0000'0000'0040'1044ULL;
     return true;
   }
 };
@@ -95,7 +95,7 @@ struct arch_trap_context {
 template <> struct microfmt::frame_unwinder_traits<arch_x86_64_tag> {
   using context_type = arch_unwinder_context;
 
-  static bool step(microfmt::value_ref<const context_type> context, microfmt::register_context_ref reg_ctx,
+  static bool step(const context_type &context, microfmt::register_context_ref reg_ctx,
                    uintptr_t /*current_pc*/, uintptr_t &next_fp, uintptr_t &next_pc) noexcept {
     uint64_t raw_fp = 0;
     if (!reg_ctx.read(microfmt::dwarf::x86_64::fp, raw_fp))
@@ -103,17 +103,17 @@ template <> struct microfmt::frame_unwinder_traits<arch_x86_64_tag> {
     uintptr_t current_fp = static_cast<uintptr_t>(raw_fp);
     if (current_fp == 0 || (current_fp % 8) != 0)
       return false;
-    if (context->stack_floor != 0 && current_fp < context->stack_floor)
+    if (context.stack_floor != 0 && current_fp < context.stack_floor)
       return false;
-    if (context->stack_ceil != 0 && (current_fp + 16) > context->stack_ceil)
+    if (context.stack_ceil != 0 && (current_fp + 16) > context.stack_ceil)
       return false;
 
     uint64_t saved_rbp = 0;
     uint64_t return_rip = 0;
 
-    if (!context->space.read_bytes(current_fp, &saved_rbp, 8))
+    if (!context.space.read_bytes(current_fp, reloco::bytes_of_mut(saved_rbp).first(8)))
       return false;
-    if (!context->space.read_bytes(current_fp + 8, &return_rip, 8))
+    if (!context.space.read_bytes(current_fp + 8, reloco::bytes_of_mut(return_rip).first(8)))
       return false;
 
     // Stack grows downwards -> Caller FP must be strictly greater
@@ -168,13 +168,13 @@ template <> struct microfmt::exception_frame_traits<trap_x86_64_tag> {
   // ==========================================================================
   //  Decode x86-64 pt_regs memory layout into normalized trap_context
   // ==========================================================================
-  static bool decode(microfmt::value_ref<const context_type> context, uintptr_t trap_frame_addr,
+  static bool decode(const context_type &context, uintptr_t trap_frame_addr,
                      trap_context &out_trap) noexcept {
     if (trap_frame_addr == 0)
       return false;
 
     // Ensure space reference is valid
-    if (!context->space)
+    if (!context.space)
       return false;
 
     uint64_t rip = 0;
@@ -196,17 +196,17 @@ template <> struct microfmt::exception_frame_traits<trap_x86_64_tag> {
     constexpr size_t kRspOffset = 0x90;
 
     // Safely read registers across the address space boundary
-    if (!context->space.read_bytes(trap_frame_addr + kRipOffset, &rip, sizeof(rip)))
+    if (!context.space.read_bytes(trap_frame_addr + kRipOffset, reloco::bytes_of_mut(rip)))
       return false;
-    if (!context->space.read_bytes(trap_frame_addr + kCsOffset, &cs, sizeof(cs)))
+    if (!context.space.read_bytes(trap_frame_addr + kCsOffset, reloco::bytes_of_mut(cs)))
       return false;
-    if (!context->space.read_bytes(trap_frame_addr + kRspOffset, &rsp, sizeof(rsp)))
+    if (!context.space.read_bytes(trap_frame_addr + kRspOffset, reloco::bytes_of_mut(rsp)))
       return false;
-    if (!context->space.read_bytes(trap_frame_addr + kRbpOffset, &rbp, sizeof(rbp)))
+    if (!context.space.read_bytes(trap_frame_addr + kRbpOffset, reloco::bytes_of_mut(rbp)))
       return false;
 
     // Non-fatal optional fields
-    std::ignore = context->space.read_bytes(trap_frame_addr + kOrigRaxOffset, &orig_rax, sizeof(orig_rax));
+    std::ignore = context.space.read_bytes(trap_frame_addr + kOrigRaxOffset, reloco::bytes_of_mut(orig_rax));
 
     // Populate the normalized target-agnostic trap snapshot
     out_trap.pc = static_cast<uintptr_t>(rip);
@@ -226,7 +226,7 @@ template <> struct microfmt::exception_frame_traits<trap_x86_64_tag> {
   // ==========================================================================
   // Optional: Chain to nested/outer trap frames if present on stack
   // ==========================================================================
-  static bool next_trap_frame(microfmt::value_ref<const context_type>, uintptr_t, uintptr_t &) noexcept {
+  static bool next_trap_frame(const context_type &, uintptr_t, uintptr_t &) noexcept {
     // Returning false indicates a single primary hardware frame (no nested IRQ
     // stack link)
     return false;
@@ -235,7 +235,7 @@ template <> struct microfmt::exception_frame_traits<trap_x86_64_tag> {
   // ==========================================================================
   // Human-readable descriptions for x86-64 CPU exception vectors
   // ==========================================================================
-  static microfmt::string_view describe_reason(microfmt::value_ref<const context_type>,
+  static microfmt::string_view describe_reason(const context_type &,
                                                uint64_t vector_or_reason) noexcept {
     switch (vector_or_reason) {
     case 0x00:

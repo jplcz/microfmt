@@ -36,28 +36,27 @@ namespace microfmt {
 template <> struct address_space_traits<SimulatedMemorySpace::tag> {
   using context_type = SimulatedMemorySpace;
 
-  static bool read_bytes(microfmt::value_ref<const context_type> context, uintptr_t addr, void *dest,
-                         size_t size) noexcept {
+  static bool read_bytes(const context_type &context, uintptr_t addr, microfmt::span<std::byte> dest) noexcept {
     // If reading the struct address
     if (addr == 0x10002000) {
-      std::memcpy(dest, context->struct_ptr, size);
+      std::memcpy(dest.data(), context.struct_ptr, dest.size());
       return true;
     }
     return false;
   }
 
-  static bool read_string(microfmt::value_ref<const context_type> context, uintptr_t addr, char *dest, size_t max_len,
+  static bool read_string(const context_type &context, uintptr_t addr, microfmt::span<char> dest,
                           size_t &out_len, bool &null_term) noexcept {
-    if (addr == context->string_addr && context->string_data) {
-      size_t len = std::strlen(context->string_data);
-      size_t copy_n = (len < max_len) ? len : max_len;
-      std::memcpy(dest, context->string_data, copy_n);
-      if (copy_n < max_len) {
-        dest[copy_n] = '\0';
+    if (addr == context.string_addr && context.string_data) {
+      size_t len = std::strlen(context.string_data);
+      size_t copy_n = (len < dest.size()) ? len : dest.size();
+      std::memcpy(dest.data(), context.string_data, copy_n);
+      if (copy_n < dest.size()) {
+        dest.data()[copy_n] = '\0';
         out_len = copy_n;
         null_term = true;
       } else {
-        out_len = max_len;
+        out_len = dest.size();
         null_term = false;
       }
       return true;

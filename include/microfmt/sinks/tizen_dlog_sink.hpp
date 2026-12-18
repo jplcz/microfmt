@@ -118,7 +118,7 @@ tizen_dlog_sink(microfmt::string_view, void (*)(int, microfmt::string_view, micr
 template <std::size_t TagCapacity> struct log_sink_traits<tizen_dlog_sink_tag<TagCapacity>> {
   using context_type = tizen_dlog_sink<TagCapacity>;
 
-  static void log(value_ref<context_type> ctx, const log_msg &msg) noexcept { ctx->log_impl(msg); }
+  static void log(context_type &ctx, const log_msg &msg) noexcept { ctx.log_impl(msg); }
 };
 
 } // namespace microfmt::log

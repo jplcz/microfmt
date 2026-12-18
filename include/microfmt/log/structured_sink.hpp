@@ -212,22 +212,22 @@ private:
 
 template <std::size_t Capacity> struct log_sink_traits<json_lines_log_sink_tag<Capacity>> {
   using context_type = json_lines_log_sink<Capacity>;
-  static void log(value_ref<context_type> ctx, const log_msg &msg) noexcept { ctx->log_impl(msg); }
+  static void log(context_type &ctx, const log_msg &msg) noexcept { ctx.log_impl(msg); }
 };
 
 template <std::size_t Capacity> struct extended_log_sink_traits<json_lines_log_sink_tag<Capacity>> {
   using context_type = json_lines_log_sink<Capacity>;
-  static void log(value_ref<context_type> ctx, const extended_log_msg &msg) noexcept { ctx->log_impl(msg, &msg.meta); }
+  static void log(context_type &ctx, const extended_log_msg &msg) noexcept { ctx.log_impl(msg, &msg.meta); }
 };
 
 template <std::size_t Capacity> struct log_sink_traits<cbor_log_sink_tag<Capacity>> {
   using context_type = cbor_log_sink<Capacity>;
-  static void log(value_ref<context_type> ctx, const log_msg &msg) noexcept { ctx->log_impl(msg); }
+  static void log(context_type &ctx, const log_msg &msg) noexcept { ctx.log_impl(msg); }
 };
 
 template <std::size_t Capacity> struct extended_log_sink_traits<cbor_log_sink_tag<Capacity>> {
   using context_type = cbor_log_sink<Capacity>;
-  static void log(value_ref<context_type> ctx, const extended_log_msg &msg) noexcept { ctx->log_impl(msg, &msg.meta); }
+  static void log(context_type &ctx, const extended_log_msg &msg) noexcept { ctx.log_impl(msg, &msg.meta); }
 };
 
 } // namespace microfmt::log

@@ -32,11 +32,13 @@ public:
    *
    * @tparam T Inferred type of the referenced property.
    * @param key Property key string view.
-   * @param ref Lifetime-bound wrapper ensuring the object is not a temporary.
+   * @param ref The property, borrowed for as long as the map lives (a temporary is rejected).
    * @return `true` if stored successfully, `false` if the backing span is full.
    */
-  template <typename T> constexpr bool set(microfmt::string_view key, value_ref<T> ref) noexcept {
-    const T *val_ptr = ref.get();
+  template <typename T>
+  constexpr bool set(microfmt::string_view key RELOCO_LIFETIME_CAPTURE_BY_THIS,
+                     T &ref RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept {
+    const T *val_ptr = std::addressof(ref);
 
     // Update existing key if found
     for (std::size_t i = 0; i < m_count; ++i) {

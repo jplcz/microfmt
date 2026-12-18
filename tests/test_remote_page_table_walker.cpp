@@ -21,20 +21,19 @@ struct physical_space_context {
 template <> struct microfmt::address_space_traits<physical_space_tag> {
   using context_type = physical_space_context;
 
-  static bool read_bytes(microfmt::value_ref<const context_type> context, uintptr_t address, void *destination,
-                         size_t size) noexcept {
-    if (!destination)
+  static bool read_bytes(const context_type &context, uintptr_t address, microfmt::span<std::byte> destination) noexcept {
+    if (!destination.data())
       return false;
-    if (address < context->base)
+    if (address < context.base)
       return false;
-    const uintptr_t offset = address - context->base;
-    if (offset > context->size || size > context->size - offset)
+    const uintptr_t offset = address - context.base;
+    if (offset > context.size || destination.size() > context.size - offset)
       return false;
-    std::memcpy(destination, context->data + offset, size);
+    std::memcpy(destination.data(), context.data + offset, destination.size());
     return true;
   }
 
-  static bool read_string(microfmt::value_ref<const context_type>, uintptr_t, char *, size_t, size_t &,
+  static bool read_string(const context_type &, uintptr_t, microfmt::span<char>, size_t &,
                           bool &) noexcept {
     return false;
   }

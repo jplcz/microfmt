@@ -16,6 +16,7 @@ struct TaskInfo {
   uint32_t priority;
   char name[16];
 };
+RELOCO_FROM_BYTES(TaskInfo);
 
 template <> struct microfmt::formatter<TaskInfo> {
   constexpr void parse(format_parse_context &) noexcept {}
@@ -51,7 +52,7 @@ int main() {
 
   auto loaded = task_ref.load();
   if (loaded) {
-    microfmt::println("Direct read()       : id={}, priority={}", (*loaded)->id, (*loaded)->priority);
+    microfmt::println("Direct read()       : id={}, priority={}", loaded->get().id, loaded->get().priority);
   }
 
   // A raw write back to the very same object also succeeds.
@@ -71,11 +72,11 @@ int main() {
       static_cast<uintptr_t>(sizeof(uintptr_t) >= 8 ? 0x0000'dead'beef'0000ULL : 0xdead'0000ULL);
 
   int probe_dest = 0;
-  auto bad_read = space.read_bytes(wild_addr, &probe_dest, sizeof(probe_dest));
+  auto bad_read = space.read_bytes(wild_addr, reloco::bytes_of_mut(probe_dest));
   microfmt::println("read_bytes(wild)     : ok={}", bad_read.has_value());
 
   int probe_src = 42;
-  auto bad_write = space.write_bytes(wild_addr, &probe_src, sizeof(probe_src));
+  auto bad_write = space.write_bytes(wild_addr, reloco::from_ref(probe_src).as_bytes());
   microfmt::println("write_bytes(wild)    : ok={}", bad_write.has_value());
 
   // remote_ref / remote_string_view also fail gracefully and format as "<invalid>".

@@ -72,7 +72,7 @@ struct kernel_log_sink_tag {};
 template <> struct log_sink_traits<kernel_log_sink_tag> {
   using context_type = kernel_log_sink;
 
-  static void log(value_ref<context_type> ctx, const log_msg &msg) noexcept;
+  static void log(context_type &ctx, const log_msg &msg) noexcept;
 };
 
 /** @brief Adapter that writes structured records to the FreeBSD kernel's `log(9)`. */
@@ -118,8 +118,8 @@ private:
   }
 };
 
-inline void log_sink_traits<kernel_log_sink_tag>::log(value_ref<context_type> ctx, const log_msg &msg) noexcept {
-  ctx->log_impl(msg);
+inline void log_sink_traits<kernel_log_sink_tag>::log(context_type &ctx, const log_msg &msg) noexcept {
+  ctx.log_impl(msg);
 }
 
 namespace detail {

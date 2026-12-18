@@ -60,7 +60,7 @@ public:
       uintptr_t entry_addr = table_base + (mid * 8); // Each entry is 2 words (8 bytes)
 
       uint32_t prel31 = 0;
-      if (!space.read_bytes(entry_addr, &prel31, 4)) {
+      if (!space.read_bytes(entry_addr, reloco::bytes_of_mut(prel31).first(4))) {
         return false;
       }
 
@@ -82,7 +82,7 @@ public:
     // Read the second word (unwind descriptor or pointer to .ARM.extab)
     uintptr_t matched_entry_addr = table_base + (match_index * 8);
     uint32_t unwind_data = 0;
-    if (!space.read_bytes(matched_entry_addr + 4, &unwind_data, 4)) {
+    if (!space.read_bytes(matched_entry_addr + 4, reloco::bytes_of_mut(unwind_data).first(4))) {
       return false;
     }
 

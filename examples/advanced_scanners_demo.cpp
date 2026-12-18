@@ -24,18 +24,18 @@ struct task_requirements {
   uint16_t highest_priority;
 };
 
-bool is_plausible_task(const void *bytes, void *opaque) noexcept {
-  if (!bytes || !opaque)
-    return false;
+bool is_plausible_task(microfmt::span<const std::byte> bytes, const task_requirements &requirements) noexcept;
 
-  task_record candidate{};
-  std::memcpy(&candidate, bytes, sizeof(candidate));
+} // namespace
 
-  const auto &requirements = *static_cast<const task_requirements *>(opaque);
-  return candidate.magic == requirements.magic && candidate.state <= requirements.highest_state &&
-         candidate.priority <= requirements.highest_priority;
+RELOCO_FROM_BYTES(task_record);
+
+namespace {
+bool is_plausible_task(microfmt::span<const std::byte> bytes, const task_requirements &requirements) noexcept {
+  const auto candidate = reloco::read_from_prefix<task_record>(bytes);
+  return candidate && candidate->magic == requirements.magic && candidate->state <= requirements.highest_state &&
+         candidate->priority <= requirements.highest_priority;
 }
-
 } // namespace
 
 int main() {
@@ -63,11 +63,14 @@ int main() {
   microfmt::dependent_value_scanner<microfmt::linear_dependent_value_scanner_tag> task_scanner{
       microfmt::linear_memory_scanner_context{space,
                                               microfmt::span<std::byte>(task_scratch.data(), task_scratch.size())}};
-  task_requirements requirements{0x5441534bU, 5, 31};
+  const task_requirements requirements{0x5441534bU, 5, 31};
+  const auto plausible = [&requirements](microfmt::span<const std::byte> window) noexcept {
+    return is_plausible_task(window, requirements);
+  };
 
   const auto task_result =
       task_scanner.ref().scan(reinterpret_cast<uintptr_t>(tasks.data()), tasks.size() * sizeof(tasks[0]),
-                              sizeof(task_record), sizeof(task_record), &is_plausible_task, &requirements);
+                              sizeof(task_record), sizeof(task_record), plausible);
   if (task_result && task_result->found) {
     microfmt::println("plausible task at index {}",
                       (task_result->address - reinterpret_cast<uintptr_t>(tasks.data())) / sizeof(tasks[0]));

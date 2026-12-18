@@ -83,7 +83,7 @@ syslog_sink(void (*)(int, microfmt::string_view) noexcept) -> syslog_sink<>;
 template <std::size_t Capacity> struct log_sink_traits<syslog_sink_tag<Capacity>> {
   using context_type = syslog_sink<Capacity>;
 
-  static void log(value_ref<context_type> ctx, const log_msg &msg) noexcept { ctx->log_impl(msg); }
+  static void log(context_type &ctx, const log_msg &msg) noexcept { ctx.log_impl(msg); }
 };
 
 } // namespace microfmt::log

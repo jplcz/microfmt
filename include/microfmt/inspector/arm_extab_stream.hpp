@@ -62,7 +62,7 @@ public:
         return false;
 
       uint32_t word = 0;
-      if (!space_.read_bytes(current_word_addr_, &word, 4)) {
+      if (!space_.read_bytes(current_word_addr_, reloco::bytes_of_mut(word).first(4))) {
         return false;
       }
       current_word_addr_ += 4;
@@ -205,7 +205,7 @@ public:
         for (int i = 0; i < 12; ++i) {
           if ((reg_mask & (1U << static_cast<unsigned>(i))) != 0) {
             uint32_t val = 0;
-            if (space.read_bytes(io_sp, &val, 4)) {
+            if (space.read_bytes(io_sp, reloco::bytes_of_mut(val).first(4))) {
               uint32_t dwarf_reg = static_cast<uint32_t>(dwarf::arm32::r4) + static_cast<uint32_t>(i);
               if (!reg_ctx.write(dwarf_reg, val))
                 return false;
@@ -230,7 +230,7 @@ public:
 
         for (int i = 0; i <= count; ++i, io_sp += 4) {
           uint32_t val = 0;
-          if (space.read_bytes(io_sp, &val, 4)) {
+          if (space.read_bytes(io_sp, reloco::bytes_of_mut(val).first(4))) {
             uint32_t dwarf_reg = static_cast<uint32_t>(dwarf::arm32::r4) + static_cast<uint32_t>(i);
             if (!reg_ctx.write(dwarf_reg, val))
               return false;
@@ -239,7 +239,7 @@ public:
 
         if (pop_lr) {
           uint32_t val = 0;
-          if (space.read_bytes(io_sp, &val, 4)) {
+          if (space.read_bytes(io_sp, reloco::bytes_of_mut(val).first(4))) {
             if (!reg_ctx.write(static_cast<uint32_t>(dwarf::arm32::r14), val))
               return false;
           }
@@ -251,7 +251,7 @@ public:
         uint8_t count = opcode & 0x07;
         for (int i = 0; i <= count; ++i, io_sp += 8) {
           uint64_t val = 0;
-          if (space.read_bytes(io_sp, &val, 8)) {
+          if (space.read_bytes(io_sp, reloco::bytes_of_mut(val).first(8))) {
             uint32_t dwarf_reg = static_cast<uint32_t>(dwarf::arm32::d0) + 8U + static_cast<uint32_t>(i);
             if (!reg_ctx.write_raw(dwarf_reg, &val, 8))
               return false;

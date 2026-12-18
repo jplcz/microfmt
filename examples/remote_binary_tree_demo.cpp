@@ -22,7 +22,7 @@ struct RemoteTreeContainer {
 };
 
 int main() {
-  auto space_ref = microfmt::address_space_ref::make<microfmt::local_space_tag>();
+  auto space_ref = microfmt::address_space_ref(microfmt::local_space_tag{});
   std::byte scratch[2048]; // Scratch buffer used for stack partitioning & node reads
 
   // Build a mock Binary Search Tree structure in memory:

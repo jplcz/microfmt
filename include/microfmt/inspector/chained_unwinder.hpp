@@ -38,7 +38,7 @@ template <typename AbiTraits> struct frame_unwinder_traits<chained_unwinder_tag<
    * supplied by the caller/iterator; forwarded to every tier so none of them
    * need a register pre-seeded with it.
    */
-  static bool step(value_ref<const context_type> context, register_context_ref reg_ctx, uintptr_t current_pc,
+  static bool step(const context_type &context, register_context_ref reg_ctx, uintptr_t current_pc,
                    uintptr_t &next_fp, uintptr_t &next_pc) noexcept {
     if (!reg_ctx)
       return false;
@@ -46,38 +46,38 @@ template <typename AbiTraits> struct frame_unwinder_traits<chained_unwinder_tag<
     uintptr_t trial_fp = 0;
     uintptr_t trial_pc = 0;
 
-    if (context->exidx_unwinder && context->exidx_unwinder.step(reg_ctx, current_pc, trial_fp, trial_pc)) {
+    if (context.exidx_unwinder && context.exidx_unwinder.step(reg_ctx, current_pc, trial_fp, trial_pc)) {
       next_fp = trial_fp;
       next_pc = trial_pc;
       return true;
     }
 
-    if (context->dwarf_unwinder && context->dwarf_unwinder.step(reg_ctx, current_pc, trial_fp, trial_pc)) {
+    if (context.dwarf_unwinder && context.dwarf_unwinder.step(reg_ctx, current_pc, trial_fp, trial_pc)) {
       next_fp = trial_fp;
       next_pc = trial_pc;
       return true;
     }
 
-    if (context->fp_unwinder && context->fp_unwinder.step(reg_ctx, current_pc, trial_fp, trial_pc)) {
+    if (context.fp_unwinder && context.fp_unwinder.step(reg_ctx, current_pc, trial_fp, trial_pc)) {
       next_fp = trial_fp;
       next_pc = trial_pc;
       return true;
     }
 
-    if (!context->hints)
+    if (!context.hints)
       return false;
 
     if (current_pc == 0)
       return false;
 
     unwind_hint hint{};
-    if (!context->hints.find_hint(AbiTraits::normalize_pc(current_pc), hint) || !hint.routine)
+    if (!context.hints.find_hint(AbiTraits::normalize_pc(current_pc), hint) || !hint.routine)
       return false;
 
     // The hint receives reg_ctx directly. Do not snapshot only FP/PC here:
     // non-standard unwinders can keep addresses in, and recover values from,
     // any GPR. The routine may also mutate the register context in-place.
-    if (!hint.routine(context->space, reg_ctx, next_fp, next_pc))
+    if (!hint.routine(context.space, reg_ctx, next_fp, next_pc))
       return false;
 
     // reg_ctx is always a mutable scratch snapshot (a dead-process register

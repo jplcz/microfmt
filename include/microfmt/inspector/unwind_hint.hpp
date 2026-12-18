@@ -120,7 +120,7 @@ public:
             std::enable_if_t<std::is_convertible_v<const Context *, const typename Traits::context_type *>, int> = 0>
   constexpr unwind_hint_registry_ref(Tag,
                                      const Context &ctx RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept
-      : ctx_(&ctx), vtbl_(&s_vtbl<Tag>) {}
+      : ctx_(static_cast<const typename Traits::context_type *>(&ctx)), vtbl_(reloco::static_ptr<const vtable>::template of<s_vtbl<Tag>>()) {}
 
   template <typename Tag, typename Context, std::enable_if_t<!std::is_lvalue_reference_v<Context>, int> = 0>
   constexpr unwind_hint_registry_ref(Tag, Context &&) = delete;
@@ -140,7 +140,7 @@ public:
    * @return `true` when a hint matched.
    */
   [[nodiscard]] bool find_hint(uintptr_t pc, unwind_hint &out_hint) const noexcept {
-    if (vtbl_ == nullptr)
+    if (!vtbl_)
       return false;
     return vtbl_->find_hint(ctx_.get(), pc, out_hint);
   }
@@ -149,18 +149,26 @@ public:
    * @brief Reports whether the handle is bound to a registry.
    * @return `true` when the handle is valid.
    */
-  [[nodiscard]] constexpr explicit operator bool() const noexcept { return vtbl_ != nullptr; }
+  [[nodiscard]] constexpr explicit operator bool() const noexcept { return static_cast<bool>(vtbl_); }
 
 private:
+  // The context a constructor stored next to Tag's table: entries of s_vtbl<Tag> run only on it.
+  template <typename Context> [[nodiscard]] static Context &context_as(const void *context) noexcept {
+    RELOCO_UNSAFE("s_vtbl<Tag> is paired only with a context of Tag's context_type, stored by the constructor, which "
+                  "keeps it borrowed for as long as the handle lives") {
+      return *static_cast<Context *>(const_cast<void *>(context));
+    }
+  }
+
   template <typename Tag>
   static constexpr vtable s_vtbl{[](const void *context, uintptr_t pc, unwind_hint &hint) noexcept {
     using context_type = typename unwind_hint_registry_traits<Tag>::context_type;
-    const auto &typed_context = *static_cast<const context_type *>(context);
-    return unwind_hint_registry_traits<Tag>::find_hint(value_ref<const context_type>(typed_context), pc, hint);
+    const auto &typed_context = context_as<const context_type>(context);
+    return unwind_hint_registry_traits<Tag>::find_hint(typed_context, pc, hint);
   }};
 
   value_ptr<const void> ctx_{};
-  const vtable *vtbl_{nullptr};
+  reloco::static_ptr<const vtable> vtbl_{};
 };
 
 /**
@@ -173,12 +181,12 @@ public:
 
   constexpr explicit unwind_hint_registry(context_type context) noexcept : context_(std::move(context)) {}
 
-  [[nodiscard]] constexpr value_ref<context_type> context() & noexcept RELOCO_LIFETIMEBOUND {
-    return value_ref<context_type>(context_);
+  [[nodiscard]] constexpr context_type &context() & noexcept RELOCO_LIFETIMEBOUND {
+    return context_;
   }
 
-  [[nodiscard]] constexpr value_ref<const context_type> context() const & noexcept RELOCO_LIFETIMEBOUND {
-    return value_ref<const context_type>(context_);
+  [[nodiscard]] constexpr const context_type &context() const & noexcept RELOCO_LIFETIMEBOUND {
+    return context_;
   }
 
   [[nodiscard]] constexpr unwind_hint_registry_ref ref() const & noexcept RELOCO_LIFETIMEBOUND {
@@ -189,8 +197,8 @@ public:
     return ref();
   }
 
-  value_ref<context_type> context() && = delete;
-  value_ref<const context_type> context() const && = delete;
+  context_type &context() && = delete;
+  const context_type &context() const && = delete;
   unwind_hint_registry_ref ref() const && = delete;
   operator unwind_hint_registry_ref() const && = delete;
 
@@ -264,8 +272,8 @@ private:
 template <size_t MaxHints> struct unwind_hint_registry_traits<fixed_unwind_hint_registry_tag<MaxHints>> {
   using context_type = unwind_hint_registry_context<MaxHints>;
 
-  static bool find_hint(value_ref<const context_type> context, uintptr_t pc, unwind_hint &out_hint) noexcept {
-    return context->find_hint(pc, out_hint);
+  static bool find_hint(const context_type &context, uintptr_t pc, unwind_hint &out_hint) noexcept {
+    return context.find_hint(pc, out_hint);
   }
 };
 

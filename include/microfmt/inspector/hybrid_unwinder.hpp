@@ -88,7 +88,7 @@ public:
   template <typename Tag, typename Context, typename Traits = exception_matcher_traits<Tag>,
             std::enable_if_t<std::is_convertible_v<const Context *, const typename Traits::context_type *>, int> = 0>
   constexpr exception_matcher_ref(Tag, const Context &ctx RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept
-      : ctx_(&ctx), vtbl_(&s_vtbl<Tag>) {}
+      : ctx_(static_cast<const typename Traits::context_type *>(&ctx)), vtbl_(reloco::static_ptr<const vtable>::template of<s_vtbl<Tag>>()) {}
 
   template <typename Tag, typename Context, std::enable_if_t<!std::is_lvalue_reference_v<Context>, int> = 0>
   constexpr exception_matcher_ref(Tag, Context &&) = delete;
@@ -109,7 +109,7 @@ public:
    * @return `true` when matched.
    */
   [[nodiscard]] bool match_trap_frame(uintptr_t fp, uintptr_t pc, uintptr_t &out_trap_frame_addr) const noexcept {
-    if (vtbl_ == nullptr)
+    if (!vtbl_)
       return false;
     return vtbl_->match_trap_frame(ctx_.get(), fp, pc, out_trap_frame_addr);
   }
@@ -118,19 +118,27 @@ public:
    * @brief Reports whether the matcher is bound.
    * @return `true` when the matcher is valid.
    */
-  [[nodiscard]] constexpr explicit operator bool() const noexcept { return vtbl_ != nullptr; }
+  [[nodiscard]] constexpr explicit operator bool() const noexcept { return static_cast<bool>(vtbl_); }
 
 private:
+  // The context a constructor stored next to Tag's table: entries of s_vtbl<Tag> run only on it.
+  template <typename Context> [[nodiscard]] static Context &context_as(const void *context) noexcept {
+    RELOCO_UNSAFE("s_vtbl<Tag> is paired only with a context of Tag's context_type, stored by the constructor, which "
+                  "keeps it borrowed for as long as the handle lives") {
+      return *static_cast<Context *>(const_cast<void *>(context));
+    }
+  }
+
   template <typename Tag>
   static constexpr vtable s_vtbl{[](const void *context, uintptr_t fp, uintptr_t pc, uintptr_t &out_addr) noexcept {
     using context_type = typename exception_matcher_traits<Tag>::context_type;
-    const auto &typed_context = *static_cast<const context_type *>(context);
-    return exception_matcher_traits<Tag>::match_trap_frame(value_ref<const context_type>(typed_context), fp, pc,
+    const auto &typed_context = context_as<const context_type>(context);
+    return exception_matcher_traits<Tag>::match_trap_frame(typed_context, fp, pc,
                                                            out_addr);
   }};
 
   value_ptr<const void> ctx_{};
-  const vtable *vtbl_{nullptr};
+  reloco::static_ptr<const vtable> vtbl_{};
 };
 
 /**
@@ -143,12 +151,12 @@ public:
 
   constexpr explicit exception_matcher(context_type context) noexcept : context_(std::move(context)) {}
 
-  [[nodiscard]] constexpr value_ref<context_type> context() & noexcept RELOCO_LIFETIMEBOUND {
-    return value_ref<context_type>(context_);
+  [[nodiscard]] constexpr context_type &context() & noexcept RELOCO_LIFETIMEBOUND {
+    return context_;
   }
 
-  [[nodiscard]] constexpr value_ref<const context_type> context() const & noexcept RELOCO_LIFETIMEBOUND {
-    return value_ref<const context_type>(context_);
+  [[nodiscard]] constexpr const context_type &context() const & noexcept RELOCO_LIFETIMEBOUND {
+    return context_;
   }
 
   [[nodiscard]] constexpr exception_matcher_ref ref() const & noexcept RELOCO_LIFETIMEBOUND {
@@ -159,8 +167,8 @@ public:
     return ref();
   }
 
-  value_ref<context_type> context() && = delete;
-  value_ref<const context_type> context() const && = delete;
+  context_type &context() && = delete;
+  const context_type &context() const && = delete;
   exception_matcher_ref ref() const && = delete;
   operator exception_matcher_ref() const && = delete;
 

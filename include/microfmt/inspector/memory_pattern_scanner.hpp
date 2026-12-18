@@ -74,7 +74,7 @@ public:
    */
   template <typename Tag, typename Traits = memory_pattern_scanner_traits<Tag>,
             std::enable_if_t<std::is_void_v<typename Traits::context_type>, int> = 0>
-  constexpr explicit memory_pattern_scanner_ref(Tag) noexcept : ctx_(nullptr), vtbl_(&s_vtbl<Tag>) {}
+  constexpr explicit memory_pattern_scanner_ref(Tag) noexcept : ctx_(nullptr), vtbl_(reloco::static_ptr<const vtable>::template of<s_vtbl<Tag>>()) {}
 
   /**
    * @brief Constructs a handle for a stateful scanner tag.
@@ -86,7 +86,7 @@ public:
                              int> = 0>
   constexpr memory_pattern_scanner_ref(Tag,
                                        const Context &ctx RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept
-      : ctx_(&ctx), vtbl_(&s_vtbl<Tag>) {}
+      : ctx_(static_cast<const typename Traits::context_type *>(&ctx)), vtbl_(reloco::static_ptr<const vtable>::template of<s_vtbl<Tag>>()) {}
 
   template <typename Tag, typename Context, std::enable_if_t<!std::is_lvalue_reference_v<Context>, int> = 0>
   constexpr memory_pattern_scanner_ref(Tag, Context &&) = delete;
@@ -119,13 +119,13 @@ public:
   [[nodiscard]] expected<memory_scan_result, address_space_error> scan(uintptr_t start_addr, size_t search_length,
                                                                        span<const std::byte> pattern,
                                                                        span<const std::byte> mask = {}) const noexcept {
-    if (vtbl_ == nullptr)
+    if (!vtbl_)
       return reloco::unexpected(address_space_error::invalid_handle);
     return vtbl_->scan(ctx_.get(), start_addr, search_length, pattern, mask);
   }
 
   /** @brief Reports whether the handle is bound to a valid scanner context. */
-  [[nodiscard]] constexpr explicit operator bool() const noexcept { return vtbl_ != nullptr; }
+  [[nodiscard]] constexpr explicit operator bool() const noexcept { return static_cast<bool>(vtbl_); }
 
 private:
   template <typename Tag>
@@ -136,16 +136,24 @@ private:
     if constexpr (std::is_void_v<context_type>) {
       return memory_pattern_scanner_traits<Tag>::scan(start_addr, search_length, pattern, mask);
     } else {
-      const auto &typed_context = *static_cast<const context_type *>(context);
-      return memory_pattern_scanner_traits<Tag>::scan(value_ref<const context_type>(typed_context), start_addr,
+      const auto &typed_context = context_as<const context_type>(context);
+      return memory_pattern_scanner_traits<Tag>::scan(typed_context, start_addr,
                                                       search_length, pattern, mask);
+    }
+  }
+
+  // The context a constructor stored next to Tag's table: entries of s_vtbl<Tag> run only on it.
+  template <typename Context> [[nodiscard]] static Context &context_as(const void *context) noexcept {
+    RELOCO_UNSAFE("s_vtbl<Tag> is paired only with a context of Tag's context_type, stored by the constructor, which "
+                  "keeps it borrowed for as long as the handle lives") {
+      return *static_cast<Context *>(const_cast<void *>(context));
     }
   }
 
   template <typename Tag> static constexpr vtable s_vtbl{&scan_entry<Tag>};
 
   value_ptr<const void> ctx_{};
-  const vtable *vtbl_{nullptr};
+  reloco::static_ptr<const vtable> vtbl_{};
 };
 
 // ============================================================================
@@ -167,12 +175,12 @@ public:
 
   constexpr explicit memory_pattern_scanner(context_type context) noexcept : context_(std::move(context)) {}
 
-  [[nodiscard]] constexpr value_ref<context_type> context() & noexcept RELOCO_LIFETIMEBOUND {
-    return value_ref<context_type>(context_);
+  [[nodiscard]] constexpr context_type &context() & noexcept RELOCO_LIFETIMEBOUND {
+    return context_;
   }
 
-  [[nodiscard]] constexpr value_ref<const context_type> context() const & noexcept RELOCO_LIFETIMEBOUND {
-    return value_ref<const context_type>(context_);
+  [[nodiscard]] constexpr const context_type &context() const & noexcept RELOCO_LIFETIMEBOUND {
+    return context_;
   }
 
   /** @brief Creates a type-erased reference borrowing this scanner's context. */
@@ -180,8 +188,8 @@ public:
     return memory_pattern_scanner_ref(Tag{}, context_);
   }
 
-  value_ref<context_type> context() && = delete;
-  value_ref<const context_type> context() const && = delete;
+  context_type &context() && = delete;
+  const context_type &context() const && = delete;
   memory_pattern_scanner_ref ref() const && = delete;
 
 private:
@@ -224,19 +232,19 @@ struct MICROFMT_API_CLASS RELOCO_POINTER linear_memory_scanner_context {
 template <> struct memory_pattern_scanner_traits<linear_memory_scanner_tag> {
   using context_type = linear_memory_scanner_context;
 
-  static expected<memory_scan_result, address_space_error> scan(value_ref<const context_type> ctx, uintptr_t start_addr,
+  static expected<memory_scan_result, address_space_error> scan(const context_type &ctx, uintptr_t start_addr,
                                                                 size_t search_length, span<const std::byte> pattern,
                                                                 span<const std::byte> mask) noexcept {
     if (pattern.empty()) {
       return memory_scan_result{true, start_addr};
     }
-    if (ctx->scratch.size() < pattern.size()) {
+    if (ctx.scratch.size() < pattern.size()) {
       return reloco::unexpected(address_space_error::invalid_buffer);
     }
     if (!mask.empty() && mask.size() != pattern.size()) {
       return reloco::unexpected(address_space_error::invalid_buffer);
     }
-    if (!ctx->space) {
+    if (!ctx.space) {
       return reloco::unexpected(address_space_error::invalid_handle);
     }
 
@@ -245,9 +253,9 @@ template <> struct memory_pattern_scanner_traits<linear_memory_scanner_tag> {
 
     // Iterate through memory using the scratch buffer as a sliding window
     while (remaining_search >= pattern.size()) {
-      const size_t to_read = (remaining_search < ctx->scratch.size()) ? remaining_search : ctx->scratch.size();
+      const size_t to_read = (remaining_search < ctx.scratch.size()) ? remaining_search : ctx.scratch.size();
 
-      auto read_res = ctx->space.read_bytes(current_addr, ctx->scratch.data(), to_read);
+      auto read_res = ctx.space.read_bytes(current_addr, ctx.scratch.first(to_read));
       if (!read_res) {
         // Stop on first read error (e.g., reaching unmapped memory)
         return reloco::unexpected(read_res.error());
@@ -255,7 +263,7 @@ template <> struct memory_pattern_scanner_traits<linear_memory_scanner_tag> {
 
       const size_t search_limit = to_read - pattern.size();
       for (size_t i = 0; i <= search_limit; ++i) {
-        if (check_match(ctx->scratch.subspan(i), pattern, mask)) {
+        if (check_match(ctx.scratch.subspan(i), pattern, mask)) {
           if (current_addr > std::numeric_limits<uintptr_t>::max() - i) {
             return reloco::unexpected(address_space_error::invalid_address);
           }

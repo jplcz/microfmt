@@ -109,16 +109,12 @@ public:
 
   [[nodiscard]] constexpr uintptr_t container_address() const noexcept { return container_addr_; }
 
-  [[nodiscard]] constexpr value_ref<context_type> context() & noexcept RELOCO_LIFETIMEBOUND {
-    return value_ref<context_type>(context_);
-  }
+  [[nodiscard]] constexpr context_type &context() & noexcept RELOCO_LIFETIMEBOUND { return context_; }
 
-  [[nodiscard]] constexpr value_ref<const context_type> context() const & noexcept RELOCO_LIFETIMEBOUND {
-    return value_ref<const context_type>(context_);
-  }
+  [[nodiscard]] constexpr const context_type &context() const & noexcept RELOCO_LIFETIMEBOUND { return context_; }
 
-  value_ref<context_type> context() && = delete;
-  value_ref<const context_type> context() const && = delete;
+  context_type &context() && = delete;
+  const context_type &context() const && = delete;
 
   [[nodiscard]] constexpr remote_container_view
   view(address_space_ref space RELOCO_LIFETIMEBOUND, span<std::byte> scratch RELOCO_LIFETIMEBOUND,
@@ -129,7 +125,7 @@ public:
   static bool format_thunk(void *raw_ctx, address_space_ref space, span<std::byte> scratch, const sink &out,
                            const container_options &opts) noexcept {
     auto &self = *static_cast<basic_remote_container *>(raw_ctx);
-    return Dispatcher::format(value_ref<const context_type>(self.context_), self.container_addr_, opts, space, scratch,
+    return Dispatcher::format(self.context_, self.container_addr_, opts, space, scratch,
                               out);
   }
 

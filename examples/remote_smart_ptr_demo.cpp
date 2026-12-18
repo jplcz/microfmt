@@ -58,7 +58,7 @@ MICROFMT_REMOTE_STRUCT_END()
 int main() {
   // Setup local address space ref and a scratch buffer for zero-allocation
   // parsing
-  auto space_ref = microfmt::address_space_ref::make<microfmt::local_space_tag>();
+  auto space_ref = microfmt::address_space_ref(microfmt::local_space_tag{});
   std::byte scratch[4096];
 
   // Populate mock remote memory objects

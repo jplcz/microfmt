@@ -21,7 +21,9 @@
 #include <reloco/instant.hpp>
 #include <reloco/lifetime.hpp>
 #include <reloco/rvalue_safety.hpp>
+#include <reloco/optional.hpp>
 #include <reloco/span.hpp>
+#include <reloco/static_ref.hpp>
 #include <reloco/string_view.hpp>
 #include <reloco/value_ptr.hpp>
 #include <reloco/value_ref.hpp>

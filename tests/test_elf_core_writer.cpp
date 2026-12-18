@@ -44,24 +44,23 @@ uint8_t pattern_byte(uint64_t address) { return static_cast<uint8_t>((address * 
 template <> struct microfmt::address_space_traits<fake_core_tag> {
   using context_type = fake_core_memory;
 
-  static bool read_bytes(microfmt::value_ref<const context_type> context, uintptr_t address, void *destination,
-                         size_t size) noexcept {
-    if (address < context->base || address + size > context->base + context->pages * page)
+  static bool read_bytes(const context_type &context, uintptr_t address, microfmt::span<std::byte> destination) noexcept {
+    if (address < context.base || address + destination.size() > context.base + context.pages * page)
       return false;
-    if (size > 1 && context->fail_bulk_reads)
+    if (destination.size() > 1 && context.fail_bulk_reads)
       return false;
-    const microfmt::span<uint8_t> bytes(static_cast<uint8_t *>(destination), size);
-    for (size_t i = 0; i < size; ++i) {
+    const microfmt::span<uint8_t> bytes = destination.cast_to<uint8_t>();
+    for (size_t i = 0; i < destination.size(); ++i) {
       const uint64_t current = address + i;
-      if (static_cast<int64_t>((current - context->base) / page) == context->hole_page)
+      if (static_cast<int64_t>((current - context.base) / page) == context.hole_page)
         return false;
       bytes[i] =
-          static_cast<int64_t>((current - context->base) / page) == context->zero_page ? 0 : pattern_byte(current);
+          static_cast<int64_t>((current - context.base) / page) == context.zero_page ? 0 : pattern_byte(current);
     }
     return true;
   }
 
-  static bool read_string(microfmt::value_ref<const context_type>, uintptr_t, char *, size_t, size_t &,
+  static bool read_string(const context_type &, uintptr_t, microfmt::span<char>, size_t &,
                           bool &) noexcept {
     return false;
   }

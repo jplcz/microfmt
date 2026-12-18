@@ -15,6 +15,7 @@
 
 #include "../microfmt.hpp"
 #include "../reloco.hpp"
+#include <reloco/function_ref.hpp>
 #include "address_space.hpp"
 #include "memory_pattern_scanner.hpp" // For memory_scan_result and linear_memory_scanner_context
 #include <cstddef>
@@ -47,7 +48,8 @@ template <typename Tag, typename T> struct value_range_scanner_traits;
  */
 template <typename T> class RELOCO_POINTER value_range_scanner_ref {
 public:
-  static_assert(std::is_trivially_copyable_v<T>, "Scanned type must be trivially copyable.");
+  static_assert(reloco::is_from_bytes_v<T>, "a value range scan makes T values from memory bytes: T must be valid for "
+                                            "every bit pattern (RELOCO_FROM_BYTES, zerocopy's FromBytes)");
 
   struct vtable {
     expected<memory_scan_result, address_space_error> (*scan)(const void *ctx, uintptr_t start_addr,
@@ -59,7 +61,7 @@ public:
 
   template <typename Tag, typename Traits = value_range_scanner_traits<Tag, T>,
             std::enable_if_t<std::is_void_v<typename Traits::context_type>, int> = 0>
-  constexpr explicit value_range_scanner_ref(Tag) noexcept : ctx_(nullptr), vtbl_(&s_vtbl<Tag>) {}
+  constexpr explicit value_range_scanner_ref(Tag) noexcept : ctx_(nullptr), vtbl_(reloco::static_ptr<const vtable>::template of<s_vtbl<Tag>>()) {}
 
   template <typename Tag, typename Context, typename Traits = value_range_scanner_traits<Tag, T>,
             std::enable_if_t<!std::is_void_v<typename Traits::context_type> &&
@@ -67,7 +69,7 @@ public:
                              int> = 0>
   constexpr value_range_scanner_ref(Tag,
                                     const Context &ctx RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept
-      : ctx_(&ctx), vtbl_(&s_vtbl<Tag>) {}
+      : ctx_(static_cast<const typename Traits::context_type *>(&ctx)), vtbl_(reloco::static_ptr<const vtable>::template of<s_vtbl<Tag>>()) {}
 
   template <typename Tag, typename Context, std::enable_if_t<!std::is_lvalue_reference_v<Context>, int> = 0>
   constexpr value_range_scanner_ref(Tag, Context &&) = delete;
@@ -100,7 +102,7 @@ public:
     return vtbl_->scan(ctx_.get(), start_addr, search_length, min_val, max_val, stride);
   }
 
-  [[nodiscard]] constexpr explicit operator bool() const noexcept { return vtbl_ != nullptr; }
+  [[nodiscard]] constexpr explicit operator bool() const noexcept { return static_cast<bool>(vtbl_); }
 
 private:
   template <typename Tag>
@@ -111,16 +113,24 @@ private:
     if constexpr (std::is_void_v<context_type>) {
       return value_range_scanner_traits<Tag, T>::scan(start_addr, search_length, min_val, max_val, stride);
     } else {
-      const auto &typed_context = *static_cast<const context_type *>(context);
-      return value_range_scanner_traits<Tag, T>::scan(value_ref<const context_type>(typed_context), start_addr,
+      const auto &typed_context = context_as<const context_type>(context);
+      return value_range_scanner_traits<Tag, T>::scan(typed_context, start_addr,
                                                       search_length, min_val, max_val, stride);
+    }
+  }
+
+  // The context a constructor stored next to Tag's table: entries of s_vtbl<Tag> run only on it.
+  template <typename Context> [[nodiscard]] static Context &context_as(const void *context) noexcept {
+    RELOCO_UNSAFE("s_vtbl<Tag> is paired only with a context of Tag's context_type, stored by the constructor, which "
+                  "keeps it borrowed for as long as the handle lives") {
+      return *static_cast<Context *>(const_cast<void *>(context));
     }
   }
 
   template <typename Tag> static constexpr vtable s_vtbl{&scan_entry<Tag>};
 
   value_ptr<const void> ctx_{};
-  const vtable *vtbl_{nullptr};
+  reloco::static_ptr<const vtable> vtbl_{};
 };
 
 /**
@@ -143,12 +153,12 @@ public:
 
   constexpr explicit value_range_scanner(context_type context) noexcept : context_(std::move(context)) {}
 
-  [[nodiscard]] constexpr value_ref<context_type> context() & noexcept RELOCO_LIFETIMEBOUND {
-    return value_ref<context_type>(context_);
+  [[nodiscard]] constexpr context_type &context() & noexcept RELOCO_LIFETIMEBOUND {
+    return context_;
   }
 
-  [[nodiscard]] constexpr value_ref<const context_type> context() const & noexcept RELOCO_LIFETIMEBOUND {
-    return value_ref<const context_type>(context_);
+  [[nodiscard]] constexpr const context_type &context() const & noexcept RELOCO_LIFETIMEBOUND {
+    return context_;
   }
 
   [[nodiscard]] constexpr value_range_scanner_ref<T> ref() const & noexcept RELOCO_LIFETIMEBOUND {
@@ -159,8 +169,8 @@ public:
     return ref();
   }
 
-  value_ref<context_type> context() && = delete;
-  value_ref<const context_type> context() const && = delete;
+  context_type &context() && = delete;
+  const context_type &context() const && = delete;
   value_range_scanner_ref<T> ref() const && = delete;
   operator value_range_scanner_ref<T>() const && = delete;
 
@@ -181,12 +191,11 @@ public:
 // ============================================================================
 
 /**
- * @brief Function pointer type for evaluating a logical predicate over a memory window.
- * @param window_bytes Pointer to the current memory window chunk.
- * @param user_context Opaque pointer to caller-provided state.
- * @return True if the memory window satisfies the predicate.
+ * @brief A logical predicate over a memory window, as Rust's `&dyn Fn(&[u8]) -> bool`: any callable, its state
+ * borrowed for the call.
+ * @return True if the memory window (`window_size` bytes) satisfies the predicate.
  */
-using dependent_predicate_fn = bool (*)(const void *window_bytes, void *user_context) noexcept;
+using dependent_predicate_fn = reloco::function_ref<bool(span<const std::byte> window)>;
 
 /**
  * @brief Static customization point for scanning memory using a sliding-window predicate.
@@ -206,16 +215,14 @@ class RELOCO_POINTER dependent_value_scanner_ref {
 public:
   struct vtable {
     expected<memory_scan_result, address_space_error> (*scan)(const void *ctx, uintptr_t start_addr,
-                                                              size_t search_length, size_t window_size, size_t stride,
-                                                              dependent_predicate_fn predicate,
-                                                              void *user_context) noexcept = nullptr;
+                                                              size_t search_length, size_t window_size, size_t stride, dependent_predicate_fn predicate) noexcept = nullptr;
   };
 
   constexpr dependent_value_scanner_ref() noexcept = default;
 
   template <typename Tag, typename Traits = dependent_value_scanner_traits<Tag>,
             std::enable_if_t<std::is_void_v<typename Traits::context_type>, int> = 0>
-  constexpr explicit dependent_value_scanner_ref(Tag) noexcept : ctx_(nullptr), vtbl_(&s_vtbl<Tag>) {}
+  constexpr explicit dependent_value_scanner_ref(Tag) noexcept : ctx_(nullptr), vtbl_(reloco::static_ptr<const vtable>::template of<s_vtbl<Tag>>()) {}
 
   template <typename Tag, typename Context, typename Traits = dependent_value_scanner_traits<Tag>,
             std::enable_if_t<!std::is_void_v<typename Traits::context_type> &&
@@ -223,7 +230,7 @@ public:
                              int> = 0>
   constexpr dependent_value_scanner_ref(
       Tag, const Context &ctx RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept
-      : ctx_(&ctx), vtbl_(&s_vtbl<Tag>) {}
+      : ctx_(static_cast<const typename Traits::context_type *>(&ctx)), vtbl_(reloco::static_ptr<const vtable>::template of<s_vtbl<Tag>>()) {}
 
   template <typename Tag, typename Context, std::enable_if_t<!std::is_lvalue_reference_v<Context>, int> = 0>
   constexpr dependent_value_scanner_ref(Tag, Context &&) = delete;
@@ -248,39 +255,44 @@ public:
    * @param window_size Byte width passed to the predicate function.
    * @param stride Byte alignment to step forward after each window check.
    * @param predicate Callback returning true if the window contents match the target structure.
-   * @param user_context Opaque pointer forwarded to the predicate.
    */
   [[nodiscard]] expected<memory_scan_result, address_space_error> scan(uintptr_t start_addr, size_t search_length,
                                                                        size_t window_size, size_t stride,
-                                                                       dependent_predicate_fn predicate,
-                                                                       void *user_context = nullptr) const noexcept {
-    if (vtbl_ == nullptr)
+                                                                       dependent_predicate_fn predicate) const noexcept {
+    if (!vtbl_)
       return reloco::unexpected(address_space_error::invalid_handle);
-    return vtbl_->scan(ctx_.get(), start_addr, search_length, window_size, stride, predicate, user_context);
+    return vtbl_->scan(ctx_.get(), start_addr, search_length, window_size, stride, predicate);
   }
 
-  [[nodiscard]] constexpr explicit operator bool() const noexcept { return vtbl_ != nullptr; }
+  [[nodiscard]] constexpr explicit operator bool() const noexcept { return static_cast<bool>(vtbl_); }
 
 private:
   template <typename Tag>
   static expected<memory_scan_result, address_space_error>
   scan_entry(const void *context, uintptr_t start_addr, size_t search_length, size_t window_size, size_t stride,
-             dependent_predicate_fn predicate, void *user_context) noexcept {
+             dependent_predicate_fn predicate) noexcept {
     using context_type = typename dependent_value_scanner_traits<Tag>::context_type;
     if constexpr (std::is_void_v<context_type>) {
-      return dependent_value_scanner_traits<Tag>::scan(start_addr, search_length, window_size, stride, predicate,
-                                                       user_context);
+      return dependent_value_scanner_traits<Tag>::scan(start_addr, search_length, window_size, stride, predicate);
     } else {
-      const auto &typed_context = *static_cast<const context_type *>(context);
-      return dependent_value_scanner_traits<Tag>::scan(value_ref<const context_type>(typed_context), start_addr,
-                                                       search_length, window_size, stride, predicate, user_context);
+      const auto &typed_context = context_as<const context_type>(context);
+      return dependent_value_scanner_traits<Tag>::scan(typed_context, start_addr,
+                                                       search_length, window_size, stride, predicate);
+    }
+  }
+
+  // The context a constructor stored next to Tag's table: entries of s_vtbl<Tag> run only on it.
+  template <typename Context> [[nodiscard]] static Context &context_as(const void *context) noexcept {
+    RELOCO_UNSAFE("s_vtbl<Tag> is paired only with a context of Tag's context_type, stored by the constructor, which "
+                  "keeps it borrowed for as long as the handle lives") {
+      return *static_cast<Context *>(const_cast<void *>(context));
     }
   }
 
   template <typename Tag> static constexpr vtable s_vtbl{&scan_entry<Tag>};
 
   value_ptr<const void> ctx_{};
-  const vtable *vtbl_{nullptr};
+  reloco::static_ptr<const vtable> vtbl_{};
 };
 
 /**
@@ -301,12 +313,12 @@ public:
 
   constexpr explicit dependent_value_scanner(context_type context) noexcept : context_(std::move(context)) {}
 
-  [[nodiscard]] constexpr value_ref<context_type> context() & noexcept RELOCO_LIFETIMEBOUND {
-    return value_ref<context_type>(context_);
+  [[nodiscard]] constexpr context_type &context() & noexcept RELOCO_LIFETIMEBOUND {
+    return context_;
   }
 
-  [[nodiscard]] constexpr value_ref<const context_type> context() const & noexcept RELOCO_LIFETIMEBOUND {
-    return value_ref<const context_type>(context_);
+  [[nodiscard]] constexpr const context_type &context() const & noexcept RELOCO_LIFETIMEBOUND {
+    return context_;
   }
 
   [[nodiscard]] constexpr dependent_value_scanner_ref ref() const & noexcept RELOCO_LIFETIMEBOUND {
@@ -317,8 +329,8 @@ public:
     return ref();
   }
 
-  value_ref<context_type> context() && = delete;
-  value_ref<const context_type> context() const && = delete;
+  context_type &context() && = delete;
+  const context_type &context() const && = delete;
   dependent_value_scanner_ref ref() const && = delete;
   operator dependent_value_scanner_ref() const && = delete;
 
@@ -347,31 +359,30 @@ struct linear_dependent_value_scanner_tag {};
 template <typename T> struct value_range_scanner_traits<linear_value_range_scanner_tag<T>, T> {
   using context_type = linear_memory_scanner_context;
 
-  static expected<memory_scan_result, address_space_error> scan(value_ref<const context_type> ctx, uintptr_t start_addr,
+  static expected<memory_scan_result, address_space_error> scan(const context_type &ctx, uintptr_t start_addr,
                                                                 size_t search_length, const T &min_val,
                                                                 const T &max_val, size_t stride) noexcept {
     if (stride == 0)
       stride = 1;
     const size_t window_size = sizeof(T);
-    if (ctx->scratch.size() < window_size)
+    if (ctx.scratch.size() < window_size)
       return reloco::unexpected(address_space_error::invalid_buffer);
-    if (!ctx->space)
+    if (!ctx.space)
       return reloco::unexpected(address_space_error::invalid_handle);
 
     uintptr_t current_addr = start_addr;
     size_t remaining = search_length;
 
     while (remaining >= window_size) {
-      size_t to_read = (remaining < ctx->scratch.size()) ? remaining : ctx->scratch.size();
-      auto read_res = ctx->space.read_bytes(current_addr, ctx->scratch.data(), to_read);
+      size_t to_read = (remaining < ctx.scratch.size()) ? remaining : ctx.scratch.size();
+      auto read_res = ctx.space.read_bytes(current_addr, ctx.scratch.first(to_read));
       if (!read_res)
         return reloco::unexpected(read_res.error());
 
       size_t search_limit = to_read - window_size;
       for (size_t offset = 0; offset <= search_limit; offset += stride) {
-        T val;
-        std::memcpy(&val, ctx->scratch.data() + offset, sizeof(T));
-        if (val >= min_val && val <= max_val) {
+        const auto val = reloco::read_from_prefix<T>(ctx.scratch.subspan(offset, window_size));
+        if (val && *val >= min_val && *val <= max_val) {
           if (current_addr > std::numeric_limits<uintptr_t>::max() - offset) {
             return reloco::unexpected(address_space_error::invalid_address);
           }
@@ -394,34 +405,30 @@ template <typename T> struct value_range_scanner_traits<linear_value_range_scann
 template <> struct dependent_value_scanner_traits<linear_dependent_value_scanner_tag> {
   using context_type = linear_memory_scanner_context;
 
-  static expected<memory_scan_result, address_space_error> scan(value_ref<const context_type> ctx, uintptr_t start_addr,
+  static expected<memory_scan_result, address_space_error> scan(const context_type &ctx, uintptr_t start_addr,
                                                                 size_t search_length, size_t window_size, size_t stride,
-                                                                dependent_predicate_fn predicate,
-                                                                void *user_context) noexcept {
+                                                                dependent_predicate_fn predicate) noexcept {
     if (stride == 0)
       stride = 1;
     if (window_size == 0)
       return reloco::unexpected(address_space_error::invalid_buffer);
-    if (ctx->scratch.size() < window_size)
+    if (ctx.scratch.size() < window_size)
       return reloco::unexpected(address_space_error::invalid_buffer);
-    if (!ctx->space)
+    if (!ctx.space)
       return reloco::unexpected(address_space_error::invalid_handle);
-    if (predicate == nullptr)
-      return reloco::unexpected(address_space_error::invalid_buffer);
 
     uintptr_t current_addr = start_addr;
     size_t remaining = search_length;
 
     while (remaining >= window_size) {
-      const size_t to_read = (remaining < ctx->scratch.size()) ? remaining : ctx->scratch.size();
-      auto read_res = ctx->space.read_bytes(current_addr, ctx->scratch.data(), to_read);
+      const size_t to_read = (remaining < ctx.scratch.size()) ? remaining : ctx.scratch.size();
+      auto read_res = ctx.space.read_bytes(current_addr, ctx.scratch.first(to_read));
       if (!read_res)
         return reloco::unexpected(read_res.error());
 
       const size_t search_limit = to_read - window_size;
       for (size_t offset = 0; offset <= search_limit; offset += stride) {
-        const void *window = ctx->scratch.data() + offset;
-        if (predicate(window, user_context)) {
+        if (predicate(ctx.scratch.subspan(offset, window_size))) {
           if (current_addr > std::numeric_limits<uintptr_t>::max() - offset) {
             return reloco::unexpected(address_space_error::invalid_address);
           }

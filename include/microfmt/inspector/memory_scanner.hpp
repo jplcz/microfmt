@@ -34,7 +34,7 @@ public:
   template <typename Tag, typename Context, typename Traits = address_source_traits<Tag>,
             std::enable_if_t<std::is_convertible_v<const Context *, const typename Traits::context_type *>, int> = 0>
   constexpr address_source_ref(Tag, const Context &ctx RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept
-      : ctx_(&ctx), next_fn_(&next_entry<Tag>) {}
+      : ctx_(static_cast<const typename Traits::context_type *>(&ctx)), next_fn_(&next_entry<Tag>) {}
 
   template <typename Tag, typename Context, std::enable_if_t<!std::is_lvalue_reference_v<Context>, int> = 0>
   constexpr address_source_ref(Tag, Context &&) = delete;
@@ -59,7 +59,7 @@ private:
   template <typename Tag> static bool next_entry(const void *context, uintptr_t &out_addr) noexcept {
     using context_type = typename address_source_traits<Tag>::context_type;
     const auto &typed_context = *static_cast<const context_type *>(context);
-    return address_source_traits<Tag>::next(value_ref<const context_type>(typed_context), out_addr);
+    return address_source_traits<Tag>::next(typed_context, out_addr);
   }
 
   value_ptr<const void> ctx_{};
@@ -73,20 +73,16 @@ public:
 
   constexpr explicit address_source(context_type context) noexcept : context_(std::move(context)) {}
 
-  [[nodiscard]] constexpr value_ref<context_type> context() & noexcept RELOCO_LIFETIMEBOUND {
-    return value_ref<context_type>(context_);
-  }
+  [[nodiscard]] constexpr context_type &context() & noexcept RELOCO_LIFETIMEBOUND { return context_; }
 
-  [[nodiscard]] constexpr value_ref<const context_type> context() const & noexcept RELOCO_LIFETIMEBOUND {
-    return value_ref<const context_type>(context_);
-  }
+  [[nodiscard]] constexpr const context_type &context() const & noexcept RELOCO_LIFETIMEBOUND { return context_; }
 
   [[nodiscard]] constexpr address_source_ref ref() const & noexcept RELOCO_LIFETIMEBOUND {
     return address_source_ref(Tag{}, context_);
   }
 
-  value_ref<context_type> context() && = delete;
-  value_ref<const context_type> context() const && = delete;
+  context_type &context() && = delete;
+  const context_type &context() const && = delete;
   address_source_ref ref() const && = delete;
 
 private:
@@ -257,7 +253,7 @@ private:
       if (reader_context == nullptr)
         return 0;
       const auto &target_space = *static_cast<const address_space_ref *>(reader_context);
-      return target_space.read_bytes(source_address, buffer, size) ? size : 0;
+      return target_space.read_bytes(source_address, span<uint8_t>(buffer, size).as_writable_bytes()) ? size : 0;
     };
     context.reader_space = space;
     context.dump_view = hexdump_checked(addr, bytes_to_dump, reader, &context.reader_space, 16, true);

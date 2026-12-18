@@ -234,7 +234,7 @@ public:
       const uintptr_t entry_address = table_address + entry_offset;
 
       array<std::byte, 8> entry_bytes{};
-      const auto read_result = physical_space_.read_bytes(entry_address, entry_bytes.data(), description.entry_size);
+      const auto read_result = physical_space_.read_bytes(entry_address, entry_bytes.as_span().first(description.entry_size));
       if (!read_result)
         return reloco::unexpected(remote_page_table_walk_error::read_failed);
 

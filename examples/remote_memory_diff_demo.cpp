@@ -28,18 +28,17 @@ struct guest_space_context {
 template <> struct microfmt::address_space_traits<guest_space_tag> {
   using context_type = guest_space_context;
 
-  static bool read_bytes(microfmt::value_ref<const context_type> context, uintptr_t addr, void *dest,
-                         size_t size) noexcept {
-    if (addr < context->base)
+  static bool read_bytes(const context_type &context, uintptr_t addr, microfmt::span<std::byte> dest) noexcept {
+    if (addr < context.base)
       return false;
-    const uintptr_t offset = addr - context->base;
-    if (offset > context->size || size > context->size - offset)
+    const uintptr_t offset = addr - context.base;
+    if (offset > context.size || dest.size() > context.size - offset)
       return false;
-    std::memcpy(dest, context->data + offset, size);
+    std::memcpy(dest.data(), context.data + offset, dest.size());
     return true;
   }
 
-  static bool read_string(microfmt::value_ref<const context_type>, uintptr_t, char *, size_t, size_t &,
+  static bool read_string(const context_type &, uintptr_t, microfmt::span<char>, size_t &,
                           bool &) noexcept {
     return false;
   }

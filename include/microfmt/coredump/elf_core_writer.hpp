@@ -277,14 +277,13 @@ private:
   [[nodiscard]] bool usable(std::uint64_t address, std::uint64_t next) const noexcept {
     if (!skip_zero_pages_) {
       char probe = 0;
-      return space_.read_bytes(static_cast<uintptr_t>(address), &probe, 1).has_value();
+      return space_.read_bytes(static_cast<uintptr_t>(address), reloco::bytes_of_mut(probe).first(1)).has_value();
     }
     // Zero-page skipping must look at the contents: a granule is kept only if it is readable and not all zero.
     while (address < next) {
       const std::uint64_t left = next - address;
       const std::size_t chunk = left < scratch_.size() ? static_cast<std::size_t>(left) : scratch_.size();
-      char *const buffer = scratch_.data();
-      if (!space_.read_bytes(static_cast<uintptr_t>(address), buffer, chunk).has_value())
+      if (!space_.read_bytes(static_cast<uintptr_t>(address), scratch_.first(chunk).as_writable_bytes()).has_value())
         return false;
       for (std::size_t i = 0; i < chunk; ++i) {
         if (scratch_[i] != 0)
@@ -540,9 +539,8 @@ private:
                           core_stats &stats) const noexcept {
     while (size != 0) {
       const std::size_t chunk = size < scratch_.size() ? static_cast<std::size_t>(size) : scratch_.size();
-      char *const buffer = scratch_.data();
-      if (space_.read_bytes(static_cast<uintptr_t>(address), buffer, chunk).has_value()) {
-        out.bytes(string_view(buffer, chunk));
+      if (space_.read_bytes(static_cast<uintptr_t>(address), scratch_.first(chunk).as_writable_bytes()).has_value()) {
+        out.bytes(string_view(scratch_.first(chunk)));
       } else {
         ++stats.read_failures;
         out.zeros(chunk);

@@ -14,7 +14,7 @@ struct MockVectorLayout {
 };
 
 int main() {
-  auto space_ref = microfmt::address_space_ref::make<microfmt::local_space_tag>();
+  auto space_ref = microfmt::address_space_ref(microfmt::local_space_tag{});
   std::byte scratch[1024];
 
   microfmt::container_options brackets_opts{.open_bracket = "[", .close_bracket = "]"};

@@ -118,7 +118,7 @@ private:
         for (int i = 0; i < 12; ++i) {
           if ((reg_mask & (1U << static_cast<unsigned>(i))) != 0) {
             uint32_t val = 0;
-            if (space.read_bytes(io_sp, &val, 4)) {
+            if (space.read_bytes(io_sp, reloco::bytes_of_mut(val).first(4))) {
               // Bit 11 is pc (r15). The value popped into it is the return address, which the
               // unwinder reads from lr, so it goes to r14.
               uint32_t dwarf_reg = (i == 11) ? static_cast<uint32_t>(dwarf::arm32::r14)
@@ -147,7 +147,7 @@ private:
 
         for (int i = 0; i <= count; ++i, io_sp += 4) {
           uint32_t val = 0;
-          if (space.read_bytes(io_sp, &val, 4)) {
+          if (space.read_bytes(io_sp, reloco::bytes_of_mut(val).first(4))) {
             uint32_t dwarf_reg = static_cast<uint32_t>(dwarf::arm32::r4) + static_cast<uint32_t>(i);
             if (!reg_ctx.write(dwarf_reg, val))
               return false;
@@ -156,7 +156,7 @@ private:
 
         if (pop_lr) {
           uint32_t val = 0;
-          if (space.read_bytes(io_sp, &val, 4)) {
+          if (space.read_bytes(io_sp, reloco::bytes_of_mut(val).first(4))) {
             if (!reg_ctx.write(static_cast<uint32_t>(dwarf::arm32::r14), val))
               return false;
           }
@@ -168,7 +168,7 @@ private:
         uint8_t count = opcode & 0x07;
         for (int i = 0; i <= count; ++i, io_sp += 8) {
           uint64_t val = 0;
-          if (space.read_bytes(io_sp, &val, 8)) {
+          if (space.read_bytes(io_sp, reloco::bytes_of_mut(val).first(8))) {
             uint32_t dwarf_reg = static_cast<uint32_t>(dwarf::arm32::d0) + 8U + static_cast<uint32_t>(i);
             if (!reg_ctx.write_raw(dwarf_reg, &val, 8))
               return false;

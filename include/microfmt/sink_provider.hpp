@@ -55,7 +55,7 @@ template <typename Tag, typename = void> struct has_sink_provider_flush : std::f
 
 template <typename Tag>
 struct has_sink_provider_flush<Tag, std::void_t<decltype(sink_provider_traits<Tag>::flush(
-                                        std::declval<value_ref<typename sink_provider_traits<Tag>::context_type>>()))>>
+                                        std::declval<typename sink_provider_traits<Tag>::context_type &>()))>>
     : std::true_type {};
 
 template <typename Tag, typename = void> struct has_stateless_sink_provider_flush : std::false_type {};
@@ -108,7 +108,7 @@ public:
    */
   template <typename Tag, typename Traits = sink_provider_traits<Tag>,
             std::enable_if_t<std::is_void_v<typename Traits::context_type>, int> = 0>
-  constexpr explicit sink_provider_ref(Tag) noexcept : ctx_(nullptr), vtbl_(&s_vtbl<Tag>) {}
+  constexpr explicit sink_provider_ref(Tag) noexcept : ctx_(nullptr), vtbl_(reloco::static_ptr<const vtable>::template of<s_vtbl<Tag>>()) {}
 
   /**
    * @brief Constructs a handle for a stateful sink tag.
@@ -123,7 +123,7 @@ public:
                                  std::is_convertible_v<Context *, typename Traits::context_type *>,
                              int> = 0>
   constexpr sink_provider_ref(Tag, Context &ctx RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept
-      : ctx_(&ctx), vtbl_(&s_vtbl<Tag>) {}
+      : ctx_(static_cast<typename Traits::context_type *>(&ctx)), vtbl_(reloco::static_ptr<const vtable>::template of<s_vtbl<Tag>>()) {}
 
   // Refuses to bind to a temporary context, which would leave ctx_ dangling
   // the moment this constructor returns.
@@ -137,7 +137,7 @@ public:
    * @param sv String view containing characters to write.
    */
   void write(microfmt::string_view sv) const noexcept {
-    if (vtbl_ != nullptr && !sv.empty()) {
+    if (static_cast<bool>(vtbl_) && !sv.empty()) {
       vtbl_->write(ctx_.get(), sv);
     }
   }
@@ -145,7 +145,7 @@ public:
   /**
    * @brief Reports whether the bound backend supports `flush`.
    */
-  [[nodiscard]] constexpr bool can_flush() const noexcept { return vtbl_ != nullptr && vtbl_->flush != nullptr; }
+  [[nodiscard]] constexpr bool can_flush() const noexcept { return static_cast<bool>(vtbl_) && vtbl_->flush != nullptr; }
 
   /**
    * @brief Flushes buffered output. A no-op when @ref can_flush is `false`.
@@ -159,7 +159,7 @@ public:
   /**
    * @brief Reports whether the handle is bound to a sink backend.
    */
-  [[nodiscard]] constexpr explicit operator bool() const noexcept { return vtbl_ != nullptr; }
+  [[nodiscard]] constexpr explicit operator bool() const noexcept { return static_cast<bool>(vtbl_); }
 
   /**
    * @brief Bridges to a plain @ref microfmt::sink, for use with
@@ -169,7 +169,7 @@ public:
    * stays alive; the returned `sink` borrows the same context pointer.
    */
   [[nodiscard]] constexpr sink as_sink() const noexcept RELOCO_LIFETIMEBOUND {
-    return sink{ctx_.get(), vtbl_ != nullptr ? vtbl_->write : nullptr};
+    return sink{ctx_.get(), static_cast<bool>(vtbl_) ? vtbl_->write : nullptr};
   }
 
 private:
@@ -179,8 +179,8 @@ private:
       (void)ctx;
       sink_provider_traits<Tag>::write(sv);
     } else {
-      auto &typed = *static_cast<context_type *>(ctx);
-      sink_provider_traits<Tag>::write(value_ref<context_type>(typed), sv);
+      auto &typed = context_as<context_type>(ctx);
+      sink_provider_traits<Tag>::write(typed, sv);
     }
   }
 
@@ -194,18 +194,26 @@ private:
       }
     } else if constexpr (detail::has_sink_provider_flush<Tag>::value) {
       return +[](void *ctx) noexcept {
-        auto &typed = *static_cast<context_type *>(ctx);
-        sink_provider_traits<Tag>::flush(value_ref<context_type>(typed));
+        auto &typed = context_as<context_type>(ctx);
+        sink_provider_traits<Tag>::flush(typed);
       };
     } else {
       return static_cast<void (*)(void *) noexcept>(nullptr);
     }
   }
 
+  // The context a constructor stored next to Tag's table: entries of s_vtbl<Tag> run only on it.
+  template <typename Context> [[nodiscard]] static Context &context_as(const void *context) noexcept {
+    RELOCO_UNSAFE("s_vtbl<Tag> is paired only with a context of Tag's context_type, stored by the constructor, which "
+                  "keeps it borrowed for as long as the handle lives") {
+      return *static_cast<Context *>(const_cast<void *>(context));
+    }
+  }
+
   template <typename Tag> static constexpr vtable s_vtbl{&write_entry<Tag>, flush_entry<Tag>()};
 
   value_ptr<void> ctx_{};
-  const vtable *vtbl_{nullptr};
+  reloco::static_ptr<const vtable> vtbl_{};
 };
 
 /**
@@ -300,12 +308,12 @@ struct MICROFMT_API_CLASS RELOCO_POINTER span_sink_provider_context {
 template <> struct sink_provider_traits<span_sink_provider_tag> {
   using context_type = span_sink_provider_context;
 
-  static void write(value_ref<context_type> ctx, microfmt::string_view sv) noexcept {
-    const size_t avail = (ctx->pos < ctx->buffer.size()) ? (ctx->buffer.size() - ctx->pos) : 0;
+  static void write(context_type &ctx, microfmt::string_view sv) noexcept {
+    const size_t avail = (ctx.pos < ctx.buffer.size()) ? (ctx.buffer.size() - ctx.pos) : 0;
     const size_t n = std::min(sv.size(), avail);
     if (n > 0) {
-      std::copy_n(sv.data(), n, ctx->buffer.data() + ctx->pos);
-      ctx->pos += n;
+      std::copy_n(sv.data(), n, ctx.buffer.data() + ctx.pos);
+      ctx.pos += n;
     }
   }
 };

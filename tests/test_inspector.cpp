@@ -105,26 +105,26 @@ struct stateful_list_context {
 template <> struct microfmt::remote_forward_list_traits<stateful_list_tag> {
   using context_type = stateful_list_context;
 
-  static bool get_head_node(microfmt::value_ref<const context_type> context, uintptr_t, microfmt::address_space_ref,
+  static bool get_head_node(const context_type &context, uintptr_t, microfmt::address_space_ref,
                             microfmt::span<std::byte>, uintptr_t &out_node) noexcept {
-    ++context->head_calls;
-    out_node = context->head;
+    ++context.head_calls;
+    out_node = context.head;
     return true;
   }
 
-  static bool get_next_node(microfmt::value_ref<const context_type> context, microfmt::address_space_ref space,
+  static bool get_next_node(const context_type &context, microfmt::address_space_ref space,
                             microfmt::span<std::byte>, uintptr_t node, uintptr_t &out_next) noexcept {
-    ++context->next_calls;
+    ++context.next_calls;
     return static_cast<bool>(space.read(node, out_next));
   }
 
-  static bool format_node_element(microfmt::value_ref<const context_type> context, microfmt::address_space_ref space,
+  static bool format_node_element(const context_type &context, microfmt::address_space_ref space,
                                   microfmt::span<std::byte>, uintptr_t node, const microfmt::sink &out) noexcept {
-    ++context->format_calls;
+    ++context.format_calls;
     int value = 0;
     if (!space.read(node + sizeof(uintptr_t), value))
       return false;
-    microfmt::formatter<int>().format(value + context->adjustment, out);
+    microfmt::formatter<int>().format(value + context.adjustment, out);
     return true;
   }
 };
@@ -138,12 +138,12 @@ struct test_hint_registry_context {
 template <> struct microfmt::unwind_hint_registry_traits<test_hint_registry_tag> {
   using context_type = test_hint_registry_context;
 
-  static bool find_hint(microfmt::value_ref<const context_type> context, uintptr_t pc,
+  static bool find_hint(const context_type &context, uintptr_t pc,
                         microfmt::unwind_hint &out_hint) noexcept {
-    ++context->calls;
-    if (!context->hint.contains(pc))
+    ++context.calls;
+    if (!context.hint.contains(pc))
       return false;
-    out_hint = context->hint;
+    out_hint = context.hint;
     return true;
   }
 };
@@ -158,23 +158,23 @@ struct test_elf_enumerator_context {
 template <> struct microfmt::elf_image_enumerator_traits<test_elf_enumerator_tag> {
   using context_type = test_elf_enumerator_context;
 
-  static bool enumerate(microfmt::value_ref<const context_type> context,
+  static bool enumerate(const context_type &context,
                         microfmt::span<microfmt::elf_image_info> output, size_t &count) noexcept {
-    ++context->enumerate_calls;
+    ++context.enumerate_calls;
     count = 0;
     if (output.empty())
       return true;
-    output.front() = context->image;
+    output.front() = context.image;
     count = 1;
     return true;
   }
 
-  static bool find_by_pc(microfmt::value_ref<const context_type> context, uintptr_t pc,
+  static bool find_by_pc(const context_type &context, uintptr_t pc,
                          microfmt::elf_image_info &out_info) noexcept {
-    ++context->find_calls;
-    if (!context->image.contains(pc))
+    ++context.find_calls;
+    if (!context.image.contains(pc))
       return false;
-    out_info = context->image;
+    out_info = context.image;
     return true;
   }
 };
@@ -189,12 +189,12 @@ struct test_exception_matcher_context {
 template <> struct microfmt::exception_matcher_traits<test_exception_matcher_tag> {
   using context_type = test_exception_matcher_context;
 
-  static bool match_trap_frame(microfmt::value_ref<const context_type> context, uintptr_t, uintptr_t pc,
+  static bool match_trap_frame(const context_type &context, uintptr_t, uintptr_t pc,
                                uintptr_t &out_address) noexcept {
-    ++context->calls;
-    if (pc != context->expected_pc)
+    ++context.calls;
+    if (pc != context.expected_pc)
       return false;
-    out_address = context->trap_frame;
+    out_address = context.trap_frame;
     return true;
   }
 };
@@ -205,10 +205,7 @@ static_assert(!std::is_constructible_v<microfmt::elf_image_enumerator_ref, test_
                                        test_elf_enumerator_context &&>);
 static_assert(!std::is_constructible_v<microfmt::exception_matcher_ref, test_exception_matcher_tag,
                                        test_exception_matcher_context &&>);
-bool next_address(const void *opaque_context, uintptr_t &out_address) noexcept {
-  if (!opaque_context)
-    return false;
-  const auto &context = *static_cast<const address_sequence *>(opaque_context);
+bool next_address(const address_sequence &context, uintptr_t &out_address) noexcept {
   if (context.index >= context.count)
     return false;
   out_address = context.addresses[context.index++];
@@ -220,8 +217,8 @@ struct address_sequence_tag {};
 template <> struct microfmt::address_source_traits<address_sequence_tag> {
   using context_type = address_sequence;
 
-  static bool next(microfmt::value_ref<const context_type> context, uintptr_t &out_address) noexcept {
-    return next_address(context.get(), out_address);
+  static bool next(const context_type &context, uintptr_t &out_address) noexcept {
+    return next_address(context, out_address);
   }
 };
 
@@ -265,19 +262,19 @@ template <> struct microfmt::address_translator_traits<stateless_translator_tag>
 template <> struct microfmt::address_translator_traits<stateful_translator_tag> {
   using context_type = translator_context;
 
-  static bool translate(microfmt::value_ref<const context_type> context, uintptr_t virtual_address,
+  static bool translate(const context_type &context, uintptr_t virtual_address,
                         microfmt::translation_attributes &attributes) noexcept {
-    ++context->calls;
-    context->last_virtual_address = virtual_address;
+    ++context.calls;
+    context.last_virtual_address = virtual_address;
 
-    if (virtual_address < context->virtual_base)
+    if (virtual_address < context.virtual_base)
       return false;
-    const uintptr_t offset = virtual_address - context->virtual_base;
-    if (offset >= context->size)
+    const uintptr_t offset = virtual_address - context.virtual_base;
+    if (offset >= context.size)
       return false;
 
-    attributes = {.physical_address = context->physical_base + offset,
-                  .space_id = context->space_id,
+    attributes = {.physical_address = context.physical_base + offset,
+                  .space_id = context.space_id,
                   .is_secure = true,
                   .readable = true,
                   .writable = true,
@@ -307,14 +304,14 @@ template <> struct microfmt::memory_classifier_traits<stateless_classifier_tag> 
 template <> struct microfmt::memory_classifier_traits<stateful_classifier_tag> {
   using context_type = classifier_context;
 
-  static bool classify_address(microfmt::value_ref<const context_type> context, uintptr_t virtual_address,
+  static bool classify_address(const context_type &context, uintptr_t virtual_address,
                                microfmt::memory_region_info &info) noexcept {
-    ++context->calls;
-    context->last_virtual_address = virtual_address;
+    ++context.calls;
+    context.last_virtual_address = virtual_address;
 
-    for (size_t i = 0; i < context->region_count; ++i) {
-      if (context->regions[i].contains(virtual_address)) {
-        info = context->regions[i];
+    for (size_t i = 0; i < context.region_count; ++i) {
+      if (context.regions[i].contains(virtual_address)) {
+        info = context.regions[i];
         return true;
       }
     }
@@ -325,28 +322,27 @@ template <> struct microfmt::memory_classifier_traits<stateful_classifier_tag> {
 template <> struct microfmt::address_space_traits<scanner_space_tag> {
   using context_type = scanner_space_context;
 
-  static bool read_bytes(microfmt::value_ref<const context_type> context, uintptr_t address, void *destination,
-                         size_t size) noexcept {
-    if (!destination)
+  static bool read_bytes(const context_type &context, uintptr_t address, microfmt::span<std::byte> destination) noexcept {
+    if (!destination.data())
       return false;
-    ++context->read_calls;
-    if (size > context->largest_read)
-      context->largest_read = size;
-    context->last_read_address = address;
-    if (context->expected_read_buffer) {
-      context->used_external_read_buffer &= destination == context->expected_read_buffer;
+    ++context.read_calls;
+    if (destination.size() > context.largest_read)
+      context.largest_read = destination.size();
+    context.last_read_address = address;
+    if (context.expected_read_buffer) {
+      context.used_external_read_buffer &= static_cast<const void *>(destination.data()) == context.expected_read_buffer;
     }
 
-    if (size > 16 || address < context->virtual_base)
+    if (destination.size() > 16 || address < context.virtual_base)
       return false;
-    const uintptr_t offset = address - context->virtual_base;
-    if (offset > context->size || size > context->size - offset)
+    const uintptr_t offset = address - context.virtual_base;
+    if (offset > context.size || destination.size() > context.size - offset)
       return false;
-    std::memcpy(destination, context->data + offset, size);
+    std::memcpy(destination.data(), context.data + offset, destination.size());
     return true;
   }
 
-  static bool read_string(microfmt::value_ref<const context_type>, uintptr_t, char *, size_t, size_t &,
+  static bool read_string(const context_type &, uintptr_t, microfmt::span<char>, size_t &,
                           bool &) noexcept {
     return false;
   }
@@ -355,34 +351,32 @@ template <> struct microfmt::address_space_traits<scanner_space_tag> {
 template <> struct microfmt::address_space_traits<writable_space_tag> {
   using context_type = writable_space_context;
 
-  static bool read_bytes(microfmt::value_ref<const context_type> context, uintptr_t address, void *destination,
-                         size_t size) noexcept {
-    if (!destination)
+  static bool read_bytes(const context_type &context, uintptr_t address, microfmt::span<std::byte> destination) noexcept {
+    if (!destination.data())
       return false;
-    if (address < context->virtual_base)
+    if (address < context.virtual_base)
       return false;
-    const uintptr_t offset = address - context->virtual_base;
-    if (offset > context->size || size > context->size - offset)
+    const uintptr_t offset = address - context.virtual_base;
+    if (offset > context.size || destination.size() > context.size - offset)
       return false;
-    std::memcpy(destination, context->data + offset, size);
+    std::memcpy(destination.data(), context.data + offset, destination.size());
     return true;
   }
 
-  static bool write_bytes(microfmt::value_ref<const context_type> context, uintptr_t address, const void *source,
-                          size_t size) noexcept {
-    if (!source)
+  static bool write_bytes(const context_type &context, uintptr_t address, microfmt::span<const std::byte> source) noexcept {
+    if (!source.data())
       return false;
-    ++context->write_calls;
-    if (context->reject_writes || address < context->virtual_base)
+    ++context.write_calls;
+    if (context.reject_writes || address < context.virtual_base)
       return false;
-    const uintptr_t offset = address - context->virtual_base;
-    if (offset > context->size || size > context->size - offset)
+    const uintptr_t offset = address - context.virtual_base;
+    if (offset > context.size || source.size() > context.size - offset)
       return false;
-    std::memcpy(context->data + offset, source, size);
+    std::memcpy(context.data + offset, source.data(), source.size());
     return true;
   }
 
-  static bool read_string(microfmt::value_ref<const context_type>, uintptr_t, char *, size_t, size_t &,
+  static bool read_string(const context_type &, uintptr_t, microfmt::span<char>, size_t &,
                           bool &) noexcept {
     return false;
   }
@@ -391,19 +385,19 @@ template <> struct microfmt::address_space_traits<writable_space_tag> {
 template <> struct microfmt::symbol_resolver_traits<scanner_symbol_tag> {
   using context_type = scanner_symbol_context;
 
-  static bool resolve(microfmt::value_ref<const context_type> context, uintptr_t address, microfmt::span<char> scratch,
+  static bool resolve(const context_type &context, uintptr_t address, microfmt::span<char> scratch,
                       microfmt::raw_resolved_symbol &symbol) noexcept {
-    ++context->calls;
-    context->used_external_scratch &=
-        scratch.data() == context->expected_scratch && scratch.size() == context->expected_scratch_size;
-    context->used_external_raw_symbol &= &symbol == context->expected_raw_symbol;
+    ++context.calls;
+    context.used_external_scratch &=
+        scratch.data() == context.expected_scratch && scratch.size() == context.expected_scratch_size;
+    context.used_external_raw_symbol &= &symbol == context.expected_raw_symbol;
 
     const char *name = nullptr;
     size_t name_size = 0;
-    if (address == context->data_address) {
+    if (address == context.data_address) {
       name = "global_data";
       name_size = 11;
-    } else if (address == context->code_address) {
+    } else if (address == context.code_address) {
       name = "kernel_entry";
       name_size = 12;
     } else {
@@ -423,19 +417,19 @@ template <> struct microfmt::symbol_resolver_traits<scanner_symbol_tag> {
 template <> struct microfmt::exception_frame_traits<test_exception_frame_tag> {
   using context_type = test_exception_frame_context;
 
-  static bool decode(microfmt::value_ref<const context_type> context, uintptr_t trap_frame_address,
+  static bool decode(const context_type &context, uintptr_t trap_frame_address,
                      microfmt::trap_context &trap) noexcept {
-    ++context->decode_calls;
+    ++context.decode_calls;
     trap.trap_frame_addr = trap_frame_address;
-    trap.pc = context->pc;
+    trap.pc = context.pc;
     return true;
   }
 
-  static bool next_trap_frame(microfmt::value_ref<const context_type>, uintptr_t, uintptr_t &) noexcept {
+  static bool next_trap_frame(const context_type &, uintptr_t, uintptr_t &) noexcept {
     return false;
   }
 
-  static microfmt::string_view describe_reason(microfmt::value_ref<const context_type>, uint64_t) noexcept {
+  static microfmt::string_view describe_reason(const context_type &, uint64_t) noexcept {
     return "test";
   }
 };
@@ -466,18 +460,17 @@ struct blob_space_context {
 template <> struct microfmt::address_space_traits<blob_space_tag> {
   using context_type = blob_space_context;
 
-  static bool read_bytes(microfmt::value_ref<const context_type> context, uintptr_t address, void *destination,
-                         size_t size) noexcept {
-    if (!destination || address < context->virtual_base)
+  static bool read_bytes(const context_type &context, uintptr_t address, microfmt::span<std::byte> destination) noexcept {
+    if (!destination.data() || address < context.virtual_base)
       return false;
-    const uintptr_t offset = address - context->virtual_base;
-    if (offset > context->size || size > context->size - offset)
+    const uintptr_t offset = address - context.virtual_base;
+    if (offset > context.size || destination.size() > context.size - offset)
       return false;
-    std::memcpy(destination, context->data + offset, size);
+    std::memcpy(destination.data(), context.data + offset, destination.size());
     return true;
   }
 
-  static bool read_string(microfmt::value_ref<const context_type>, uintptr_t, char *, size_t, size_t &,
+  static bool read_string(const context_type &, uintptr_t, microfmt::span<char>, size_t &,
                           bool &) noexcept {
     return false;
   }
@@ -497,6 +490,11 @@ MICROFMT_REMOTE_FIELD(intrusive, microfmt::remote_intrusive_ptr<int>)
 MICROFMT_REMOTE_FIELD(shared, microfmt::remote_shared_ptr<int>)
 MICROFMT_REMOTE_STRUCT_END()
 
+struct alignas(8) remote_ref_object {
+  uint64_t value;
+};
+RELOCO_FROM_BYTES(remote_ref_object);
+
 namespace {
 
 template <typename T> uintptr_t address_of(const T &object) noexcept {
@@ -509,17 +507,13 @@ TEST(AddressSpaceRef, ReturnsTypedReadErrorsAndValues) {
   microfmt::address_space_ref empty;
   uint32_t value = 0;
 
-  auto invalid_handle = empty.read_bytes(0x1000, &value, sizeof(value));
+  auto invalid_handle = empty.read_bytes(0x1000, reloco::bytes_of_mut(value));
   ASSERT_FALSE(invalid_handle);
   EXPECT_EQ(invalid_handle.error(), microfmt::address_space_error::invalid_handle);
 
-  auto invalid_address = local_space().read_bytes(0, &value, sizeof(value));
+  auto invalid_address = local_space().read_bytes(0, reloco::bytes_of_mut(value));
   ASSERT_FALSE(invalid_address);
   EXPECT_EQ(invalid_address.error(), microfmt::address_space_error::invalid_address);
-
-  auto invalid_buffer = local_space().read_bytes(address_of(value), nullptr, sizeof(value));
-  ASSERT_FALSE(invalid_buffer);
-  EXPECT_EQ(invalid_buffer.error(), microfmt::address_space_error::invalid_buffer);
 
   const uint32_t source = 0x12345678;
   auto loaded = local_space().read<uint32_t>(address_of(source));
@@ -530,10 +524,10 @@ TEST(AddressSpaceRef, ReturnsTypedReadErrorsAndValues) {
   microfmt::address_space<scanner_space_tag> owner{
       scanner_space_context{.virtual_base = 0x1000, .data = data, .size = sizeof(data)}};
   auto scanner = owner.ref();
-  auto failed_read = scanner.read_bytes(0x2000, &value, sizeof(value));
+  auto failed_read = scanner.read_bytes(0x2000, reloco::bytes_of_mut(value));
   ASSERT_FALSE(failed_read);
   EXPECT_EQ(failed_read.error(), microfmt::address_space_error::read_failed);
-  EXPECT_EQ(owner.context()->read_calls, 1U);
+  EXPECT_EQ(owner.context().read_calls, 1U);
 }
 
 TEST(ExceptionFrameRef, OwningWrapperRetainsAndDispatchesContext) {
@@ -543,7 +537,7 @@ TEST(ExceptionFrameRef, OwningWrapperRetainsAndDispatchesContext) {
   EXPECT_TRUE(decoder.decode(0x8000, trap));
   EXPECT_EQ(trap.trap_frame_addr, 0x8000U);
   EXPECT_EQ(trap.pc, 0x1234U);
-  EXPECT_EQ(owner.context()->decode_calls, 1U);
+  EXPECT_EQ(owner.context().decode_calls, 1U);
   EXPECT_EQ(decoder.describe_reason(0), "test");
 }
 
@@ -558,7 +552,7 @@ TEST(AddressSpaceRef, WritesBytesAndTypedValues) {
   EXPECT_EQ(destination, value);
 
   const uint16_t replacement = 0xabcd;
-  auto byte_write = space.write_bytes(address_of(destination), &replacement, sizeof(replacement));
+  auto byte_write = space.write_bytes(address_of(destination), reloco::from_ref(replacement).as_bytes());
   ASSERT_TRUE(byte_write);
   EXPECT_EQ(static_cast<uint16_t>(destination), replacement);
 
@@ -570,10 +564,6 @@ TEST(AddressSpaceRef, WritesBytesAndTypedValues) {
   auto invalid_address = space.write(0, value);
   ASSERT_FALSE(invalid_address);
   EXPECT_EQ(invalid_address.error(), microfmt::address_space_error::invalid_address);
-
-  auto invalid_buffer = space.write_bytes(address_of(destination), nullptr, sizeof(value));
-  ASSERT_FALSE(invalid_buffer);
-  EXPECT_EQ(invalid_buffer.error(), microfmt::address_space_error::invalid_buffer);
 
   const uint8_t data[4]{};
   scanner_space_context context{.virtual_base = 0x1000, .data = data, .size = sizeof(data)};
@@ -617,9 +607,7 @@ TEST(AddressSpaceRef, ReturnsStringChunkMetadataAndErrors) {
 }
 
 TEST(RemoteRef, ReturnsPreciseLoadErrors) {
-  struct alignas(8) object {
-    uint64_t value;
-  };
+  using object = remote_ref_object;
 
   const object source{0x123456789abcdef0ULL};
   alignas(object) std::byte scratch[sizeof(object)]{};
@@ -627,7 +615,7 @@ TEST(RemoteRef, ReturnsPreciseLoadErrors) {
 
   auto loaded = valid.load();
   ASSERT_TRUE(loaded);
-  EXPECT_EQ((*loaded)->value, source.value);
+  EXPECT_EQ(loaded->get().value, source.value);
 
   microfmt::remote_ref<object> null_ref(0, local_space(), scratch);
   auto null_result = null_ref.load();
@@ -697,13 +685,13 @@ TEST(AddressTranslatorRef, ForwardsStateAndPropagatesFailures) {
   microfmt::address_translator<stateful_translator_tag> owner{
       translator_context{.virtual_base = 0x4000, .physical_base = 0x100000, .size = 0x2000, .space_id = 7}};
   auto translator = owner.ref();
-  auto context = owner.context();
+  auto &context = owner.context();
   EXPECT_TRUE(translator);
 
   microfmt::translation_attributes attributes;
   EXPECT_TRUE(translator.translate(0x5234, attributes));
-  EXPECT_EQ(context->calls, 1u);
-  EXPECT_EQ(context->last_virtual_address, 0x5234u);
+  EXPECT_EQ(context.calls, 1u);
+  EXPECT_EQ(context.last_virtual_address, 0x5234u);
   EXPECT_EQ(attributes.physical_address, 0x101234u);
   EXPECT_EQ(attributes.space_id, 7u);
   EXPECT_TRUE(attributes.is_secure);
@@ -716,7 +704,7 @@ TEST(AddressTranslatorRef, ForwardsStateAndPropagatesFailures) {
   EXPECT_FALSE(translator.translate(0x3fff, attributes));
   EXPECT_EQ(attributes.physical_address, 0xabcu);
   EXPECT_FALSE(translator.translate(0x6000, attributes));
-  EXPECT_EQ(context->calls, 3u);
+  EXPECT_EQ(context.calls, 3u);
 
   auto made = owner.ref();
   EXPECT_TRUE(made.translate(0x4000, attributes));
@@ -778,13 +766,13 @@ TEST(MemoryClassifierRef, ForwardsStateAndClassifiesConfiguredRegions) {
   microfmt::memory_classifier<stateful_classifier_tag> owner{
       classifier_context{regions, sizeof(regions) / sizeof(regions[0])}};
   auto classifier = owner.ref();
-  auto context = owner.context();
+  auto &context = owner.context();
   EXPECT_TRUE(classifier);
 
   microfmt::memory_region_info info;
   EXPECT_TRUE(classifier.classify_address(0x7123, info));
-  EXPECT_EQ(context->calls, 1u);
-  EXPECT_EQ(context->last_virtual_address, 0x7123u);
+  EXPECT_EQ(context.calls, 1u);
+  EXPECT_EQ(context.last_virtual_address, 0x7123u);
   EXPECT_EQ(info.type, microfmt::memory_region_type::process_stack);
   EXPECT_EQ(info.space_id, 42u);
   EXPECT_TRUE(info.readable);
@@ -794,7 +782,7 @@ TEST(MemoryClassifierRef, ForwardsStateAndClassifiesConfiguredRegions) {
   info = {.start_address = 0xaaaa, .type = microfmt::memory_region_type::unknown};
   EXPECT_FALSE(classifier.classify_address(0x3000, info));
   EXPECT_EQ(info.start_address, 0xaaaau);
-  EXPECT_EQ(context->calls, 2u);
+  EXPECT_EQ(context.calls, 2u);
 
   auto made = owner.ref();
   EXPECT_TRUE(made.classify_address(0x1000, info));
@@ -866,9 +854,9 @@ TEST(MemoryScanner, ScansRawAddressesAndSuppressesUnsafeRegions) {
   EXPECT_NE(rendered.find("symbol=kernel_entry"), microfmt::string_view::npos);
   EXPECT_EQ(rendered.find("aa bb cc dd"), microfmt::string_view::npos);
   EXPECT_NE(rendered.find("type=unknown/unmapped"), microfmt::string_view::npos);
-  EXPECT_EQ(symbol_owner.context()->calls, 2u);
-  EXPECT_TRUE(symbol_owner.context()->used_external_scratch);
-  EXPECT_TRUE(symbol_owner.context()->used_external_raw_symbol);
+  EXPECT_EQ(symbol_owner.context().calls, 2u);
+  EXPECT_TRUE(symbol_owner.context().used_external_scratch);
+  EXPECT_TRUE(symbol_owner.context().used_external_raw_symbol);
   EXPECT_EQ(scanner_context->region_info.type, microfmt::memory_region_type::unknown);
   EXPECT_EQ(space_context.read_calls, 5u);
   EXPECT_EQ(space_context.largest_read, 16u);
@@ -1262,9 +1250,9 @@ TEST(RegisterContextRef, TypedOwnerRetainsTraitContextState) {
   EXPECT_TRUE(context.read(3, value));
   EXPECT_EQ(value, 41U);
   EXPECT_TRUE(context.write(4, uint64_t{99}));
-  EXPECT_EQ(owner.context()->value, 99U);
-  EXPECT_EQ(owner.context()->read_calls, 1U);
-  EXPECT_EQ(owner.context()->write_calls, 1U);
+  EXPECT_EQ(owner.context().value, 99U);
+  EXPECT_EQ(owner.context().read_calls, 1U);
+  EXPECT_EQ(owner.context().write_calls, 1U);
 }
 
 TEST(RegisterContextRef, PropagatesCallbackFailuresAndSupportsConstState) {
@@ -1306,7 +1294,7 @@ TEST(InspectorProviderTraits, RetainsUnwindHintRegistryContext) {
   EXPECT_TRUE(ref.find_hint(0x1080, hint));
   EXPECT_EQ(hint.pc_start, 0x1000U);
   EXPECT_FALSE(ref.find_hint(0x2000, hint));
-  EXPECT_EQ(registry.context()->calls, 2U);
+  EXPECT_EQ(registry.context().calls, 2U);
 }
 
 TEST(InspectorProviderTraits, RetainsElfEnumeratorContext) {
@@ -1322,8 +1310,8 @@ TEST(InspectorProviderTraits, RetainsElfEnumeratorContext) {
   EXPECT_EQ(images[0].image_name, "image");
   EXPECT_TRUE(ref.find_by_pc(0x4040, found));
   EXPECT_FALSE(ref.find_by_pc(0x5000, found));
-  EXPECT_EQ(enumerator.context()->enumerate_calls, 1U);
-  EXPECT_EQ(enumerator.context()->find_calls, 2U);
+  EXPECT_EQ(enumerator.context().enumerate_calls, 1U);
+  EXPECT_EQ(enumerator.context().find_calls, 2U);
 }
 
 TEST(InspectorProviderTraits, RetainsExceptionMatcherContext) {
@@ -1334,7 +1322,7 @@ TEST(InspectorProviderTraits, RetainsExceptionMatcherContext) {
   EXPECT_TRUE(ref.match_trap_frame(0, 0x1234, trap_frame));
   EXPECT_EQ(trap_frame, 0x5678U);
   EXPECT_FALSE(ref.match_trap_frame(0, 0x9999, trap_frame));
-  EXPECT_EQ(matcher.context()->calls, 2U);
+  EXPECT_EQ(matcher.context().calls, 2U);
 }
 
 TEST(InspectorContainer, InvokesTypeErasedContextAndReportsFailures) {
@@ -1550,11 +1538,11 @@ TEST(InspectorForwardList, DispatchesTraitsAndRetainsContextState) {
     EXPECT_EQ(result1.view(), "{15, 18}");
   }
 
-  const auto context = container.context();
-  EXPECT_EQ(context->head_calls, 1U);
-  EXPECT_EQ(context->next_calls, 2U);
-  EXPECT_EQ(context->format_calls, 2U);
-  EXPECT_EQ(context->adjustment, 10);
+  const auto &context = container.context();
+  EXPECT_EQ(context.head_calls, 1U);
+  EXPECT_EQ(context.next_calls, 2U);
+  EXPECT_EQ(context.format_calls, 2U);
+  EXPECT_EQ(context.adjustment, 10);
 }
 
 TEST(InspectorSmartPointers, FormatsViewsAndPointerLayoutWrappers) {

@@ -91,9 +91,9 @@ TEST(ConcreteMetadataMap, TracksCapacityAndRejectsOverflow) {
   EXPECT_TRUE(map.empty());
   EXPECT_EQ(map.size(), 0U);
   EXPECT_EQ(map.capacity(), 2U);
-  EXPECT_TRUE(map.set("first", microfmt::value_ref(first)));
-  EXPECT_TRUE(map.set("second", microfmt::value_ref(second)));
-  EXPECT_FALSE(map.set("overflow", microfmt::value_ref(overflow)));
+  EXPECT_TRUE(map.set("first", first));
+  EXPECT_TRUE(map.set("second", second));
+  EXPECT_FALSE(map.set("overflow", overflow));
   EXPECT_EQ(map.size(), 2U);
 }
 
@@ -103,8 +103,8 @@ TEST(ConcreteMetadataMap, UpdatesExistingKeyAndValueType) {
   int initial = 5;
   const microfmt::string_view replacement = "ready";
 
-  ASSERT_TRUE(map.set("state", microfmt::value_ref(initial)));
-  ASSERT_TRUE(map.set("state", microfmt::value_ref(replacement)));
+  ASSERT_TRUE(map.set("state", initial));
+  ASSERT_TRUE(map.set("state", replacement));
   EXPECT_EQ(map.size(), 1U);
 
   microfmt::concrete_metadata_map::span_iteration_state state;
@@ -120,8 +120,8 @@ TEST(ConcreteMetadataMap, BorrowsValuesAndResetsIterationState) {
   int count = 4;
   bool active = true;
 
-  ASSERT_TRUE(map.set("count", microfmt::value_ref(count)));
-  ASSERT_TRUE(map.set("active", microfmt::value_ref(active)));
+  ASSERT_TRUE(map.set("count", count));
+  ASSERT_TRUE(map.set("active", active));
 
   microfmt::concrete_metadata_map::span_iteration_state state;
   {

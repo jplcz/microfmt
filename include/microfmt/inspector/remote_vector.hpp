@@ -27,7 +27,7 @@ template <typename Tag> struct remote_vector_dispatch {
   using traits_type = remote_vector_traits<Tag>;
   using context_type = typename traits_type::context_type;
 
-  static bool format(value_ref<const context_type> context, uintptr_t container_addr, const container_options &opts,
+  static bool format(const context_type &context, uintptr_t container_addr, const container_options &opts,
                      address_space_ref space, span<std::byte> scratch, const sink &out) noexcept {
     size_t size = 0;
     if (!traits_type::get_size(context, container_addr, space, scratch, size)) {
@@ -100,27 +100,27 @@ struct remote_vector_traits<detail::vector_layout_tag<T, RemotePtr, RemoteSize>>
     bool has_capacity;
   };
 
-  static bool get_size(value_ref<const context_type> context, uintptr_t container_addr, address_space_ref space,
+  static bool get_size(const context_type &context, uintptr_t container_addr, address_space_ref space,
                        span<std::byte>, size_t &out_size) noexcept {
-    return context->size(space, container_addr, out_size);
+    return context.size(space, container_addr, out_size);
   }
 
-  static bool get_capacity(value_ref<const context_type> context, uintptr_t container_addr, address_space_ref space,
+  static bool get_capacity(const context_type &context, uintptr_t container_addr, address_space_ref space,
                            span<std::byte>, size_t &out_capacity) noexcept {
-    return context->has_capacity && context->capacity(space, container_addr, out_capacity);
+    return context.has_capacity && context.capacity(space, container_addr, out_capacity);
   }
 
-  static bool get_element_address(value_ref<const context_type> context, uintptr_t container_addr,
+  static bool get_element_address(const context_type &context, uintptr_t container_addr,
                                   address_space_ref space, span<std::byte>, size_t index,
                                   uintptr_t &out_element_addr) noexcept {
     uintptr_t data_address = 0;
-    if (!context->data(space, container_addr, data_address))
+    if (!context.data(space, container_addr, data_address))
       return false;
     out_element_addr = data_address + index * sizeof(T);
     return true;
   }
 
-  static bool format_element(value_ref<const context_type>, address_space_ref space, span<std::byte> scratch,
+  static bool format_element(const context_type &, address_space_ref space, span<std::byte> scratch,
                              uintptr_t element_addr, const sink &out) noexcept {
     return detail::format_remote_vector_element<T>(space, scratch, element_addr, out);
   }
@@ -131,21 +131,21 @@ template <typename T> struct remote_vector_traits<detail::carray_layout_tag<T>> 
     size_t count;
   };
 
-  static bool get_size(value_ref<const context_type> context, uintptr_t, address_space_ref, span<std::byte>,
+  static bool get_size(const context_type &context, uintptr_t, address_space_ref, span<std::byte>,
                        size_t &out_size) noexcept {
-    out_size = context->count;
+    out_size = context.count;
     return true;
   }
 
-  static bool get_element_address(value_ref<const context_type> context, uintptr_t container_addr, address_space_ref,
+  static bool get_element_address(const context_type &context, uintptr_t container_addr, address_space_ref,
                                   span<std::byte>, size_t index, uintptr_t &out_element_addr) noexcept {
-    if (index >= context->count)
+    if (index >= context.count)
       return false;
     out_element_addr = container_addr + index * sizeof(T);
     return true;
   }
 
-  static bool format_element(value_ref<const context_type>, address_space_ref space, span<std::byte> scratch,
+  static bool format_element(const context_type &, address_space_ref space, span<std::byte> scratch,
                              uintptr_t element_addr, const sink &out) noexcept {
     return detail::format_remote_vector_element<T>(space, scratch, element_addr, out);
   }

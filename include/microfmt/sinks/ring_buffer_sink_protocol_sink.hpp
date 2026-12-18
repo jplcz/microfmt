@@ -27,7 +27,7 @@ struct ring_buffer_log_sink_tag {};
 template <> struct log_sink_traits<ring_buffer_log_sink_tag> {
   using context_type = ring_buffer_log_sink;
 
-  static void log(value_ref<context_type> ctx, const log_msg &msg) noexcept;
+  static void log(context_type &ctx, const log_msg &msg) noexcept;
 };
 
 /**
@@ -68,9 +68,9 @@ private:
   reloco::detail::unowned_ring_base<char> *ring_{};
 };
 
-inline void log_sink_traits<ring_buffer_log_sink_tag>::log(const value_ref<context_type> ctx,
+inline void log_sink_traits<ring_buffer_log_sink_tag>::log(context_type &ctx,
                                                            const log_msg &msg) noexcept {
-  ctx->log_impl(msg);
+  ctx.log_impl(msg);
 }
 
 /**

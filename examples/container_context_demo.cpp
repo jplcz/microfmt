@@ -6,7 +6,7 @@
 #include <microfmt/sinks/stdio.hpp>
 
 int main() {
-  auto space_ref = microfmt::address_space_ref::make<microfmt::local_space_tag>();
+  auto space_ref = microfmt::address_space_ref(microfmt::local_space_tag{});
   std::byte scratch[1024];
 
   // Define custom state for a mock sequence container (e.g., generating

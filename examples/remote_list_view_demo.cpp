@@ -41,12 +41,11 @@ struct mock_space_tag {};
 template <> struct microfmt::address_space_traits<mock_space_tag> {
   using context_type = MockAddressSpace;
 
-  static bool read_bytes(microfmt::value_ref<const context_type> context, uintptr_t addr, void *dest,
-                         size_t size) noexcept {
-    return context->read_bytes(addr, dest, size);
+  static bool read_bytes(const context_type &context, uintptr_t addr, microfmt::span<std::byte> dest) noexcept {
+    return context.read_bytes(addr, dest.data(), dest.size());
   }
 
-  static bool read_string(microfmt::value_ref<const context_type>, uintptr_t, char *, size_t, size_t &,
+  static bool read_string(const context_type &, uintptr_t, microfmt::span<char>, size_t &,
                           bool &) noexcept {
     return false;
   }

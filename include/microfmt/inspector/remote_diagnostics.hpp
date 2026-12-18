@@ -213,20 +213,21 @@ public:
    * @brief Loads the object into the scratch buffer.
    * @return A pointer into the scratch buffer, or a precise loading error.
    */
-  [[nodiscard]] expected<T *, remote_load_error> load() const noexcept RELOCO_LIFETIMEBOUND {
+  [[nodiscard]] expected<std::reference_wrapper<T>, remote_load_error> load() const noexcept RELOCO_LIFETIMEBOUND {
+    static_assert(reloco::is_from_bytes_v<T>, "remote_diag_ref<T> makes a T from remote bytes: T must be valid for "
+                                              "every bit pattern (RELOCO_FROM_BYTES, zerocopy's FromBytes)");
     if (addr_ == 0)
       return reloco::unexpected(remote_load_error::null_address);
     if (scratch_.size() < sizeof(T))
       return reloco::unexpected(remote_load_error::scratch_too_small);
-    if (reinterpret_cast<uintptr_t>(scratch_.data()) % alignof(T) != 0)
+    auto staged = scratch_.first(sizeof(T)).template try_cast_to<T>();
+    if (!staged)
       return reloco::unexpected(remote_load_error::scratch_misaligned);
     if (!space_)
       return reloco::unexpected(remote_load_error::invalid_address_space);
-
-    auto *out_ptr = static_cast<T *>(static_cast<void *>(scratch_.data()));
-    if (!space_.read_bytes(addr_, out_ptr, sizeof(T)))
+    if (!space_.read_bytes(addr_, scratch_.first(sizeof(T))))
       return reloco::unexpected(remote_load_error::read_failed);
-    return out_ptr;
+    return std::ref(staged->front());
   }
 
   /**
@@ -295,7 +296,7 @@ template <typename T> struct formatter<remote_diag_ref<T>> {
     formatter<T> elem_fmt;
     format_parse_context pctx(spec_);
     elem_fmt.parse(pctx);
-    elem_fmt.format(**staged, out);
+    elem_fmt.format(staged->get(), out);
   }
 };
 

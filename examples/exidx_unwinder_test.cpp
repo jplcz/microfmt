@@ -48,32 +48,31 @@ bool write_arm_register(void *ctx, microfmt::address_space_ref, uint32_t dwarf_r
 template <> struct microfmt::address_space_traits<simulated_space_tag> {
   using context_type = simulated_space_context;
 
-  static bool read_bytes(microfmt::value_ref<const context_type> context, uintptr_t addr, void *dest,
-                         size_t size) noexcept {
-    if (addr == 0 || !dest)
+  static bool read_bytes(const context_type &context, uintptr_t addr, microfmt::span<std::byte> dest) noexcept {
+    if (addr == 0 || !dest.data())
       return false;
-    if (addr + size > context->buffer_size)
+    if (addr + dest.size() > context.buffer_size)
       return false;
 
-    std::memcpy(dest, reinterpret_cast<const void *>(context->buffer_base + addr), size);
+    std::memcpy(dest.data(), reinterpret_cast<const void *>(context.buffer_base + addr), dest.size());
     return true;
   }
 
-  static bool read_string(microfmt::value_ref<const context_type> context, uintptr_t addr, char *dest, size_t max_len,
+  static bool read_string(const context_type &context, uintptr_t addr, microfmt::span<char> dest,
                           size_t &out_len, bool &null_term) noexcept {
-    if (addr == 0 || !dest || max_len == 0)
+    if (addr == 0 || !dest.data() || dest.size() == 0)
       return false;
-    if (addr >= context->buffer_size)
+    if (addr >= context.buffer_size)
       return false;
 
-    const auto *src = reinterpret_cast<const char *>(context->buffer_base + addr);
-    size_t avail = context->buffer_size - addr;
-    size_t limit = (max_len < avail) ? max_len : avail;
+    const auto *src = reinterpret_cast<const char *>(context.buffer_base + addr);
+    size_t avail = context.buffer_size - addr;
+    size_t limit = (dest.size() < avail) ? dest.size() : avail;
 
     size_t i = 0;
     while (i < limit) {
-      dest[i] = src[i];
-      if (dest[i] == '\0') {
+      dest.data()[i] = src[i];
+      if (dest.data()[i] == '\0') {
         out_len = i;
         null_term = true;
         return true;

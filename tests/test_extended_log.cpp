@@ -74,13 +74,13 @@ struct counter {
 
 template <> struct microfmt::log::extended_log_sink_traits<bounded_store_tag> {
   using context_type = bounded_store;
-  static void log(microfmt::value_ref<bounded_store> ctx, const extended_log_msg &msg) noexcept { ctx->push(msg); }
-  static bool full(microfmt::value_ref<bounded_store> ctx, const extended_log_msg &) noexcept { return ctx->is_full(); }
+  static void log(bounded_store &ctx, const extended_log_msg &msg) noexcept { ctx.push(msg); }
+  static bool full(bounded_store &ctx, const extended_log_msg &) noexcept { return ctx.is_full(); }
 };
 
 template <> struct microfmt::log::extended_log_sink_traits<no_full_tag> {
   using context_type = counter;
-  static void log(microfmt::value_ref<counter> ctx, const extended_log_msg &) noexcept { ++ctx->n; }
+  static void log(counter &ctx, const extended_log_msg &) noexcept { ++ctx.n; }
 };
 
 namespace {

@@ -23,39 +23,38 @@ struct simulated_guest_context {
 template <> struct microfmt::address_space_traits<simulated_guest_space_tag> {
   using context_type = simulated_guest_context;
 
-  static bool read_bytes(microfmt::value_ref<const context_type> context, uintptr_t addr, void *dest,
-                         size_t size) noexcept {
-    if (addr == 0 || !dest)
+  static bool read_bytes(const context_type &context, uintptr_t addr, microfmt::span<std::byte> dest) noexcept {
+    if (addr == 0 || !dest.data())
       return false;
 
     // Boundary check within simulated memory window
-    if (addr + size > context->memory_limit || addr + size < addr) {
+    if (addr + dest.size() > context.memory_limit || addr + dest.size() < addr) {
       return false;
     }
 
-    const auto *src = reinterpret_cast<const void *>(context->host_base_addr + addr);
-    std::memcpy(dest, src, size);
+    const auto *src = reinterpret_cast<const void *>(context.host_base_addr + addr);
+    std::memcpy(dest.data(), src, dest.size());
 
     return true;
   }
 
-  static bool read_string(microfmt::value_ref<const context_type> context, uintptr_t addr, char *dest, size_t max_len,
+  static bool read_string(const context_type &context, uintptr_t addr, microfmt::span<char> dest,
                           size_t &out_len, bool &null_term) noexcept {
 
-    if (addr == 0 || !dest || max_len == 0)
+    if (addr == 0 || !dest.data() || dest.size() == 0)
       return false;
 
-    if (addr >= context->memory_limit)
+    if (addr >= context.memory_limit)
       return false;
 
-    const auto *src = reinterpret_cast<const char *>(context->host_base_addr + addr);
-    size_t available = context->memory_limit - addr;
-    size_t limit = (max_len < available) ? max_len : available;
+    const auto *src = reinterpret_cast<const char *>(context.host_base_addr + addr);
+    size_t available = context.memory_limit - addr;
+    size_t limit = (dest.size() < available) ? dest.size() : available;
 
     size_t i = 0;
     while (i < limit) {
-      dest[i] = src[i];
-      if (dest[i] == '\0') {
+      dest.data()[i] = src[i];
+      if (dest.data()[i] == '\0') {
         out_len = i;
         null_term = true;
         return true;
@@ -76,15 +75,16 @@ template <> struct microfmt::address_space_traits<simulated_guest_space_tag> {
 struct alignas(8) NativeHostTask {
   uint64_t task_id;
   uint32_t flags;
-  const char *name;
+  uintptr_t name; // an address in the task's space: bytes read from there cannot make a pointer
 };
+RELOCO_FROM_BYTES(NativeHostTask);
 
 template <> struct microfmt::formatter<NativeHostTask> {
   constexpr void parse(format_parse_context &) noexcept {}
 
   void format(const NativeHostTask &task, const sink &out) const noexcept {
-    microfmt::format_to(out, "NativeHostTask(id={}, flags={:#x}, name_ptr={})", task.task_id, task.flags,
-                        reinterpret_cast<const void *>(task.name));
+    microfmt::format_to(out, "NativeHostTask(id={}, flags={:#x}, name_ptr={:#x})", task.task_id, task.flags,
+                        task.name);
   }
 };
 
@@ -95,6 +95,8 @@ struct alignas(4) Compat32GuestTask {
   microfmt::compat32_ptr<const char> comm_name;
   microfmt::compat32_ptr<void> stack_base;
 };
+
+RELOCO_FROM_BYTES(Compat32GuestTask);
 
 static_assert(sizeof(Compat32GuestTask) == 16, "Compat32GuestTask must be 16 bytes");
 static_assert(alignof(Compat32GuestTask) == 4, "Compat32GuestTask must be 4-byte aligned");
@@ -123,7 +125,7 @@ int main() {
   // Scenario A: Stateless Local Host Address Space
   // --------------------------------------------------------------------------
   const char local_task_name[] = "kworker/u16:2";
-  NativeHostTask local_task{10024, 0x0004'0001, local_task_name};
+  NativeHostTask local_task{10024, 0x0004'0001, reinterpret_cast<uintptr_t>(local_task_name)};
 
   microfmt::address_space_ref host_space(microfmt::local_space_tag{});
 
@@ -175,7 +177,7 @@ int main() {
   auto staged_guest_task = guest_task_ref.load();
   if (staged_guest_task) {
     auto remote_comm_view =
-        microfmt::make_remote_string32((*staged_guest_task)->comm_name, guest_space, guest_str_scratch);
+        microfmt::make_remote_string32(staged_guest_task->get().comm_name, guest_space, guest_str_scratch);
     microfmt::println("Resolved Comm: {}", remote_comm_view);
   }
 

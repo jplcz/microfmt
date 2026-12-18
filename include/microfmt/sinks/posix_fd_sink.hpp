@@ -152,7 +152,7 @@ private:
 template <std::size_t Capacity> struct log_sink_traits<posix_fd_log_sink_tag<Capacity>> {
   using context_type = posix_fd_log_sink<Capacity>;
 
-  static void log(value_ref<context_type> ctx, const log_msg &msg) noexcept { ctx->log_impl(msg); }
+  static void log(context_type &ctx, const log_msg &msg) noexcept { ctx.log_impl(msg); }
 };
 
 } // namespace microfmt::log

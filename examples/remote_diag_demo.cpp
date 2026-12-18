@@ -28,37 +28,36 @@ struct kernel_memory_ctx {
 template <> struct microfmt::address_space_traits<kernel_space_tag> {
   using context_type = kernel_memory_ctx;
 
-  static bool read_bytes(microfmt::value_ref<const context_type> context, uintptr_t addr, void *dest,
-                         size_t size) noexcept {
+  static bool read_bytes(const context_type &context, uintptr_t addr, microfmt::span<std::byte> dest) noexcept {
     // Virtual kernel window: [0xffff800000000000 .. +ram_size]
     constexpr uintptr_t kKernelVBase = 0xffff'8000'0000'0000ULL;
 
-    if (addr < kKernelVBase || (addr + size) > (kKernelVBase + context->ram_size)) {
+    if (addr < kKernelVBase || (addr + dest.size()) > (kKernelVBase + context.ram_size)) {
       return false; // Fault outside valid mapped RAM
     }
 
     uintptr_t offset = addr - kKernelVBase;
-    std::memcpy(dest, reinterpret_cast<const void *>(context->ram_base + offset), size);
+    std::memcpy(dest.data(), reinterpret_cast<const void *>(context.ram_base + offset), dest.size());
     return true;
   }
 
-  static bool read_string(microfmt::value_ref<const context_type> context, uintptr_t addr, char *dest, size_t max_len,
+  static bool read_string(const context_type &context, uintptr_t addr, microfmt::span<char> dest,
                           size_t &out_len, bool &null_term) noexcept {
     constexpr uintptr_t kKernelVBase = 0xffff'8000'0000'0000ULL;
 
-    if (addr < kKernelVBase || addr >= (kKernelVBase + context->ram_size)) {
+    if (addr < kKernelVBase || addr >= (kKernelVBase + context.ram_size)) {
       return false;
     }
 
     uintptr_t offset = addr - kKernelVBase;
-    const auto *src = reinterpret_cast<const char *>(context->ram_base + offset);
-    size_t avail = context->ram_size - offset;
-    size_t limit = (max_len < avail) ? max_len : avail;
+    const auto *src = reinterpret_cast<const char *>(context.ram_base + offset);
+    size_t avail = context.ram_size - offset;
+    size_t limit = (dest.size() < avail) ? dest.size() : avail;
 
     size_t i = 0;
     while (i < limit) {
-      dest[i] = src[i];
-      if (dest[i] == '\0') {
+      dest.data()[i] = src[i];
+      if (dest.data()[i] == '\0') {
         out_len = i;
         null_term = true;
         return true;
@@ -107,6 +106,7 @@ struct FileOperations {
   uintptr_t write_fn;
   uintptr_t release_fn;
 };
+RELOCO_FROM_BYTES(FileOperations);
 
 template <> struct microfmt::formatter<FileOperations> {
   constexpr void parse(format_parse_context &) noexcept {}
@@ -156,8 +156,8 @@ int main() {
   // Dereference and symbolize function pointers
   auto loaded_fops = valid_ref.load();
   if (loaded_fops) {
-    microfmt::remote_fn_ptr fn_write((*loaded_fops)->write_fn, resolver, symbol_context);
-    microfmt::remote_fn_ptr fn_rel((*loaded_fops)->release_fn, resolver, symbol_context);
+    microfmt::remote_fn_ptr fn_write(loaded_fops->get().write_fn, resolver, symbol_context);
+    microfmt::remote_fn_ptr fn_rel(loaded_fops->get().release_fn, resolver, symbol_context);
 
     microfmt::println("Write Hook        : {}", fn_write);
     microfmt::println("Release Hook      : {}", fn_rel);

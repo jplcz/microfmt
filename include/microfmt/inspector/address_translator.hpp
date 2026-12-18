@@ -90,7 +90,7 @@ public:
    */
   template <typename Tag, typename Traits = address_translator_traits<Tag>,
             std::enable_if_t<std::is_void_v<typename Traits::context_type>, int> = 0>
-  constexpr explicit address_translator_ref(Tag) noexcept : ctx_(nullptr), vtbl_(&s_vtbl<Tag>) {}
+  constexpr explicit address_translator_ref(Tag) noexcept : ctx_(nullptr), vtbl_(reloco::static_ptr<const vtable>::template of<s_vtbl<Tag>>()) {}
 
   /**
    * @brief Constructs a handle for a stateful translator tag.
@@ -101,7 +101,7 @@ public:
                              int> = 0>
   constexpr address_translator_ref(Tag,
                                    const Context &ctx RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept
-      : ctx_(&ctx), vtbl_(&s_vtbl<Tag>) {}
+      : ctx_(static_cast<const typename Traits::context_type *>(&ctx)), vtbl_(reloco::static_ptr<const vtable>::template of<s_vtbl<Tag>>()) {}
 
   template <typename Tag, typename Context, std::enable_if_t<!std::is_lvalue_reference_v<Context>, int> = 0>
   constexpr address_translator_ref(Tag, Context &&) = delete;
@@ -130,12 +130,12 @@ public:
    * fails.
    */
   [[nodiscard]] bool translate(uintptr_t virt_addr, translation_attributes &out_attrs) const noexcept {
-    if (vtbl_ == nullptr || vtbl_->translate == nullptr)
+    if (!vtbl_ || vtbl_->translate == nullptr)
       return false;
     return vtbl_->translate(ctx_.get(), virt_addr, out_attrs);
   }
 
-  [[nodiscard]] constexpr explicit operator bool() const noexcept { return vtbl_ != nullptr; }
+  [[nodiscard]] constexpr explicit operator bool() const noexcept { return static_cast<bool>(vtbl_); }
 
 private:
   template <typename Tag>
@@ -144,16 +144,24 @@ private:
     if constexpr (std::is_void_v<context_type>) {
       return address_translator_traits<Tag>::translate(address, attributes);
     } else {
-      const auto &typed_context = *static_cast<const context_type *>(context);
-      return address_translator_traits<Tag>::translate(value_ref<const context_type>(typed_context), address,
+      const auto &typed_context = context_as<const context_type>(context);
+      return address_translator_traits<Tag>::translate(typed_context, address,
                                                        attributes);
+    }
+  }
+
+  // The context a constructor stored next to Tag's table: entries of s_vtbl<Tag> run only on it.
+  template <typename Context> [[nodiscard]] static Context &context_as(const void *context) noexcept {
+    RELOCO_UNSAFE("s_vtbl<Tag> is paired only with a context of Tag's context_type, stored by the constructor, which "
+                  "keeps it borrowed for as long as the handle lives") {
+      return *static_cast<Context *>(const_cast<void *>(context));
     }
   }
 
   template <typename Tag> static constexpr vtable s_vtbl{&translate_entry<Tag>};
 
   value_ptr<const void> ctx_{};
-  const vtable *vtbl_{nullptr};
+  reloco::static_ptr<const vtable> vtbl_{};
 };
 
 template <typename Tag, bool Stateless = std::is_void_v<typename address_translator_traits<Tag>::context_type>>
@@ -166,20 +174,20 @@ public:
 
   constexpr explicit address_translator(context_type context) noexcept : context_(std::move(context)) {}
 
-  [[nodiscard]] constexpr value_ref<context_type> context() & noexcept RELOCO_LIFETIMEBOUND {
-    return value_ref<context_type>(context_);
+  [[nodiscard]] constexpr context_type &context() & noexcept RELOCO_LIFETIMEBOUND {
+    return context_;
   }
 
-  [[nodiscard]] constexpr value_ref<const context_type> context() const & noexcept RELOCO_LIFETIMEBOUND {
-    return value_ref<const context_type>(context_);
+  [[nodiscard]] constexpr const context_type &context() const & noexcept RELOCO_LIFETIMEBOUND {
+    return context_;
   }
 
   [[nodiscard]] constexpr address_translator_ref ref() const & noexcept RELOCO_LIFETIMEBOUND {
     return address_translator_ref(Tag{}, context_);
   }
 
-  value_ref<context_type> context() && = delete;
-  value_ref<const context_type> context() const && = delete;
+  context_type &context() && = delete;
+  const context_type &context() const && = delete;
   address_translator_ref ref() const && = delete;
 
 private:

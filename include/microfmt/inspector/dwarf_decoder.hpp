@@ -34,7 +34,7 @@ public:
     unsigned shift = 0;
     uint8_t byte = 0;
     for (int i = 0; i < 10; ++i) {
-      if (!space.read_bytes(addr++, &byte, 1))
+      if (!space.read_bytes(addr++, reloco::bytes_of_mut(byte).first(1)))
         return false;
       result |= static_cast<uint64_t>(byte & 0x7F) << shift;
       if (!(byte & 0x80)) {
@@ -51,7 +51,7 @@ public:
     unsigned shift = 0;
     uint8_t byte = 0;
     for (int i = 0; i < 10; ++i) {
-      if (!space.read_bytes(addr++, &byte, 1))
+      if (!space.read_bytes(addr++, reloco::bytes_of_mut(byte).first(1)))
         return false;
       result |= static_cast<int64_t>(byte & 0x7F) << shift;
       shift += 7;
@@ -154,7 +154,7 @@ public:
   static bool read_fixed(address_space_ref space, uintptr_t &addr, size_t size, bool is_signed,
                          uint64_t &out) noexcept {
     uint64_t raw = 0;
-    if (size == 0 || size > sizeof(raw) || !space.read_bytes(addr, &raw, size))
+    if (size == 0 || size > sizeof(raw) || !space.read_bytes(addr, reloco::bytes_of_mut(raw).first(size)))
       return false;
     addr += size;
     if (is_signed && size < sizeof(raw) && (raw & (1ULL << (size * 8 - 1))) != 0)
@@ -283,21 +283,21 @@ public:
    */
   static bool parse_cie(address_space_ref space, uintptr_t cie_addr, cie_info &out) noexcept {
     uint32_t length = 0;
-    if (!space.read_bytes(cie_addr, &length, 4) || length == 0 || length == 0xFFFFFFFFu)
+    if (!space.read_bytes(cie_addr, reloco::bytes_of_mut(length).first(4)) || length == 0 || length == 0xFFFFFFFFu)
       return false;
     out = cie_info{};
     const uintptr_t entryEnd = cie_addr + 4 + length;
     uintptr_t p = cie_addr + 8; // past the length and the CIE id
     uint8_t version = 0;
-    if (!space.read_bytes(p++, &version, 1))
+    if (!space.read_bytes(p++, reloco::bytes_of_mut(version).first(1)))
       return false;
     const uintptr_t augBegin = p;
     uint8_t first = 0;
-    if (!space.read_bytes(augBegin, &first, 1))
+    if (!space.read_bytes(augBegin, reloco::bytes_of_mut(first).first(1)))
       return false;
     for (;;) {
       uint8_t c = 0;
-      if (!space.read_bytes(p++, &c, 1))
+      if (!space.read_bytes(p++, reloco::bytes_of_mut(c).first(1)))
         return false;
       if (c == 0)
         break;
@@ -326,16 +326,16 @@ public:
       uintptr_t letter = augBegin + 1;
       for (;;) {
         uint8_t c = 0;
-        if (!space.read_bytes(letter++, &c, 1))
+        if (!space.read_bytes(letter++, reloco::bytes_of_mut(c).first(1)))
           return false;
         if (c == 0)
           break;
         if (c == 'R') {
-          if (!space.read_bytes(p++, &out.fde_enc, 1))
+          if (!space.read_bytes(p++, reloco::bytes_of_mut(out.fde_enc).first(1)))
             return false;
         } else if (c == 'P') {
           uint8_t enc = 0;
-          if (!space.read_bytes(p++, &enc, 1) || !skip_encoded(space, p, enc))
+          if (!space.read_bytes(p++, reloco::bytes_of_mut(enc).first(1)) || !skip_encoded(space, p, enc))
             return false;
         } else if (c == 'L') {
           p += 1;
@@ -393,7 +393,7 @@ public:
     uintptr_t ip = begin;
     while (ip < end && (!bounded || state.current_loc <= target_pc)) {
       uint8_t op = 0;
-      if (!space.read_bytes(ip++, &op, 1))
+      if (!space.read_bytes(ip++, reloco::bytes_of_mut(op).first(1)))
         return false;
       const uint8_t high = static_cast<uint8_t>(op & 0xC0);
       const uint32_t low = static_cast<uint32_t>(op & 0x3F);
@@ -419,14 +419,14 @@ public:
         return false;
       case DW_CFA_advance_loc1: {
         uint8_t delta = 0;
-        if (!space.read_bytes(ip++, &delta, 1))
+        if (!space.read_bytes(ip++, reloco::bytes_of_mut(delta).first(1)))
           return false;
         state.current_loc += static_cast<uintptr_t>(delta * cie.code_align);
         break;
       }
       case DW_CFA_advance_loc2: {
         uint16_t delta = 0;
-        if (!space.read_bytes(ip, &delta, 2))
+        if (!space.read_bytes(ip, reloco::bytes_of_mut(delta).first(2)))
           return false;
         ip += 2;
         state.current_loc += static_cast<uintptr_t>(delta * cie.code_align);
@@ -434,7 +434,7 @@ public:
       }
       case DW_CFA_advance_loc4: {
         uint32_t delta = 0;
-        if (!space.read_bytes(ip, &delta, 4))
+        if (!space.read_bytes(ip, reloco::bytes_of_mut(delta).first(4)))
           return false;
         ip += 4;
         state.current_loc += static_cast<uintptr_t>(delta * cie.code_align);
@@ -586,12 +586,12 @@ public:
     address_space_ref space = reg_ctx.space();
 
     uint32_t length = 0;
-    if (!space.read_bytes(fde_addr, &length, 4) || length == 0 || length == 0xFFFFFFFFu)
+    if (!space.read_bytes(fde_addr, reloco::bytes_of_mut(length).first(4)) || length == 0 || length == 0xFFFFFFFFu)
       return false;
     const uintptr_t idField = fde_addr + 4;
     const uintptr_t entryEnd = idField + length;
     uint32_t cieId = 0;
-    if (!space.read_bytes(idField, &cieId, 4))
+    if (!space.read_bytes(idField, reloco::bytes_of_mut(cieId).first(4)))
       return false;
 
     // .eh_frame: the id is the distance from its own field back to the CIE.
@@ -648,7 +648,7 @@ public:
     register_type saved_fp = 0;
     if (state.fp_loc.type == reg_rule_type::from_memory_cfa_offset) {
       uintptr_t fp_addr = cfa + static_cast<uintptr_t>(state.fp_loc.value);
-      std::ignore = space.read_bytes(fp_addr, &saved_fp, AbiTraits::pointer_size);
+      std::ignore = space.read_bytes(fp_addr, reloco::bytes_of_mut(saved_fp).first(AbiTraits::pointer_size));
     } else if (state.fp_loc.type == reg_rule_type::from_register) {
       // SELECTIVE REGISTER ACCESS: Query source register directly via register
       // accessor
@@ -659,7 +659,7 @@ public:
     register_type saved_ra = 0;
     if (state.ra_loc.type == reg_rule_type::from_memory_cfa_offset) {
       uintptr_t ra_addr = cfa + static_cast<uintptr_t>(state.ra_loc.value);
-      if (!space.read_bytes(ra_addr, &saved_ra, AbiTraits::pointer_size))
+      if (!space.read_bytes(ra_addr, reloco::bytes_of_mut(saved_ra).first(AbiTraits::pointer_size)))
         return false;
     } else if (state.ra_loc.type == reg_rule_type::from_register) {
       // SELECTIVE REGISTER ACCESS: Query source register directly via register
@@ -746,44 +746,44 @@ struct microfmt::frame_unwinder_traits<microfmt::dwarf_unwinder_tag<AbiTraits, M
    * @param next_pc Receives the caller's program counter.
    * @return `true` on success.
    */
-  static bool step(value_ref<const context_type> context, register_context_ref reg_ctx, uintptr_t current_pc,
+  static bool step(const context_type &context, register_context_ref reg_ctx, uintptr_t current_pc,
                    uintptr_t &next_fp, uintptr_t &next_pc) noexcept {
     if (!reg_ctx)
       return false;
 
-    if (!context->enumerator || !context->img_storage || !context->dwarf_scratch) {
+    if (!context.enumerator || !context.img_storage || !context.dwarf_scratch) {
       return false;
     }
 
     uintptr_t fault_pc = AbiTraits::normalize_pc(current_pc);
 
-    microfmt::elf_image_info &img = *context->img_storage;
+    microfmt::elf_image_info &img = *context.img_storage;
     img = {};
 
-    if (!context->enumerator.find_by_pc(fault_pc, img) || !img.has_debug_frame()) {
+    if (!context.enumerator.find_by_pc(fault_pc, img) || !img.has_debug_frame()) {
       return false;
     }
 
     // The first entry is a CIE: id 0 in .eh_frame, 0xffffffff in .debug_frame.
     uint32_t firstId = 0;
-    if (!context->space.read_bytes(img.debug_frame_start + 4, &firstId, 4))
+    if (!context.space.read_bytes(img.debug_frame_start + 4, reloco::bytes_of_mut(firstId).first(4)))
       return false;
     const bool ehFrame = firstId == 0;
 
     uintptr_t curr = img.debug_frame_start;
     while (curr < img.debug_frame_end) {
       uint32_t len = 0;
-      if (!context->space.read_bytes(curr, &len, 4))
+      if (!context.space.read_bytes(curr, reloco::bytes_of_mut(len).first(4)))
         break;
       if (len == 0 || len == 0xFFFFFFFFu)
         break; // terminator, or a 64-bit entry this decoder does not read
 
       uint32_t id = 0;
-      if (!context->space.read_bytes(curr + 4, &id, 4))
+      if (!context.space.read_bytes(curr + 4, reloco::bytes_of_mut(id).first(4)))
         break;
       const bool isCie = ehFrame ? id == 0 : id == 0xFFFFFFFFu;
       if (!isCie && decoder_type::execute_fde(reg_ctx, curr, img.debug_frame_start, ehFrame, fault_pc, next_fp, next_pc,
-                                              *context->dwarf_scratch)) {
+                                              *context.dwarf_scratch)) {
         return true;
       }
 

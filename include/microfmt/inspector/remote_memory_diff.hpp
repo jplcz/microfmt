@@ -59,8 +59,8 @@ template <> struct formatter<remote_memory_diff_view> {
       return;
     }
 
-    std::byte *old_chunk_buf = diff.scratch.data();
-    std::byte *new_chunk_buf = diff.scratch.data() + row_size;
+    const span<std::byte> old_chunk_buf = diff.scratch.first(row_size);
+    const span<std::byte> new_chunk_buf = diff.scratch.subspan(row_size, row_size);
 
     size_t identical_rows_streak = 0;
     size_t offset = 0;
@@ -69,8 +69,8 @@ template <> struct formatter<remote_memory_diff_view> {
       const size_t current_chunk_size = std::min(row_size, diff.size - offset);
 
       // Read remote/target chunks safely using address_space_ref
-      const auto old_read = diff.old_space.read_bytes(diff.old_address + offset, old_chunk_buf, current_chunk_size);
-      const auto new_read = diff.new_space.read_bytes(diff.new_address + offset, new_chunk_buf, current_chunk_size);
+      const auto old_read = diff.old_space.read_bytes(diff.old_address + offset, old_chunk_buf.first(current_chunk_size));
+      const auto new_read = diff.new_space.read_bytes(diff.new_address + offset, new_chunk_buf.first(current_chunk_size));
 
       if (!old_read || !new_read) {
         // Handle read fault gracefully
@@ -85,8 +85,8 @@ template <> struct formatter<remote_memory_diff_view> {
         continue;
       }
 
-      const span<const std::byte> old_chunk(old_chunk_buf, current_chunk_size);
-      const span<const std::byte> new_chunk(new_chunk_buf, current_chunk_size);
+      const span<const std::byte> old_chunk = old_chunk_buf.first(current_chunk_size);
+      const span<const std::byte> new_chunk = new_chunk_buf.first(current_chunk_size);
 
       // Compare chunks
       bool rows_match = true;

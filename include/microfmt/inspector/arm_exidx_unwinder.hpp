@@ -100,12 +100,12 @@ template <typename AbiTraits> struct frame_unwinder_traits<arm_exidx_unwinder_ta
    * @param next_pc Receives the caller's program counter.
    * @return `true` on success.
    */
-  static bool step(value_ref<const context_type> context, register_context_ref reg_ctx, uintptr_t current_pc,
+  static bool step(const context_type &context, register_context_ref reg_ctx, uintptr_t current_pc,
                    uintptr_t &next_fp, uintptr_t &next_pc) noexcept {
     if (!reg_ctx)
       return false;
 
-    if (!context->elf_img_storage || !context->enumerator)
+    if (!context.elf_img_storage || !context.enumerator)
       return false;
 
     // Read the current SP from register context; the untouched hardware LR
@@ -122,11 +122,11 @@ template <typename AbiTraits> struct frame_unwinder_traits<arm_exidx_unwinder_ta
     uintptr_t virtual_sp = static_cast<uintptr_t>(current_sp);
     bool unwind_applied = false;
 
-    elf_image_info &img = *context->elf_img_storage;
+    elf_image_info &img = *context.elf_img_storage;
     img = {};
 
     // Query which loaded ELF module owns the faulting program counter
-    const bool exidx_found = context->enumerator.find_by_pc(fault_pc, img) && img.has_exidx();
+    const bool exidx_found = context.enumerator.find_by_pc(fault_pc, img) && img.has_exidx();
     if (exidx_found) {
       uintptr_t exidx_start = img.exidx_start;
       uintptr_t exidx_end = img.exidx_end;
@@ -141,7 +141,7 @@ template <typename AbiTraits> struct frame_unwinder_traits<arm_exidx_unwinder_ta
         size_t mid = low + (high - low) / 2;
         uintptr_t entry_addr = exidx_start + (mid * 8);
         uint32_t prel31 = 0;
-        if (!context->space.read_bytes(entry_addr, &prel31, 4))
+        if (!context.space.read_bytes(entry_addr, reloco::bytes_of_mut(prel31).first(4)))
           break;
 
         uintptr_t fn_addr = exidx_table_searcher::decode_prel31(entry_addr, prel31);
@@ -157,7 +157,7 @@ template <typename AbiTraits> struct frame_unwinder_traits<arm_exidx_unwinder_ta
         uintptr_t word2_address = exidx_start + (match_index * 8) + 4;
         uint32_t raw_unwind_data = 0;
 
-        if (context->space.read_bytes(word2_address, &raw_unwind_data, 4)) {
+        if (context.space.read_bytes(word2_address, reloco::bytes_of_mut(raw_unwind_data).first(4))) {
           // EXIDX_CANTUNWIND (`.cantunwind`): the function has no caller to restore, e.g. a
           // thread-entry trampoline. The step succeeds with pc 0, so the chain ends here instead
           // of falling through to the frame-pointer tier, which would invent a caller.
@@ -174,12 +174,12 @@ template <typename AbiTraits> struct frame_unwinder_traits<arm_exidx_unwinder_ta
           // out-of-line entry in `.ARM.extab` (generic model).
           if ((raw_unwind_data & 0x80000000U) != 0U) {
 
-            unwind_applied = arm_exidx_bytecode_decoder::execute_bytecode(context->space, raw_unwind_data, virtual_sp,
+            unwind_applied = arm_exidx_bytecode_decoder::execute_bytecode(context.space, raw_unwind_data, virtual_sp,
                                                                           fault_pc, reg_ctx);
 
           } else {
             uintptr_t extab_addr = exidx_table_searcher::decode_prel31(word2_address, raw_unwind_data);
-            unwind_applied = extab_stream_executor::execute(context->space, extab_addr, virtual_sp, reg_ctx);
+            unwind_applied = extab_stream_executor::execute(context.space, extab_addr, virtual_sp, reg_ctx);
           }
         }
       }

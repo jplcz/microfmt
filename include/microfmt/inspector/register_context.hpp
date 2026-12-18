@@ -10,6 +10,7 @@
 #include "dwarf_registers.hpp"
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <cstring>
 #include <type_traits>
 #include <utility>
@@ -40,18 +41,18 @@ template <typename State> struct register_context_traits<empty_register_context_
 template <typename State, auto Read> struct register_context_traits<read_only_register_context_tag<State, Read>> {
   using context_type = State;
 
-  static bool read_register(value_ref<const context_type> context, address_space_ref space, uint32_t index,
+  static bool read_register(const context_type &context, address_space_ref space, uint32_t index,
                             void *destination, size_t size) noexcept {
-    return Read(context.get(), space, index, destination, size);
+    return Read(std::addressof(context), space, index, destination, size);
   }
 };
 
 template <typename State, auto Write> struct register_context_traits<write_only_register_context_tag<State, Write>> {
   using context_type = State;
 
-  static bool write_register(value_ref<context_type> context, address_space_ref space, uint32_t index,
+  static bool write_register(context_type &context, address_space_ref space, uint32_t index,
                              const void *source, size_t size) noexcept {
-    return Write(context.get(), space, index, source, size);
+    return Write(std::addressof(context), space, index, source, size);
   }
 };
 
@@ -59,14 +60,14 @@ template <typename State, auto Read, auto Write>
 struct register_context_traits<read_write_register_context_tag<State, Read, Write>> {
   using context_type = State;
 
-  static bool read_register(value_ref<const context_type> context, address_space_ref space, uint32_t index,
+  static bool read_register(const context_type &context, address_space_ref space, uint32_t index,
                             void *destination, size_t size) noexcept {
-    return Read(context.get(), space, index, destination, size);
+    return Read(std::addressof(context), space, index, destination, size);
   }
 
-  static bool write_register(value_ref<context_type> context, address_space_ref space, uint32_t index,
+  static bool write_register(context_type &context, address_space_ref space, uint32_t index,
                              const void *source, size_t size) noexcept {
-    return Write(context.get(), space, index, source, size);
+    return Write(std::addressof(context), space, index, source, size);
   }
 };
 
@@ -78,7 +79,7 @@ template <typename Tag>
 struct has_register_context_read<
     Tag,
     std::void_t<decltype(register_context_traits<Tag>::read_register(
-        std::declval<value_ref<const typename register_context_traits<Tag>::context_type>>(),
+        std::declval<const typename register_context_traits<Tag>::context_type &>(),
         std::declval<address_space_ref>(), std::declval<uint32_t>(), std::declval<void *>(), std::declval<size_t>()))>>
     : std::true_type {};
 
@@ -87,7 +88,7 @@ template <typename Tag, typename = void> struct has_register_context_write : std
 template <typename Tag>
 struct has_register_context_write<Tag,
                                   std::void_t<decltype(register_context_traits<Tag>::write_register(
-                                      std::declval<value_ref<typename register_context_traits<Tag>::context_type>>(),
+                                      std::declval<typename register_context_traits<Tag>::context_type &>(),
                                       std::declval<address_space_ref>(), std::declval<uint32_t>(),
                                       std::declval<const void *>(), std::declval<size_t>()))>> : std::true_type {};
 
@@ -180,7 +181,7 @@ private:
       return +[](const void *state, address_space_ref space, uint32_t index, void *destination, size_t size) noexcept {
         using context_type = typename register_context_traits<Tag>::context_type;
         const auto &context = *static_cast<const context_type *>(state);
-        return register_context_traits<Tag>::read_register(value_ref<const context_type>(context), space, index,
+        return register_context_traits<Tag>::read_register(context, space, index,
                                                            destination, size);
       };
     } else {
@@ -193,7 +194,7 @@ private:
       return +[](void *state, address_space_ref space, uint32_t index, const void *source, size_t size) noexcept {
         using context_type = typename register_context_traits<Tag>::context_type;
         auto &context = *static_cast<context_type *>(state);
-        return register_context_traits<Tag>::write_register(value_ref<context_type>(context), space, index, source,
+        return register_context_traits<Tag>::write_register(context, space, index, source,
                                                             size);
       };
     } else {
@@ -240,13 +241,9 @@ public:
                              span<std::byte> scratch RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept
       : context_(std::move(context)), space_(space), scratch_(scratch) {}
 
-  [[nodiscard]] constexpr value_ref<context_type> context() & noexcept RELOCO_LIFETIMEBOUND {
-    return value_ref<context_type>(context_);
-  }
+  [[nodiscard]] constexpr context_type &context() & noexcept RELOCO_LIFETIMEBOUND { return context_; }
 
-  [[nodiscard]] constexpr value_ref<const context_type> context() const & noexcept RELOCO_LIFETIMEBOUND {
-    return value_ref<const context_type>(context_);
-  }
+  [[nodiscard]] constexpr const context_type &context() const & noexcept RELOCO_LIFETIMEBOUND { return context_; }
 
   [[nodiscard]] constexpr register_context_ref ref() & noexcept RELOCO_LIFETIMEBOUND {
     return register_context_ref(Tag{}, context_, space_, scratch_);
@@ -256,8 +253,8 @@ public:
     return register_context_ref(Tag{}, context_, space_, scratch_);
   }
 
-  value_ref<context_type> context() && = delete;
-  value_ref<const context_type> context() const && = delete;
+  context_type &context() && = delete;
+  const context_type &context() const && = delete;
   register_context_ref ref() && = delete;
   register_context_ref ref() const && = delete;
 
@@ -561,14 +558,14 @@ template <typename State, typename... FieldTraits>
 struct register_context_traits<detail::mapped_register_context_tag<State, FieldTraits...>> {
   using context_type = register_context_ref_with<State, FieldTraits...>;
 
-  static bool read_register(value_ref<const context_type> context, address_space_ref, uint32_t index, void *destination,
+  static bool read_register(const context_type &context, address_space_ref, uint32_t index, void *destination,
                             size_t size) noexcept {
-    return context->read(index, destination, size);
+    return context.read(index, destination, size);
   }
 
-  static bool write_register(value_ref<context_type> context, address_space_ref, uint32_t index, const void *source,
+  static bool write_register(context_type &context, address_space_ref, uint32_t index, const void *source,
                              size_t size) noexcept {
-    return context->write(index, source, size);
+    return context.write(index, source, size);
   }
 };
 

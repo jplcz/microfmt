@@ -209,7 +209,7 @@ template <typename Layout> struct formatter<remote_basic_string_view<Layout>> {
       const size_t remaining = render_size - total;
       const size_t chunk_size = remaining < scratch.size() ? remaining : scratch.size();
       if (data_address > std::numeric_limits<uintptr_t>::max() - total ||
-          !view.space().read_bytes(data_address + total, scratch.data(), chunk_size)) {
+          !view.space().read_bytes(data_address + total, scratch.first(chunk_size).as_writable_bytes())) {
         if (total == 0) {
           microfmt::format_to(out, "<fault@{:#x}>", data_address);
         } else {
@@ -217,7 +217,7 @@ template <typename Layout> struct formatter<remote_basic_string_view<Layout>> {
         }
         return;
       }
-      out.write(microfmt::string_view(scratch.data(), chunk_size));
+      out.write(microfmt::string_view(scratch.first(chunk_size)));
       total += chunk_size;
     }
 

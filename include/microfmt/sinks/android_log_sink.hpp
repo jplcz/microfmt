@@ -129,7 +129,7 @@ template <std::size_t MessageCapacity, std::size_t TagCapacity>
 struct log_sink_traits<android_log_sink_tag<MessageCapacity, TagCapacity>> {
   using context_type = android_log_sink<MessageCapacity, TagCapacity>;
 
-  static void log(value_ref<context_type> ctx, const log_msg &msg) noexcept { ctx->log_impl(msg); }
+  static void log(context_type &ctx, const log_msg &msg) noexcept { ctx.log_impl(msg); }
 };
 
 } // namespace microfmt::log

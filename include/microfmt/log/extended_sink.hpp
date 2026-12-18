@@ -23,13 +23,13 @@
  *   // Mandatory. msg.meta.can_wait() == false (IRQ): overwrite the oldest
  *   // data when full. == true (thread): the fan-out already waited for
  *   // space, so just append, and drop only if that raced.
- *   static void log(microfmt::value_ref<my_ring> ctx, const microfmt::log::extended_log_msg &msg) noexcept;
+ *   static void log(my_ring &ctx, const microfmt::log::extended_log_msg &msg) noexcept;
  *
  *   // Optional. true when `msg` would not fit without waiting/overwriting.
- *   static bool full(microfmt::value_ref<my_ring> ctx, const microfmt::log::extended_log_msg &msg) noexcept;
+ *   static bool full(my_ring &ctx, const microfmt::log::extended_log_msg &msg) noexcept;
  *
  *   // Optional.
- *   static void flush(microfmt::value_ref<my_ring> ctx) noexcept;
+ *   static void flush(my_ring &ctx) noexcept;
  * };
  * @endcode
  */
@@ -48,9 +48,9 @@ namespace microfmt::log {
 /**
  * @brief Customization point for @ref extended_log_sink backends.
  *
- * Requires a non-void `context_type` and `log(value_ref<context_type>, const
- * extended_log_msg &) noexcept`; `full(value_ref<context_type>, const
- * extended_log_msg &) -> bool` and `flush(value_ref<context_type>)` are optional.
+ * Requires a non-void `context_type` and `log(context_type &, const
+ * extended_log_msg &) noexcept`; `full(context_type &, const
+ * extended_log_msg &) -> bool` and `flush(context_type &)` are optional.
  */
 template <typename Tag> struct extended_log_sink_traits;
 
@@ -61,7 +61,7 @@ template <typename Tag>
 struct has_extended_full_impl<
     Tag, std::enable_if_t<
              std::is_convertible_v<decltype(extended_log_sink_traits<Tag>::full(
-                                       std::declval<value_ref<typename extended_log_sink_traits<Tag>::context_type>>(),
+                                       std::declval<typename extended_log_sink_traits<Tag>::context_type &>(),
                                        std::declval<const extended_log_msg &>())),
                                    bool>>> : std::true_type {};
 template <typename Tag> inline constexpr bool has_extended_full = has_extended_full_impl<Tag>::value;
@@ -70,7 +70,7 @@ template <typename Tag, typename = void> struct has_extended_flush_impl : std::f
 template <typename Tag>
 struct has_extended_flush_impl<Tag,
                                std::void_t<decltype(extended_log_sink_traits<Tag>::flush(
-                                   std::declval<value_ref<typename extended_log_sink_traits<Tag>::context_type>>()))>>
+                                   std::declval<typename extended_log_sink_traits<Tag>::context_type &>()))>>
     : std::true_type {};
 template <typename Tag> inline constexpr bool has_extended_flush = has_extended_flush_impl<Tag>::value;
 
@@ -96,7 +96,7 @@ public:
             std::enable_if_t<std::is_convertible_v<Context *, typename Traits::context_type *>, int> = 0>
   constexpr extended_log_sink(Tag, Context &ctx RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS,
                               level lvl = level::trace) noexcept
-      : ctx_(&ctx), vtbl_(&s_vtbl<Tag>), lvl_(lvl) {}
+      : ctx_(static_cast<typename Traits::context_type *>(&ctx)), vtbl_(reloco::static_ptr<const vtable>::template of<s_vtbl<Tag>>()), lvl_(lvl) {}
 
   // A temporary context would dangle immediately.
   template <typename Tag, typename Context, std::enable_if_t<!std::is_lvalue_reference_v<Context>, int> = 0>
@@ -104,13 +104,13 @@ public:
 
   /** @brief Emits @p msg unless it is below this sink's threshold. */
   void log(const extended_log_msg &msg) noexcept {
-    if (vtbl_ != nullptr && msg.lvl >= lvl_) {
+    if (static_cast<bool>(vtbl_) && msg.lvl >= lvl_) {
       vtbl_->log(ctx_.get(), msg);
     }
   }
 
   /** @brief Reports whether the backend can say it is full. */
-  [[nodiscard]] constexpr bool can_report_full() const noexcept { return vtbl_ != nullptr && vtbl_->full != nullptr; }
+  [[nodiscard]] constexpr bool can_report_full() const noexcept { return static_cast<bool>(vtbl_) && vtbl_->full != nullptr; }
 
   /**
    * @brief Whether @p msg could not be accepted right now without waiting or
@@ -121,7 +121,7 @@ public:
     return can_report_full() && msg.lvl >= lvl_ && vtbl_->full(ctx_.get(), msg);
   }
 
-  [[nodiscard]] constexpr bool can_flush() const noexcept { return vtbl_ != nullptr && vtbl_->flush != nullptr; }
+  [[nodiscard]] constexpr bool can_flush() const noexcept { return static_cast<bool>(vtbl_) && vtbl_->flush != nullptr; }
 
   void flush() noexcept {
     if (can_flush()) {
@@ -131,19 +131,19 @@ public:
 
   void set_level(level l) noexcept { lvl_ = l; }
   [[nodiscard]] constexpr bool should_log(level l) const noexcept { return l >= lvl_; }
-  [[nodiscard]] constexpr explicit operator bool() const noexcept { return vtbl_ != nullptr; }
+  [[nodiscard]] constexpr explicit operator bool() const noexcept { return static_cast<bool>(vtbl_); }
 
 private:
   template <typename Tag> using ctx_t = typename extended_log_sink_traits<Tag>::context_type;
 
   template <typename Tag> static void log_entry(void *ctx, const extended_log_msg &msg) noexcept {
-    extended_log_sink_traits<Tag>::log(value_ref<ctx_t<Tag>>(*static_cast<ctx_t<Tag> *>(ctx)), msg);
+    extended_log_sink_traits<Tag>::log(context_as<ctx_t<Tag>>(ctx), msg);
   }
 
   template <typename Tag> [[nodiscard]] static constexpr auto full_entry() noexcept {
     if constexpr (detail::has_extended_full<Tag>) {
       return +[](void *ctx, const extended_log_msg &msg) noexcept -> bool {
-        return extended_log_sink_traits<Tag>::full(value_ref<ctx_t<Tag>>(*static_cast<ctx_t<Tag> *>(ctx)), msg);
+        return extended_log_sink_traits<Tag>::full(context_as<ctx_t<Tag>>(ctx), msg);
       };
     } else {
       return static_cast<bool (*)(void *, const extended_log_msg &) noexcept>(nullptr);
@@ -153,17 +153,25 @@ private:
   template <typename Tag> [[nodiscard]] static constexpr auto flush_entry() noexcept {
     if constexpr (detail::has_extended_flush<Tag>) {
       return +[](void *ctx) noexcept {
-        extended_log_sink_traits<Tag>::flush(value_ref<ctx_t<Tag>>(*static_cast<ctx_t<Tag> *>(ctx)));
+        extended_log_sink_traits<Tag>::flush(context_as<ctx_t<Tag>>(ctx));
       };
     } else {
       return static_cast<void (*)(void *) noexcept>(nullptr);
     }
   }
 
+  // The context a constructor stored next to Tag's table: entries of s_vtbl<Tag> run only on it.
+  template <typename Context> [[nodiscard]] static Context &context_as(const void *context) noexcept {
+    RELOCO_UNSAFE("s_vtbl<Tag> is paired only with a context of Tag's context_type, stored by the constructor, which "
+                  "keeps it borrowed for as long as the handle lives") {
+      return *static_cast<Context *>(const_cast<void *>(context));
+    }
+  }
+
   template <typename Tag> static constexpr vtable s_vtbl{&log_entry<Tag>, full_entry<Tag>(), flush_entry<Tag>()};
 
   value_ptr<void> ctx_{};
-  const vtable *vtbl_{nullptr};
+  reloco::static_ptr<const vtable> vtbl_{};
   level lvl_{level::trace};
 };
 
@@ -334,9 +342,9 @@ template <std::size_t MaxSinks, typename Channel>
 struct extended_log_sink_traits<fanout_log_sink_tag<MaxSinks, Channel>> {
   using context_type = fanout_log_sink<MaxSinks, Channel>;
 
-  static void log(value_ref<context_type> ctx, const extended_log_msg &msg) noexcept { ctx->log_impl(msg); }
-  static bool full(value_ref<context_type> ctx, const extended_log_msg &msg) noexcept { return ctx->full_impl(msg); }
-  static void flush(value_ref<context_type> ctx) noexcept { ctx->flush_impl(); }
+  static void log(context_type &ctx, const extended_log_msg &msg) noexcept { ctx.log_impl(msg); }
+  static bool full(context_type &ctx, const extended_log_msg &msg) noexcept { return ctx.full_impl(msg); }
+  static void flush(context_type &ctx) noexcept { ctx.flush_impl(); }
 };
 
 } // namespace microfmt::log

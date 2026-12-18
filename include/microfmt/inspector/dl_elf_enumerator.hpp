@@ -359,11 +359,11 @@ struct dl_elf_enumerator_context {};
 template <> struct elf_image_enumerator_traits<dl_elf_enumerator_tag> {
   using context_type = dl_elf_enumerator_context;
 
-  static bool enumerate(value_ref<const context_type>, span<elf_image_info> buffer, size_t &count) noexcept {
+  static bool enumerate(const context_type &, span<elf_image_info> buffer, size_t &count) noexcept {
     return detail::dl_enumerate_images(buffer, count);
   }
 
-  static bool find_by_pc(value_ref<const context_type>, uintptr_t pc, elf_image_info &out_info) noexcept {
+  static bool find_by_pc(const context_type &, uintptr_t pc, elf_image_info &out_info) noexcept {
     return detail::dl_find_by_pc(pc, out_info);
   }
 };

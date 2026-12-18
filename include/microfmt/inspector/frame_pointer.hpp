@@ -88,7 +88,7 @@ public:
    */
   template <typename ArchTag, typename Traits = frame_unwinder_traits<ArchTag>,
             std::enable_if_t<std::is_void_v<typename Traits::context_type>, int> = 0>
-  constexpr explicit frame_unwinder_ref(ArchTag) noexcept : ctx_(nullptr), vtbl_(&s_vtbl<ArchTag>) {}
+  constexpr explicit frame_unwinder_ref(ArchTag) noexcept : ctx_(nullptr), vtbl_(reloco::static_ptr<const vtable>::template of<s_vtbl<ArchTag>>()) {}
 
   /**
    * @brief Constructs a handle for a stateful unwinder tag.
@@ -99,7 +99,7 @@ public:
                              int> = 0>
   constexpr frame_unwinder_ref(ArchTag,
                                const Context &ctx RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept
-      : ctx_(&ctx), vtbl_(&s_vtbl<ArchTag>) {}
+      : ctx_(static_cast<const typename Traits::context_type *>(&ctx)), vtbl_(reloco::static_ptr<const vtable>::template of<s_vtbl<ArchTag>>()) {}
 
   template <typename ArchTag, typename Context, std::enable_if_t<!std::is_lvalue_reference_v<Context>, int> = 0>
   constexpr frame_unwinder_ref(ArchTag, Context &&) = delete;
@@ -134,12 +134,12 @@ public:
    */
   [[nodiscard]] bool step(register_context_ref reg_ctx, uintptr_t current_pc, uintptr_t &next_fp,
                           uintptr_t &next_pc) const noexcept {
-    if (vtbl_ == nullptr)
+    if (!vtbl_)
       return false;
     return vtbl_->step(ctx_.get(), reg_ctx, current_pc, next_fp, next_pc);
   }
 
-  [[nodiscard]] constexpr explicit operator bool() const noexcept { return vtbl_ != nullptr; }
+  [[nodiscard]] constexpr explicit operator bool() const noexcept { return static_cast<bool>(vtbl_); }
 
 private:
   template <typename ArchTag>
@@ -149,16 +149,24 @@ private:
     if constexpr (std::is_void_v<context_type>) {
       return frame_unwinder_traits<ArchTag>::step(registers, current_pc, next_fp, next_pc);
     } else {
-      const auto &typed_context = *static_cast<const context_type *>(context);
-      return frame_unwinder_traits<ArchTag>::step(value_ref<const context_type>(typed_context), registers, current_pc,
+      const auto &typed_context = context_as<const context_type>(context);
+      return frame_unwinder_traits<ArchTag>::step(typed_context, registers, current_pc,
                                                   next_fp, next_pc);
+    }
+  }
+
+  // The context a constructor stored next to ArchTag's table: entries of s_vtbl<ArchTag> run only on it.
+  template <typename Context> [[nodiscard]] static Context &context_as(const void *context) noexcept {
+    RELOCO_UNSAFE("s_vtbl<ArchTag> is paired only with a context of ArchTag's context_type, stored by the "
+                  "constructor, which keeps it borrowed for as long as the handle lives") {
+      return *static_cast<Context *>(const_cast<void *>(context));
     }
   }
 
   template <typename ArchTag> static constexpr vtable s_vtbl{&step_entry<ArchTag>};
 
   value_ptr<const void> ctx_{};
-  const vtable *vtbl_{nullptr};
+  reloco::static_ptr<const vtable> vtbl_{};
 };
 
 template <typename Tag, bool Stateless = std::is_void_v<typename frame_unwinder_traits<Tag>::context_type>>
@@ -171,20 +179,20 @@ public:
 
   constexpr explicit frame_unwinder(context_type context) noexcept : context_(std::move(context)) {}
 
-  [[nodiscard]] constexpr value_ref<context_type> context() & noexcept RELOCO_LIFETIMEBOUND {
-    return value_ref<context_type>(context_);
+  [[nodiscard]] constexpr context_type &context() & noexcept RELOCO_LIFETIMEBOUND {
+    return context_;
   }
 
-  [[nodiscard]] constexpr value_ref<const context_type> context() const & noexcept RELOCO_LIFETIMEBOUND {
-    return value_ref<const context_type>(context_);
+  [[nodiscard]] constexpr const context_type &context() const & noexcept RELOCO_LIFETIMEBOUND {
+    return context_;
   }
 
   [[nodiscard]] constexpr frame_unwinder_ref ref() const & noexcept RELOCO_LIFETIMEBOUND {
     return frame_unwinder_ref(Tag{}, context_);
   }
 
-  value_ref<context_type> context() && = delete;
-  value_ref<const context_type> context() const && = delete;
+  context_type &context() && = delete;
+  const context_type &context() const && = delete;
   frame_unwinder_ref ref() const && = delete;
 
 private:

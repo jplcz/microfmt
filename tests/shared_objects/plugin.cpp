@@ -64,7 +64,7 @@ MF_SO_PLUGIN_EXPORT int MF_SO_FN(fallible_read)(std::uintptr_t address) noexcept
 #if MICROFMT_HAS_POSIX_FD
   const microfmt::address_space_ref space(microfmt::fallible_local_space_tag{});
   int value = 0;
-  return space.read_bytes(address, &value, sizeof(value)) ? 1 : 0;
+  return space.read_bytes(address, reloco::bytes_of_mut(value)) ? 1 : 0;
 #else
   (void)address;
   return -1;

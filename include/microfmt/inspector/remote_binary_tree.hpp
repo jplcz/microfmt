@@ -29,7 +29,7 @@ template <typename Tag> struct remote_binary_tree_dispatch {
   using traits_type = remote_binary_tree_traits<Tag>;
   using context_type = typename traits_type::context_type;
 
-  static bool format(value_ref<const context_type> context, uintptr_t container_addr, const container_options &opts,
+  static bool format(const context_type &context, uintptr_t container_addr, const container_options &opts,
                      address_space_ref space, span<std::byte> scratch, const sink &out) noexcept {
     out.write(opts.open_bracket);
     if (scratch.size() < sizeof(uintptr_t) * 8) {
@@ -124,25 +124,25 @@ struct remote_binary_tree_traits<detail::binary_tree_layout_tag<Key, Value, Remo
     ptrdiff_t value_offset;
   };
 
-  static bool get_root_node(value_ref<const context_type> context, uintptr_t container_addr, address_space_ref space,
+  static bool get_root_node(const context_type &context, uintptr_t container_addr, address_space_ref space,
                             span<std::byte>, uintptr_t &out_node_addr) noexcept {
-    return context->root(space, container_addr, out_node_addr);
+    return context.root(space, container_addr, out_node_addr);
   }
 
-  static bool get_left_node(value_ref<const context_type> context, address_space_ref space, span<std::byte>,
+  static bool get_left_node(const context_type &context, address_space_ref space, span<std::byte>,
                             uintptr_t node_addr, uintptr_t &out_left_addr) noexcept {
-    return context->left(space, node_addr, out_left_addr);
+    return context.left(space, node_addr, out_left_addr);
   }
 
-  static bool get_right_node(value_ref<const context_type> context, address_space_ref space, span<std::byte>,
+  static bool get_right_node(const context_type &context, address_space_ref space, span<std::byte>,
                              uintptr_t node_addr, uintptr_t &out_right_addr) noexcept {
-    return context->right(space, node_addr, out_right_addr);
+    return context.right(space, node_addr, out_right_addr);
   }
 
-  static bool format_node(value_ref<const context_type> context, address_space_ref space, span<std::byte> scratch,
+  static bool format_node(const context_type &context, address_space_ref space, span<std::byte> scratch,
                           uintptr_t node_addr, const container_options &opts, const sink &out) noexcept {
     if (opts.print_key) {
-      const uintptr_t key_addr = detail::add_address_offset(node_addr, context->key_offset);
+      const uintptr_t key_addr = detail::add_address_offset(node_addr, context.key_offset);
       if constexpr (remote_object_traits<Key>::is_registered) {
         remote_object_view view(key_addr, space, type_tag<Key>{}, scratch);
         formatter<remote_object_view>().format(view, out);
@@ -157,7 +157,7 @@ struct remote_binary_tree_traits<detail::binary_tree_layout_tag<Key, Value, Remo
     }
 
     if (opts.print_value) {
-      const uintptr_t value_addr = detail::add_address_offset(node_addr, context->value_offset);
+      const uintptr_t value_addr = detail::add_address_offset(node_addr, context.value_offset);
       if constexpr (remote_object_traits<Value>::is_registered) {
         remote_object_view view(value_addr, space, type_tag<Value>{}, scratch);
         formatter<remote_object_view>().format(view, out);

@@ -51,7 +51,7 @@ template <typename Tag, typename = void> struct has_log_sink_flush : std::false_
 
 template <typename Tag>
 struct has_log_sink_flush<Tag, std::void_t<decltype(log_sink_traits<Tag>::flush(
-                                   std::declval<value_ref<typename log_sink_traits<Tag>::context_type>>()))>>
+                                   std::declval<typename log_sink_traits<Tag>::context_type &>()))>>
     : std::true_type {};
 
 template <typename Tag, typename = void> struct has_stateless_log_sink_flush : std::false_type {};
@@ -98,7 +98,7 @@ public:
    */
   template <typename Tag, typename Traits = log_sink_traits<Tag>,
             std::enable_if_t<std::is_void_v<typename Traits::context_type>, int> = 0>
-  constexpr explicit log_sink(Tag, level lvl = level::trace) noexcept : vtbl_(&s_vtbl<Tag>), lvl_(lvl) {}
+  constexpr explicit log_sink(Tag, level lvl = level::trace) noexcept : vtbl_(reloco::static_ptr<const vtable>::template of<s_vtbl<Tag>>()), lvl_(lvl) {}
 
   /**
    * @brief Constructs a handle for a stateful log sink tag.
@@ -115,7 +115,7 @@ public:
                              int> = 0>
   constexpr log_sink(Tag, Context &ctx RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS,
                      level lvl = level::trace) noexcept
-      : ctx_(&ctx), vtbl_(&s_vtbl<Tag>), lvl_(lvl) {}
+      : ctx_(static_cast<typename Traits::context_type *>(&ctx)), vtbl_(reloco::static_ptr<const vtable>::template of<s_vtbl<Tag>>()), lvl_(lvl) {}
 
   // Refuses to bind to a temporary context, which would leave ctx_ dangling
   // the moment this constructor returns.
@@ -127,7 +127,7 @@ public:
    * record's own level check and this sink's configured threshold.
    */
   void log(const log_msg &msg) noexcept {
-    if (vtbl_ != nullptr && msg.lvl >= lvl_) {
+    if (static_cast<bool>(vtbl_) && msg.lvl >= lvl_) {
       vtbl_->log(ctx_.get(), msg);
     }
   }
@@ -135,7 +135,7 @@ public:
   /**
    * @brief Reports whether the bound backend supports `flush`.
    */
-  [[nodiscard]] constexpr bool can_flush() const noexcept { return vtbl_ != nullptr && vtbl_->flush != nullptr; }
+  [[nodiscard]] constexpr bool can_flush() const noexcept { return static_cast<bool>(vtbl_) && vtbl_->flush != nullptr; }
 
   /**
    * @brief Flushes buffered output. A no-op when @ref can_flush is `false`.
@@ -152,7 +152,7 @@ public:
   /**
    * @brief Reports whether the handle is bound to a log sink backend.
    */
-  [[nodiscard]] constexpr explicit operator bool() const noexcept { return vtbl_ != nullptr; }
+  [[nodiscard]] constexpr explicit operator bool() const noexcept { return static_cast<bool>(vtbl_); }
 
 private:
   template <typename Tag> static void log_entry(void *ctx, const log_msg &msg) noexcept {
@@ -161,8 +161,8 @@ private:
       (void)ctx;
       log_sink_traits<Tag>::log(msg);
     } else {
-      auto &typed = *static_cast<context_type *>(ctx);
-      log_sink_traits<Tag>::log(value_ref<context_type>(typed), msg);
+      auto &typed = context_as<context_type>(ctx);
+      log_sink_traits<Tag>::log(typed, msg);
     }
   }
 
@@ -176,18 +176,26 @@ private:
       }
     } else if constexpr (detail::has_log_sink_flush<Tag>::value) {
       return +[](void *ctx) noexcept {
-        auto &typed = *static_cast<context_type *>(ctx);
-        log_sink_traits<Tag>::flush(value_ref<context_type>(typed));
+        auto &typed = context_as<context_type>(ctx);
+        log_sink_traits<Tag>::flush(typed);
       };
     } else {
       return static_cast<void (*)(void *) noexcept>(nullptr);
     }
   }
 
+  // The context a constructor stored next to Tag's table: entries of s_vtbl<Tag> run only on it.
+  template <typename Context> [[nodiscard]] static Context &context_as(const void *context) noexcept {
+    RELOCO_UNSAFE("s_vtbl<Tag> is paired only with a context of Tag's context_type, stored by the constructor, which "
+                  "keeps it borrowed for as long as the handle lives") {
+      return *static_cast<Context *>(const_cast<void *>(context));
+    }
+  }
+
   template <typename Tag> static constexpr vtable s_vtbl{&log_entry<Tag>, flush_entry<Tag>()};
 
   value_ptr<void> ctx_{};
-  const vtable *vtbl_{nullptr};
+  reloco::static_ptr<const vtable> vtbl_{};
   level lvl_{level::trace};
 };
 
@@ -260,7 +268,7 @@ public:
 template <std::size_t LineBufCap> struct log_sink_traits<stdout_color_sink_tag<LineBufCap>> {
   using context_type = stdout_color_sink<LineBufCap>;
 
-  static void log(value_ref<context_type> ctx, const log_msg &msg) noexcept { ctx->log_impl(msg); }
+  static void log(context_type &ctx, const log_msg &msg) noexcept { ctx.log_impl(msg); }
 };
 
 } // namespace microfmt::log

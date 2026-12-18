@@ -248,7 +248,7 @@ public:
     if (!space_)
       return reloco::unexpected(remote_load_error::invalid_address_space);
 
-    if (!space_.read_bytes(addr_, scratch_.data(), struct_size_))
+    if (!space_.read_bytes(addr_, scratch_.first(struct_size_)))
       return reloco::unexpected(remote_load_error::read_failed);
     return static_cast<const void *>(scratch_.data());
   }

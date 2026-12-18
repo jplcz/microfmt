@@ -29,7 +29,7 @@ template <typename Tag> struct remote_forward_list_dispatch {
   using traits_type = remote_forward_list_traits<Tag>;
   using context_type = typename traits_type::context_type;
 
-  static bool format(value_ref<const context_type> context, uintptr_t container_addr, const container_options &opts,
+  static bool format(const context_type &context, uintptr_t container_addr, const container_options &opts,
                      address_space_ref space, span<std::byte> scratch, const sink &out) noexcept {
     out.write(opts.open_bracket);
 
@@ -96,19 +96,19 @@ struct remote_forward_list_traits<detail::forward_list_layout_tag<T, RemotePtr>>
     ptrdiff_t data_offset;
   };
 
-  static bool get_head_node(value_ref<const context_type> context, uintptr_t container_addr, address_space_ref space,
+  static bool get_head_node(const context_type &context, uintptr_t container_addr, address_space_ref space,
                             span<std::byte>, uintptr_t &out_node_addr) noexcept {
-    return context->head(space, container_addr, out_node_addr);
+    return context.head(space, container_addr, out_node_addr);
   }
 
-  static bool get_next_node(value_ref<const context_type> context, address_space_ref space, span<std::byte>,
+  static bool get_next_node(const context_type &context, address_space_ref space, span<std::byte>,
                             uintptr_t node_addr, uintptr_t &out_next_addr) noexcept {
-    return context->next(space, node_addr, out_next_addr);
+    return context.next(space, node_addr, out_next_addr);
   }
 
-  static bool format_node_element(value_ref<const context_type> context, address_space_ref space,
+  static bool format_node_element(const context_type &context, address_space_ref space,
                                   span<std::byte> scratch, uintptr_t node_addr, const sink &out) noexcept {
-    const uintptr_t elem_addr = detail::add_address_offset(node_addr, context->data_offset);
+    const uintptr_t elem_addr = detail::add_address_offset(node_addr, context.data_offset);
     if constexpr (remote_object_traits<T>::is_registered) {
       remote_object_view obj_view(elem_addr, space, type_tag<T>{}, scratch);
       formatter<remote_object_view>().format(obj_view, out);

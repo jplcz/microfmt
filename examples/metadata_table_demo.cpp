@@ -17,12 +17,12 @@ int main() {
   const int temperature_celsius = 42;
   const bool healthy = true;
 
-  metadata.set("Device", microfmt::value_ref(device));
-  metadata.set("Firmware", microfmt::value_ref(firmware));
-  metadata.set("Build ID", microfmt::value_ref(build_id));
-  metadata.set("Uptime (s)", microfmt::value_ref(uptime_seconds));
-  metadata.set("Temperature (C)", microfmt::value_ref(temperature_celsius));
-  metadata.set("Healthy", microfmt::value_ref(healthy));
+  metadata.set("Device", device);
+  metadata.set("Firmware", firmware);
+  metadata.set("Build ID", build_id);
+  metadata.set("Uptime (s)", uptime_seconds);
+  metadata.set("Temperature (C)", temperature_celsius);
+  metadata.set("Healthy", healthy);
 
   auto output = microfmt::stdout_sink();
   microfmt::md::writer document(output);

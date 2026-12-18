@@ -57,7 +57,7 @@ template <typename AbiTraits> struct microfmt::frame_unwinder_traits<microfmt::f
    * @return `true` when both frame slots were read and form a valid caller
    * frame; otherwise `false`.
    */
-  static bool step(value_ref<const context_type> context, register_context_ref reg_ctx, uintptr_t /*current_pc*/,
+  static bool step(const context_type &context, register_context_ref reg_ctx, uintptr_t /*current_pc*/,
                    uintptr_t &next_fp, uintptr_t &next_pc) noexcept {
     if (!reg_ctx)
       return false;
@@ -99,9 +99,9 @@ template <typename AbiTraits> struct microfmt::frame_unwinder_traits<microfmt::f
     const uintptr_t fp_addr = microfmt::detail::add_address_offset(current_fp, fp_slot_offset);
     const uintptr_t ra_addr = microfmt::detail::add_address_offset(current_fp, ra_slot_offset);
 
-    if (!context->space.read_bytes(fp_addr, &saved_fp, ptr_size))
+    if (!context.space.read_bytes(fp_addr, reloco::bytes_of_mut(saved_fp).first(ptr_size)))
       return false;
-    if (!context->space.read_bytes(ra_addr, &saved_ra, ptr_size))
+    if (!context.space.read_bytes(ra_addr, reloco::bytes_of_mut(saved_ra).first(ptr_size)))
       return false;
 
     if (saved_fp <= current_fp || saved_ra == 0) {

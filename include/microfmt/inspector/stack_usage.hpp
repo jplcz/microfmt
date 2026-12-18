@@ -245,7 +245,7 @@ measure_stack_usage(const address_space_ref &space, const stack_region &region, 
   while (!done && unused < region.size) {
     const size_t n = region.size - unused < scratch.size() ? region.size - unused : scratch.size();
     const uintptr_t chunk = down ? region.base + unused : region.end() - unused - n;
-    if (auto r = space.read_bytes(chunk, scratch.data(), n); !r) {
+    if (auto r = space.read_bytes(chunk, scratch.first(n)); !r) {
       return reloco::unexpected(r.error());
     }
     for (size_t i = 0; i < n; ++i) {
@@ -268,7 +268,7 @@ measure_stack_usage(const address_space_ref &space, const stack_region &region, 
       return reloco::unexpected(address_space_error::invalid_buffer);
     }
     reloco::array<std::byte, 8> seen{};
-    if (auto r = space.read_bytes(options.canary.address, seen.data(), options.canary.size); !r) {
+    if (auto r = space.read_bytes(options.canary.address, seen.as_span().first(options.canary.size)); !r) {
       return reloco::unexpected(r.error());
     }
     report.canary = canary_state::intact;
@@ -316,7 +316,7 @@ paint_stack(const address_space_ref &space, const stack_region &region, const st
     for (size_t i = 0; i < n; ++i) {
       scratch[i] = pattern.at(at + i);
     }
-    if (auto r = space.write_bytes(at, scratch.data(), n); !r) {
+    if (auto r = space.write_bytes(at, scratch.first(n)); !r) {
       return reloco::unexpected(r.error());
     }
     at += n;

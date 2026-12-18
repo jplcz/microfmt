@@ -31,17 +31,17 @@ struct record {
   uint16_t priority;
 };
 
-bool matches_record(const void *bytes, void *opaque) noexcept {
-  record candidate{};
-  std::memcpy(&candidate, bytes, sizeof(candidate));
-  const auto expected = *static_cast<const uint32_t *>(opaque);
-  return candidate.magic == expected && candidate.state < 8 && candidate.priority < 32;
+bool matches_record(microfmt::span<const std::byte> bytes, uint32_t expected) noexcept {
+  const auto candidate = reloco::read_from_prefix<record>(bytes);
+  return candidate && candidate->magic == expected && candidate->state < 8 && candidate->priority < 32;
 }
 
 using pattern_scanner = microfmt::memory_pattern_scanner<microfmt::linear_memory_scanner_tag>;
 using range_scanner = microfmt::value_range_scanner<microfmt::linear_value_range_scanner_tag<uint32_t>, uint32_t>;
 
 } // namespace
+
+RELOCO_FROM_BYTES(record);
 
 TEST(MemoryPatternScannerTest, FindsExactAndMaskedCrossChunkPatterns) {
   const std::array<std::byte, 10> memory{std::byte{0x01}, std::byte{0x02}, std::byte{0x03}, std::byte{0xde},
@@ -123,16 +123,19 @@ TEST(AdvancedScannersTest, FindsDependentRecordWithBoundedWindow) {
       microfmt::linear_memory_scanner_context{microfmt::address_space_ref{microfmt::local_space_tag{}},
                                               microfmt::span<std::byte>(scratch.data(), scratch.size())}};
   uint32_t magic = 0x5441534bU;
+  const auto matches = [magic](microfmt::span<const std::byte> window) noexcept {
+    return matches_record(window, magic);
+  };
 
   const auto invalid =
       scanner.ref().scan(reinterpret_cast<uintptr_t>(records.data()), records.size() * sizeof(records[0]), 0,
-                         sizeof(record), &matches_record, &magic);
+                         sizeof(record), matches);
   ASSERT_FALSE(invalid);
   EXPECT_EQ(invalid.error(), microfmt::address_space_error::invalid_buffer);
 
   const auto result =
       scanner.ref().scan(reinterpret_cast<uintptr_t>(records.data()), records.size() * sizeof(records[0]),
-                         sizeof(record), sizeof(record), &matches_record, &magic);
+                         sizeof(record), sizeof(record), matches);
   ASSERT_TRUE(result);
   EXPECT_TRUE(result->found);
   EXPECT_EQ(result->address, reinterpret_cast<uintptr_t>(records.data()) + sizeof(record));

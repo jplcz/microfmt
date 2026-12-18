@@ -119,7 +119,7 @@ template <std::size_t MessageCapacity, std::size_t IdentifierCapacity>
 struct log_sink_traits<systemd_sink_tag<MessageCapacity, IdentifierCapacity>> {
   using context_type = systemd_sink<MessageCapacity, IdentifierCapacity>;
 
-  static void log(value_ref<context_type> ctx, const log_msg &msg) noexcept { ctx->log_impl(msg); }
+  static void log(context_type &ctx, const log_msg &msg) noexcept { ctx.log_impl(msg); }
 };
 
 } // namespace microfmt::log

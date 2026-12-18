@@ -111,7 +111,7 @@ public:
    */
   template <typename ArchTag, typename Traits = exception_frame_traits<ArchTag>,
             std::enable_if_t<std::is_void_v<typename Traits::context_type>, int> = 0>
-  constexpr explicit exception_frame_ref(ArchTag) noexcept : ctx_(nullptr), vtbl_(&s_vtbl<ArchTag>) {}
+  constexpr explicit exception_frame_ref(ArchTag) noexcept : ctx_(nullptr), vtbl_(reloco::static_ptr<const vtable>::template of<s_vtbl<ArchTag>>()) {}
 
   /**
    * @brief Constructs a handle for a stateful architecture tag.
@@ -127,7 +127,7 @@ public:
                              int> = 0>
   constexpr exception_frame_ref(ArchTag,
                                 const Context &ctx RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept
-      : ctx_(&ctx), vtbl_(&s_vtbl<ArchTag>) {}
+      : ctx_(static_cast<const typename Traits::context_type *>(&ctx)), vtbl_(reloco::static_ptr<const vtable>::template of<s_vtbl<ArchTag>>()) {}
 
   template <typename ArchTag, typename Context, std::enable_if_t<!std::is_lvalue_reference_v<Context>, int> = 0>
   constexpr exception_frame_ref(ArchTag, Context &&) = delete;
@@ -169,7 +169,7 @@ public:
    * fails.
    */
   [[nodiscard]] bool decode(uintptr_t trap_frame_addr, trap_context &out_trap) const noexcept {
-    if (vtbl_ == nullptr)
+    if (!vtbl_)
       return false;
     return vtbl_->decode(ctx_.get(), trap_frame_addr, out_trap);
   }
@@ -182,7 +182,7 @@ public:
    */
   [[nodiscard]] bool next_trap_frame(uintptr_t current_trap_frame_addr,
                                      uintptr_t &next_trap_frame_addr) const noexcept {
-    if (vtbl_ == nullptr)
+    if (!vtbl_)
       return false;
     return vtbl_->next_trap_frame(ctx_.get(), current_trap_frame_addr, next_trap_frame_addr);
   }
@@ -193,7 +193,7 @@ public:
    * @return Human-readable description, or an empty view when unavailable.
    */
   [[nodiscard]] microfmt::string_view describe_reason(uint64_t vector_or_reason) const noexcept {
-    if (vtbl_ == nullptr || vtbl_->describe_reason == nullptr)
+    if (!vtbl_ || vtbl_->describe_reason == nullptr)
       return {};
     return vtbl_->describe_reason(ctx_.get(), vector_or_reason);
   }
@@ -202,7 +202,7 @@ public:
    * @brief Reports whether the handle is bound to a decoder.
    * @return `true` when the handle is valid.
    */
-  [[nodiscard]] constexpr explicit operator bool() const noexcept { return vtbl_ != nullptr; }
+  [[nodiscard]] constexpr explicit operator bool() const noexcept { return static_cast<bool>(vtbl_); }
 
 private:
   template <typename ArchTag>
@@ -211,8 +211,8 @@ private:
     if constexpr (std::is_void_v<context_type>) {
       return exception_frame_traits<ArchTag>::decode(address, trap);
     } else {
-      const auto &typed_context = *static_cast<const context_type *>(context);
-      return exception_frame_traits<ArchTag>::decode(value_ref<const context_type>(typed_context), address, trap);
+      const auto &typed_context = context_as<const context_type>(context);
+      return exception_frame_traits<ArchTag>::decode(typed_context, address, trap);
     }
   }
 
@@ -222,8 +222,8 @@ private:
     if constexpr (std::is_void_v<context_type>) {
       return exception_frame_traits<ArchTag>::next_trap_frame(address, next_address);
     } else {
-      const auto &typed_context = *static_cast<const context_type *>(context);
-      return exception_frame_traits<ArchTag>::next_trap_frame(value_ref<const context_type>(typed_context), address,
+      const auto &typed_context = context_as<const context_type>(context);
+      return exception_frame_traits<ArchTag>::next_trap_frame(typed_context, address,
                                                               next_address);
     }
   }
@@ -234,9 +234,17 @@ private:
     if constexpr (std::is_void_v<context_type>) {
       return microfmt::string_view(exception_frame_traits<ArchTag>::describe_reason(reason));
     } else {
-      const auto &typed_context = *static_cast<const context_type *>(context);
+      const auto &typed_context = context_as<const context_type>(context);
       return microfmt::string_view(
-          exception_frame_traits<ArchTag>::describe_reason(value_ref<const context_type>(typed_context), reason));
+          exception_frame_traits<ArchTag>::describe_reason(typed_context, reason));
+    }
+  }
+
+  // The context a constructor stored next to ArchTag's table: entries of s_vtbl<ArchTag> run only on it.
+  template <typename Context> [[nodiscard]] static Context &context_as(const void *context) noexcept {
+    RELOCO_UNSAFE("s_vtbl<ArchTag> is paired only with a context of ArchTag's context_type, stored by the "
+                  "constructor, which keeps it borrowed for as long as the handle lives") {
+      return *static_cast<Context *>(const_cast<void *>(context));
     }
   }
 
@@ -244,7 +252,7 @@ private:
   static constexpr vtable s_vtbl{&decode_entry<ArchTag>, &next_entry<ArchTag>, &describe_entry<ArchTag>};
 
   value_ptr<const void> ctx_{};
-  const vtable *vtbl_{nullptr};
+  reloco::static_ptr<const vtable> vtbl_{};
 };
 
 template <typename Tag, bool Stateless = std::is_void_v<typename exception_frame_traits<Tag>::context_type>>
@@ -257,20 +265,20 @@ public:
 
   constexpr explicit exception_frame(context_type context) noexcept : context_(std::move(context)) {}
 
-  [[nodiscard]] constexpr value_ref<context_type> context() & noexcept RELOCO_LIFETIMEBOUND {
-    return value_ref<context_type>(context_);
+  [[nodiscard]] constexpr context_type &context() & noexcept RELOCO_LIFETIMEBOUND {
+    return context_;
   }
 
-  [[nodiscard]] constexpr value_ref<const context_type> context() const & noexcept RELOCO_LIFETIMEBOUND {
-    return value_ref<const context_type>(context_);
+  [[nodiscard]] constexpr const context_type &context() const & noexcept RELOCO_LIFETIMEBOUND {
+    return context_;
   }
 
   [[nodiscard]] constexpr exception_frame_ref ref() const & noexcept RELOCO_LIFETIMEBOUND {
     return exception_frame_ref(Tag{}, context_);
   }
 
-  value_ref<context_type> context() && = delete;
-  value_ref<const context_type> context() const && = delete;
+  context_type &context() && = delete;
+  const context_type &context() const && = delete;
   exception_frame_ref ref() const && = delete;
 
 private:
