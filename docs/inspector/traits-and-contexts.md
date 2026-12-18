@@ -50,18 +50,16 @@ template <>
 struct microfmt::address_space_traits<process_memory_tag> {
   using context_type = process_memory_context;
 
-  static bool read_bytes(
-      microfmt::value_ref<const context_type> context, uintptr_t address,
-                         void *destination, size_t size) noexcept {
-    return read_process_memory(context->handle, address, destination, size);
+  static bool read_bytes(const context_type &context, uintptr_t address,
+                         microfmt::span<std::byte> destination) noexcept {
+    return read_process_memory(context.handle, address, destination);
   }
 
-  static bool read_string(
-      microfmt::value_ref<const context_type> context, uintptr_t address,
-                          char *destination, size_t capacity,
-                          size_t &length, bool &terminated) noexcept {
-    return read_process_string(context->handle, address, destination, capacity,
-                               length, terminated);
+  static bool read_string(const context_type &context, uintptr_t address,
+                          microfmt::span<char> destination, size_t &length,
+                          bool &terminated) noexcept {
+    return read_process_string(context.handle, address, destination, length,
+                               terminated);
   }
 };
 ```
@@ -71,8 +69,9 @@ accepts only contexts compatible with that declared type. It does not infer
 behavior from arbitrary member functions and does not accept a runtime table
 of function pointers.
 
-Provider traits use `value_ref<const context_type>` for required read-only state and
-`value_ref<context_type>` for operations that may mutate state.
+Provider traits take `const context_type &` for read-only state and
+`context_type &` for operations that may mutate it. Memory and register values
+pass as byte spans, whose size is the width read or written.
 
 For a provider with no state, declare `using context_type = void` and omit the
 context parameter:

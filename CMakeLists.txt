@@ -718,6 +718,7 @@ if(JPLCZ_MICROFMT_BUILD_TESTS)
 
     if(Boost_FOUND)
         target_sources(jplcz_microfmt_tests PRIVATE
+            tests/test_asio_sink.cpp
             tests/test_boost_formatters.cpp
             tests/test_map_view_boost.cpp)
     endif()

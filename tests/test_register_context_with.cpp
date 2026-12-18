@@ -102,21 +102,19 @@ using hardware_status_field = microfmt::register_callback_field<hardware_registe
 using hardware_control_field = microfmt::register_callback_field<hardware_registers, uint32_t, read_hardware_register,
                                                                  write_hardware_register, reg_hardware_control>;
 
-bool read_fallback(const void *opaque, microfmt::address_space_ref, uint32_t index, void *output,
-                   size_t size) noexcept {
-  if (index != reg_fallback || !output || size != sizeof(uint32_t))
+bool read_fallback(const fallback_state &state, microfmt::address_space_ref, uint32_t index,
+                   microfmt::span<std::byte> output) noexcept {
+  if (index != reg_fallback || output.size() != sizeof(state.value))
     return false;
-  const auto &state = *static_cast<const fallback_state *>(opaque);
-  std::memcpy(output, &state.value, sizeof(state.value));
+  output.copy_from(reloco::from_ref(state.value).as_bytes());
   return true;
 }
 
-bool write_fallback(void *opaque, microfmt::address_space_ref, uint32_t index, const void *input,
-                    size_t size) noexcept {
-  if (index != reg_fallback || !input || size != sizeof(uint32_t))
+bool write_fallback(fallback_state &state, microfmt::address_space_ref, uint32_t index,
+                    microfmt::span<const std::byte> input) noexcept {
+  if (index != reg_fallback || input.size() != sizeof(state.value))
     return false;
-  auto &state = *static_cast<fallback_state *>(opaque);
-  std::memcpy(&state.value, input, sizeof(state.value));
+  reloco::from_ref(state.value).as_writable_bytes().copy_from(input);
   return true;
 }
 

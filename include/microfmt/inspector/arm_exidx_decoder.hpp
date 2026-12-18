@@ -170,7 +170,7 @@ private:
           uint64_t val = 0;
           if (space.read_bytes(io_sp, reloco::bytes_of_mut(val).first(8))) {
             uint32_t dwarf_reg = static_cast<uint32_t>(dwarf::arm32::d0) + 8U + static_cast<uint32_t>(i);
-            if (!reg_ctx.write_raw(dwarf_reg, &val, 8))
+            if (!reg_ctx.write_raw(dwarf_reg, reloco::from_ref(val).as_bytes().first(8)))
               return false;
           }
         }

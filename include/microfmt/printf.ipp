@@ -9,50 +9,84 @@
 
 namespace detail {
 
-template <typename U> inline std::uint64_t printf_load(const void *p) noexcept { return *static_cast<const U *>(p); }
+// Reads an integer argument as the unsigned type of its width; its ops say which.
+template <typename U> inline std::uint64_t printf_load(const printf_arg &a) noexcept {
+  RELOCO_UNSAFE("printf_arg::of pairs integer ops of this width only with an integer (or bool, or enum) of it, "
+                "which may be read as the unsigned type of that width") {
+    return *static_cast<const U *>(a.erased());
+  }
+}
 
 MICROFMT_API void printf_ops_common::read_int(const printf_arg &a, printf_int_value &v) noexcept {
-  v.bits = a.ops->int_bits;
-  v.is_signed = a.ops->int_signed;
-  switch (a.ops->int_bits) {
+  v.bits = a.ops().int_bits;
+  v.is_signed = a.ops().int_signed;
+  switch (a.ops().int_bits) {
   case 8:
-    v.raw = printf_load<std::uint8_t>(a.ptr);
+    v.raw = printf_load<std::uint8_t>(a);
     break;
   case 16:
-    v.raw = printf_load<std::uint16_t>(a.ptr);
+    v.raw = printf_load<std::uint16_t>(a);
     break;
   case 32:
-    v.raw = printf_load<std::uint32_t>(a.ptr);
+    v.raw = printf_load<std::uint32_t>(a);
     break;
   default:
-    v.raw = printf_load<std::uint64_t>(a.ptr);
+    v.raw = printf_load<std::uint64_t>(a);
     break;
   }
 }
 
 MICROFMT_API microfmt::string_view printf_ops_common::char_array_text(const printf_arg &a) noexcept {
-  const char *begin = static_cast<const char *>(a.ptr);
-  std::size_t n = 0;
+  reloco::span<const char> chars;
+  RELOCO_UNSAFE("printf_arg::of pairs these ops only with a char array of extent() elements") {
+    chars = reloco::span<const char>(static_cast<const char *>(a.erased()), a.extent());
+  }
   // The array need not be NUL-terminated; never read past its extent.
-  while (n < a.extent && begin[n] != '\0') {
+  std::size_t n = 0;
+  for (const char c : chars) {
+    if (c == '\0') {
+      break;
+    }
     ++n;
   }
-  return microfmt::string_view(begin, n);
+  return microfmt::string_view(chars.first(n));
 }
 
 /** @brief Counts and forwards everything written, so callers learn the full length even when a buffer truncates. */
-struct printf_counter {
-  const sink *inner;
-  std::size_t count;
+class RELOCO_POINTER printf_counter {
+public:
+  explicit printf_counter(sink inner RELOCO_LIFETIMEBOUND) noexcept : inner_(inner) {}
+
+  void write(microfmt::string_view sv) noexcept {
+    count_ += sv.size();
+    inner_.write(sv);
+  }
+
+  [[nodiscard]] std::size_t count() const noexcept { return count_; }
+
+private:
+  sink inner_;
+  std::size_t count_{0};
 };
 
 /** @brief Small stack buffer used to hold one converted field when it has to be padded on the right. */
 struct printf_capture {
   microfmt::array<char, 640> data{};
   std::size_t size{0};
+
+  // Keeps what fits; the rest of an oversized field is cut.
+  void write(microfmt::string_view sv) noexcept {
+    for (const char c : sv) {
+      if (size < data.size()) {
+        data[size++] = c;
+      }
+    }
+  }
 };
 
-inline const char *printf_digits(bool upper) noexcept { return upper ? "0123456789ABCDEF" : "0123456789abcdef"; }
+inline microfmt::string_view printf_digits(bool upper) noexcept {
+  return upper ? "0123456789ABCDEF" : "0123456789abcdef";
+}
 
 // The engine below works with fixed stack buffers and `string_view`s over them; every index is bounds-checked by
 // construction (digit counts are bounded by the buffer size, copies by the written length).
@@ -112,7 +146,7 @@ inline void printf_emit_integer(const sink &out, const printf_spec &spec, const 
   microfmt::array<char, 66> digits{};
   std::size_t pos = digits.size();
   if (nonzero || !(spec.has_prec && spec.prec == 0)) {
-    const char *table = printf_digits(upper);
+    const microfmt::string_view table = printf_digits(upper);
     do {
       --pos;
       digits[pos] = table[magnitude % base];
@@ -197,20 +231,13 @@ inline void printf_emit_float(const sink &out, const printf_spec &spec, const pr
   const microfmt::string_view float_spec(text.data(), n);
 
   if (!spec.left) {
-    arg.ops->format_float(arg.ptr, float_spec, out);
+    arg.ops().format_float(arg.erased(), float_spec, out);
     return;
   }
 
   printf_capture capture;
-  const sink capture_sink{&capture, [](void *ctx, microfmt::string_view sv) noexcept {
-                            auto *cap = static_cast<printf_capture *>(ctx);
-                            for (const char c : sv) {
-                              if (cap->size < cap->data.size()) {
-                                cap->data[cap->size++] = c;
-                              }
-                            }
-                          }};
-  arg.ops->format_float(arg.ptr, float_spec, capture_sink);
+  const sink capture_sink = sink::to<&printf_capture::write>(capture);
+  arg.ops().format_float(arg.erased(), float_spec, capture_sink);
   printf_emit_field(out, spec, {}, 0, microfmt::string_view(capture.data.data(), capture.size));
 }
 
@@ -218,19 +245,15 @@ inline void printf_emit_float(const sink &out, const printf_spec &spec, const pr
 
 MICROFMT_API printf_result vprintf_to(const sink &out, microfmt::string_view fmt,
                                       reloco::span<const detail::printf_arg> args) noexcept {
-  detail::printf_counter counter{&out, 0};
-  const sink counted{&counter, [](void *ctx, microfmt::string_view sv) noexcept {
-                       auto *c = static_cast<detail::printf_counter *>(ctx);
-                       c->count += sv.size();
-                       c->inner->write(sv);
-                     }};
+  detail::printf_counter counter(out);
+  const sink counted = sink::to<&detail::printf_counter::write>(counter);
 
   std::size_t next = 0;
   bool positional = false;
   bool sequential = false;
   std::size_t i = 0;
 
-  auto fail = [&](printf_errc code, std::size_t at) noexcept { return printf_result{counter.count, code, at}; };
+  auto fail = [&](printf_errc code, std::size_t at) noexcept { return printf_result{counter.count(), code, at}; };
 
   while (i < fmt.size()) {
     const std::size_t percent = fmt.find('%', i);
@@ -271,7 +294,7 @@ MICROFMT_API printf_result vprintf_to(const sink &out, microfmt::string_view fmt
         return printf_errc::too_few_args;
       }
       const detail::printf_arg &a = args[next++];
-      if ((a.ops->kinds & detail::pk_int) == 0) {
+      if ((a.ops().kinds & detail::pk_int) == 0) {
         return printf_errc::type_mismatch;
       }
       detail::printf_int_value v;
@@ -317,7 +340,7 @@ MICROFMT_API printf_result vprintf_to(const sink &out, microfmt::string_view fmt
       return fail(printf_errc::too_few_args, percent);
     }
     const detail::printf_arg &arg = args[index];
-    if ((arg.ops->kinds & detail::printf_syntax::kind_for(spec.conv)) == 0) {
+    if ((arg.ops().kinds & detail::printf_syntax::kind_for(spec.conv)) == 0) {
       return fail(printf_errc::type_mismatch, percent);
     }
 
@@ -334,7 +357,7 @@ MICROFMT_API printf_result vprintf_to(const sink &out, microfmt::string_view fmt
       break;
     }
     case detail::pk_text: {
-      microfmt::string_view text = arg.ops->get_text(arg);
+      microfmt::string_view text = arg.ops().get_text(arg);
       if (spec.has_prec && spec.prec < text.size()) {
         text = text.substr(0, spec.prec);
       }
@@ -342,7 +365,7 @@ MICROFMT_API printf_result vprintf_to(const sink &out, microfmt::string_view fmt
       break;
     }
     case detail::pk_ptr: {
-      const std::uintptr_t address = arg.ops->get_ptr(arg);
+      const std::uintptr_t address = arg.ops().get_ptr(arg);
       if (address == 0) {
         detail::printf_emit_field(counted, spec, {}, 0, "(nil)");
       } else {
@@ -366,7 +389,7 @@ MICROFMT_API printf_result vprintf_to(const sink &out, microfmt::string_view fmt
   if (!positional && next < args.size()) {
     return fail(printf_errc::too_many_args, fmt.size());
   }
-  return printf_result{counter.count, printf_errc::ok, 0};
+  return printf_result{counter.count(), printf_errc::ok, 0};
 }
 
 MICROFMT_API printf_result vsnprintf(reloco::span<char> buf, microfmt::string_view fmt,

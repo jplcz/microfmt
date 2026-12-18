@@ -32,11 +32,12 @@ struct register_file {
   uint64_t values[128];
 };
 
-bool read_register(const void *state, microfmt::address_space_ref,
-                   uint32_t index, void *output, size_t size) noexcept;
+// The span is the caller's value: its size is the register width asked for.
+bool read_register(const register_file &state, microfmt::address_space_ref,
+                   uint32_t index, microfmt::span<std::byte> output) noexcept;
 
-bool write_register(void *state, microfmt::address_space_ref,
-                    uint32_t index, const void *input, size_t size) noexcept;
+bool write_register(register_file &state, microfmt::address_space_ref,
+                    uint32_t index, microfmt::span<const std::byte> input) noexcept;
 
 using register_tag = microfmt::read_write_register_context_tag<
     register_file, read_register, write_register>;

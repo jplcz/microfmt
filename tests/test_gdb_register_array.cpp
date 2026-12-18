@@ -25,26 +25,24 @@ struct register_state {
   std::size_t write_count{0};
 };
 
-bool read_register(const void *opaque_state, microfmt::address_space_ref, uint32_t dwarf_index, void *out_value,
-                   std::size_t value_size) noexcept {
-  const auto &state = *static_cast<const register_state *>(opaque_state);
+bool read_register(const register_state &state, microfmt::address_space_ref, uint32_t dwarf_index,
+                   microfmt::span<std::byte> out_value) noexcept {
   if (dwarf_index >= state.values.size() || dwarf_index == state.read_failure ||
-      state.sizes[dwarf_index] != value_size) {
+      state.sizes.at(dwarf_index) != out_value.size()) {
     return false;
   }
-  std::memcpy(out_value, state.values[dwarf_index].data(), value_size);
+  out_value.copy_from(microfmt::span<const uint8_t>(state.values.at(dwarf_index)).first(out_value.size()).as_bytes());
   return true;
 }
 
-bool write_register(void *opaque_state, microfmt::address_space_ref, uint32_t dwarf_index, const void *value,
-                    std::size_t value_size) noexcept {
-  auto &state = *static_cast<register_state *>(opaque_state);
+bool write_register(register_state &state, microfmt::address_space_ref, uint32_t dwarf_index,
+                    microfmt::span<const std::byte> value) noexcept {
   if (dwarf_index >= state.values.size() || dwarf_index == state.write_failure ||
-      value_size > state.values[dwarf_index].size()) {
+      value.size() > state.values.at(dwarf_index).size()) {
     return false;
   }
-  std::memcpy(state.values[dwarf_index].data(), value, value_size);
-  state.sizes[dwarf_index] = value_size;
+  microfmt::span<uint8_t>(state.values.at(dwarf_index)).first(value.size()).as_writable_bytes().copy_from(value);
+  state.sizes.at(dwarf_index) = value.size();
   ++state.write_count;
   return true;
 }

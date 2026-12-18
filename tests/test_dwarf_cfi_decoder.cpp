@@ -22,9 +22,8 @@ struct test_registers {
   uintptr_t lr;
 };
 
-bool read_test_register(const void *opaque_state, microfmt::address_space_ref, uint32_t index, void *out_value,
-                        size_t value_size) noexcept {
-  const auto &regs = *static_cast<const test_registers *>(opaque_state);
+bool read_test_register(const test_registers &regs, microfmt::address_space_ref, uint32_t index,
+                        microfmt::span<std::byte> out_value) noexcept {
   uintptr_t value = 0;
   if (index == 31)
     value = regs.sp;
@@ -34,9 +33,9 @@ bool read_test_register(const void *opaque_state, microfmt::address_space_ref, u
     value = regs.lr;
   else
     return false;
-  if (value_size != sizeof(value))
+  if (out_value.size() != sizeof(value))
     return false;
-  std::memcpy(out_value, &value, value_size);
+  out_value.copy_from(reloco::from_ref(value).as_bytes());
   return true;
 }
 

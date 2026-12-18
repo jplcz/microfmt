@@ -123,12 +123,17 @@ def _span_sink_summary(v):
     )
 
 
+def _array_elements(arr):
+    """The elements of a `reloco::array<char, N>`: its `data_` member, a `char[N]`."""
+    return _m(arr, "data_")
+
+
 def _buffer_sink_summary(v):
     pos = _u(_m(v, "m_pos"))
     return "microfmt::buffer_sink written %d of %s bytes = %s" % (
         pos,
         _int_template_arg(v, 0),
-        _char_string(_m(v, "m_data"), pos),
+        _char_string(_array_elements(_m(v, "m_storage")), pos),
     )
 
 
@@ -136,20 +141,21 @@ def _c_string_sink_summary(v):
     pos = _u(_m(v, "m_pos"))
     return "microfmt::c_string_sink written %d of %d bytes = %s" % (
         pos,
-        _u(_m(v, "m_max_payload")),
-        _char_string(_m(v, "m_data"), pos),
+        int(_int_template_arg(v, 0)) - 1,  # one byte holds the terminator
+        _char_string(_array_elements(_m(v, "m_storage")), pos),
     )
 
 
 def _c_string_span_sink_summary(v):
-    data = _m(v, "m_data")
-    if _u(data) == 0:
+    buf = _m(v, "m_buf")
+    size = _u(_m(buf, "m_size"))
+    if size == 0:
         return "microfmt::c_string_span_sink [discarding, no buffer]"
     pos = _u(_m(v, "m_pos"))
     return "microfmt::c_string_span_sink written %d of %d bytes = %s" % (
         pos,
-        _u(_m(v, "m_max_payload")),
-        _char_string(data, pos),
+        size - 1,  # one byte holds the terminator
+        _char_string(_m(buf, "m_ptr"), pos),
     )
 
 
@@ -166,11 +172,15 @@ def _iterator_sink_summary(v):
 
 
 def _memory_buffer_summary(v):
-    size = _u(_m(v, "m_size"))
+    # memory_buffer<N> holds a reloco::sso_vector<char, N> named m_chars; its fields live in a base class.
+    chars = _m(v, "m_chars")
+    size = _u(_m(chars, "size_"))
+    data = _m(chars, "data_")
+    data = data.Cast(data.GetTarget().GetBasicType(lldb.eBasicTypeChar).GetPointerType())
     return "microfmt::memory_buffer of length %d, capacity %d = %s" % (
         size,
-        _u(_m(v, "m_capacity")),
-        _char_string(_m(v, "m_data"), size),
+        _u(_m(chars, "cap_")),
+        _char_string(data, size),
     )
 
 
@@ -195,7 +205,7 @@ _SPECS = [
     ("c_string_span_sink", r"^microfmt::c_string_span_sink$", _c_string_span_sink_summary),
     ("counting_sink", r"^microfmt::counting_sink$", _counting_sink_summary),
     ("iterator_sink", r"^microfmt::iterator_sink<.*>$", _iterator_sink_summary),
-    ("memory_buffer", r"^microfmt::(detail::)?memory_buffer(_base)?(<.*>)?$", _memory_buffer_summary),
+    ("memory_buffer", r"^microfmt::memory_buffer<.*>$", _memory_buffer_summary),
     ("basic_logger", r"^microfmt::log::basic_logger<.*>$", _logger_summary),
 ]
 

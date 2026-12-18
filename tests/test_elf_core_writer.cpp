@@ -73,10 +73,17 @@ struct fake_registers {
   uint64_t rsp{0x7fff0000};
 };
 
-bool read_fake_register(const void *opaque, microfmt::address_space_ref, uint32_t index, void *out,
-                        size_t size) noexcept {
-  const auto &regs = *static_cast<const fake_registers *>(opaque);
-  if (size != sizeof(uint64_t))
+// Copies a register value into the caller's bytes, which must be exactly its width.
+template <typename T> bool put_register(microfmt::span<std::byte> out, T value) {
+  if (out.size() != sizeof(T))
+    return false;
+  out.copy_from(reloco::from_ref(value).as_bytes());
+  return true;
+}
+
+bool read_fake_register(const fake_registers &regs, microfmt::address_space_ref, uint32_t index,
+                        microfmt::span<std::byte> out) noexcept {
+  if (out.size() != sizeof(uint64_t))
     return false;
   uint64_t value = 0;
   if (index == 16)
@@ -85,8 +92,7 @@ bool read_fake_register(const void *opaque, microfmt::address_space_ref, uint32_
     value = regs.rsp;
   else
     return false; // every other register is unreadable and must be stored as zero
-  *static_cast<uint64_t *>(out) = value;
-  return true;
+  return put_register(out, value);
 }
 
 std::string text_at(const std::vector<char> &data, size_t offset, size_t length) {
@@ -291,19 +297,20 @@ TEST(ElfCoreWriter, TinyScratchIsRejected) {
 uint8_t fake_regset_byte(uint32_t type, size_t offset) { return static_cast<uint8_t>((offset * 7U + type) & 0xFFU); }
 
 // Register sets are fetched as whole blobs; the byte pattern lets tests check the exact placement.
-bool fill_fake_regset(uint32_t index, void *out, size_t size) {
+bool fill_fake_regset(uint32_t index, microfmt::span<std::byte> out) {
   if (index < cd::regset_index_base)
     return false;
-  const microfmt::span<uint8_t> bytes(static_cast<uint8_t *>(out), size);
-  for (size_t i = 0; i < size; ++i)
-    bytes[i] = fake_regset_byte(index - cd::regset_index_base, i);
+  size_t i = 0;
+  for (std::byte &b : out)
+    b = std::byte{fake_regset_byte(index - cd::regset_index_base, i++)};
   return true;
 }
 
-bool read_fake_arm_register(const void *, microfmt::address_space_ref, uint32_t index, void *out,
-                            size_t size) noexcept {
+bool read_fake_arm_register(const int &, microfmt::address_space_ref, uint32_t index,
+                            microfmt::span<std::byte> out) noexcept {
+  const size_t size = out.size();
   if (index == cd::regset_index(cd::nt_arm_vfp) && size == 260)
-    return fill_fake_regset(index, out, size);
+    return fill_fake_regset(index, out);
   if (size == 4) {
     uint32_t value = 0;
     if (index == 15)
@@ -314,13 +321,10 @@ bool read_fake_arm_register(const void *, microfmt::address_space_ref, uint32_t 
       value = 0x01000000;
     else
       return false;
-    *static_cast<uint32_t *>(out) = value;
-    return true;
+    return put_register(out, value);
   }
-  if (size == 8 && index == 64) {
-    *static_cast<uint64_t *>(out) = 0x3ff0000000000000ULL;
-    return true;
-  }
+  if (size == 8 && index == 64)
+    return put_register(out, uint64_t{0x3ff0000000000000ULL});
   return false;
 }
 
@@ -381,19 +385,17 @@ TEST(ElfCoreWriterArm, VfpNoteIsAddedOnlyForVfpPolicy) {
   EXPECT_EQ(load_le(out, vfp + 20 + 259, 1), fake_regset_byte(cd::nt_arm_vfp, 259));
 }
 
-bool read_fake_wide_register(const void *, microfmt::address_space_ref, uint32_t index, void *out,
-                             size_t size) noexcept {
+bool read_fake_wide_register(const int &, microfmt::address_space_ref, uint32_t index,
+                             microfmt::span<std::byte> out) noexcept {
   if (index >= cd::regset_index_base)
-    return fill_fake_regset(index, out, size);
+    return fill_fake_regset(index, out);
   if (index != 0 && index != 2 && index != 8 && index != 31 && index != 32 && index != 65 && index != 304)
     return false;
-  if (size == 8)
-    *static_cast<uint64_t *>(out) = 0xA0U + index;
-  else if (size == 4)
-    *static_cast<uint32_t *>(out) = 0xA0U + index;
-  else
-    return false;
-  return true;
+  if (out.size() == 8)
+    return put_register(out, uint64_t{0xA0U + index});
+  if (out.size() == 4)
+    return put_register(out, uint32_t{0xA0U + index});
+  return false;
 }
 
 template <typename Arch> std::vector<char> dump_wide(cd::core_plan &plan) {

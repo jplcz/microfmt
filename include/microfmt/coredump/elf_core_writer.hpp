@@ -438,9 +438,9 @@ private:
   // An unreadable set is written as zeros: its size is fixed by the plan, so the note cannot be left out.
   void write_regset(emitter_type &out, const core_thread &thread, const core_regset &set) const noexcept {
     detail::write_note_header(out, set.name, set.size, set.type);
-    char *const buffer = scratch_.data();
-    if (set.size <= scratch_.size() && thread.regs.read_raw(regset_index(set.type), buffer, set.size))
-      out.bytes(string_view(buffer, set.size));
+    if (set.size <= scratch_.size() &&
+        thread.regs.read_raw(regset_index(set.type), scratch_.first(set.size).as_writable_bytes()))
+      out.bytes(string_view::from_bytes(scratch_.first(set.size)));
     else
       out.zeros(set.size);
     out.zeros(detail::align4(set.size) - set.size);

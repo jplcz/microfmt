@@ -54,35 +54,29 @@ template <> struct microfmt::exception_matcher_traits<page_fault_matcher_tag> {
   }
 };
 
-bool read_arch_register(const void *ctx, microfmt::address_space_ref, uint32_t dwarf_reg, void *out_value,
-                        size_t value_size) noexcept {
-  if (!ctx || !out_value || value_size != sizeof(uint64_t))
+bool read_arch_register(const arch_register_state &state, microfmt::address_space_ref, uint32_t dwarf_reg,
+                        microfmt::span<std::byte> out_value) noexcept {
+  if (out_value.size() != sizeof(uint64_t))
     return false;
-  const auto &state = *static_cast<const arch_register_state *>(ctx);
-  const uint64_t *value = nullptr;
   if (dwarf_reg == microfmt::dwarf::x86_64::fp)
-    value = &state.fp;
+    out_value.copy_from(reloco::from_ref(state.fp).as_bytes());
   else if (dwarf_reg == microfmt::dwarf::x86_64::pc)
-    value = &state.pc;
-  if (!value)
+    out_value.copy_from(reloco::from_ref(state.pc).as_bytes());
+  else
     return false;
-  std::memcpy(out_value, value, value_size);
   return true;
 }
 
-bool write_arch_register(void *ctx, microfmt::address_space_ref, uint32_t dwarf_reg, const void *in_value,
-                         size_t value_size) noexcept {
-  if (!ctx || !in_value || value_size != sizeof(uint64_t))
+bool write_arch_register(arch_register_state &state, microfmt::address_space_ref, uint32_t dwarf_reg,
+                         microfmt::span<const std::byte> in_value) noexcept {
+  if (in_value.size() != sizeof(uint64_t))
     return false;
-  auto &state = *static_cast<arch_register_state *>(ctx);
-  uint64_t *value = nullptr;
   if (dwarf_reg == microfmt::dwarf::x86_64::fp)
-    value = &state.fp;
+    reloco::from_ref(state.fp).as_writable_bytes().copy_from(in_value);
   else if (dwarf_reg == microfmt::dwarf::x86_64::pc)
-    value = &state.pc;
-  if (!value)
+    reloco::from_ref(state.pc).as_writable_bytes().copy_from(in_value);
+  else
     return false;
-  std::memcpy(value, in_value, value_size);
   return true;
 }
 

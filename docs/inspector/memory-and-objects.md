@@ -25,15 +25,12 @@ struct dump_reader_context {
 template <> struct microfmt::address_space_traits<dump_reader_tag> {
   using context_type = dump_reader_context;
 
-  static bool read_bytes(
-      microfmt::value_ref<const context_type> context, uintptr_t address,
-                         void *destination, size_t size) noexcept;
-  static bool write_bytes(
-      microfmt::value_ref<const context_type> context, uintptr_t address,
-                          const void *source, size_t size) noexcept;
-  static bool read_string(
-      microfmt::value_ref<const context_type> context, uintptr_t address,
-                          char *destination, size_t capacity, size_t &size,
+  static bool read_bytes(const context_type &context, uintptr_t address,
+                         microfmt::span<std::byte> destination) noexcept;
+  static bool write_bytes(const context_type &context, uintptr_t address,
+                          microfmt::span<const std::byte> source) noexcept;
+  static bool read_string(const context_type &context, uintptr_t address,
+                          microfmt::span<char> destination, size_t &size,
                           bool &terminated) noexcept;
 };
 

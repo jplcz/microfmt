@@ -132,7 +132,7 @@ target. If the CPU's real length differs, make the register reader return false 
 Floating-point and vector state does not fit the "one DWARF number, one value"
 model, and it is large. Like FreeBSD's `REGSET` interface, the writer therefore
 fetches such state as one opaque blob per note: for each set the policy lists, it
-calls `thread.regs.read_raw(regset_index(note_type), buffer, size)`, where
+calls `thread.regs.read_raw(regset_index(note_type), buffer)` with a buffer of the set's size, where
 `regset_index(type)` is `0x10000 + type`. The blob is copied into the note as is,
 so it must already have the Linux kernel layout the debugger expects.
 

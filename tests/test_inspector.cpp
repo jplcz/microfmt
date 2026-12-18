@@ -870,21 +870,20 @@ TEST(MemoryScanner, ScansOrderedAddressRegistersAndAbstractSources) {
     uintptr_t x0;
     uintptr_t sp;
   } values{0x1111, 0x2222, 0x3333};
-  const auto read_register = [](const void *opaque_state, microfmt::address_space_ref, uint32_t index, void *out_value,
-                                size_t value_size) noexcept {
-    if (!opaque_state || value_size != sizeof(uintptr_t))
+  const auto read_register = [](const register_values &state, microfmt::address_space_ref, uint32_t index,
+                                microfmt::span<std::byte> out_value) noexcept {
+    if (out_value.size() != sizeof(uintptr_t))
       return false;
-    const auto &state = *static_cast<const register_values *>(opaque_state);
-    const uintptr_t *value = nullptr;
+    uintptr_t value = 0;
     if (index == microfmt::dwarf::aarch64::fp)
-      value = &state.fp;
+      value = state.fp;
     else if (index == microfmt::dwarf::aarch64::x0)
-      value = &state.x0;
+      value = state.x0;
     else if (index == microfmt::dwarf::aarch64::sp)
-      value = &state.sp;
-    if (!value)
+      value = state.sp;
+    else
       return false;
-    std::memcpy(out_value, value, value_size);
+    out_value.copy_from(reloco::from_ref(value).as_bytes());
     return true;
   };
   std::byte scratch[sizeof(uintptr_t)]{};
@@ -933,9 +932,9 @@ struct fake_register_state {
   bool write_space_forwarded{false};
 };
 
-bool read_fake_register(const void *opaque_state, microfmt::address_space_ref space, uint32_t dwarf_reg_index,
-                        void *out_value, size_t value_size) noexcept {
-  const auto &state = *static_cast<const fake_register_state *>(opaque_state);
+bool read_fake_register(const fake_register_state &state, microfmt::address_space_ref space, uint32_t dwarf_reg_index,
+                        microfmt::span<std::byte> out_value) noexcept {
+  const size_t value_size = out_value.size();
   ++state.read_calls;
   state.last_read_index = dwarf_reg_index;
   state.last_read_size = value_size;
@@ -945,13 +944,13 @@ bool read_fake_register(const void *opaque_state, microfmt::address_space_ref sp
   if (!state.read_succeeds || value_size > sizeof(state.value))
     return false;
 
-  std::memcpy(out_value, &state.value, value_size);
+  out_value.copy_from(reloco::from_ref(state.value).as_bytes().first(value_size));
   return true;
 }
 
-bool write_fake_register(void *opaque_state, microfmt::address_space_ref space, uint32_t dwarf_reg_index,
-                         const void *in_value, size_t value_size) noexcept {
-  auto &state = *static_cast<fake_register_state *>(opaque_state);
+bool write_fake_register(fake_register_state &state, microfmt::address_space_ref space, uint32_t dwarf_reg_index,
+                         microfmt::span<const std::byte> in_value) noexcept {
+  const size_t value_size = in_value.size();
   ++state.write_calls;
   state.last_write_index = dwarf_reg_index;
   state.last_write_size = value_size;
@@ -961,7 +960,7 @@ bool write_fake_register(void *opaque_state, microfmt::address_space_ref space, 
   if (!state.write_succeeds || value_size > sizeof(state.value))
     return false;
 
-  std::memcpy(&state.value, in_value, value_size);
+  reloco::from_ref(state.value).as_writable_bytes().first(value_size).copy_from(in_value);
   return true;
 }
 
@@ -977,12 +976,11 @@ struct sparse_register_state {
   size_t value_size;
 };
 
-bool read_sparse_register(const void *opaque_state, microfmt::address_space_ref, uint32_t dwarf_reg_index,
-                          void *out_value, size_t value_size) noexcept {
-  const auto &state = *static_cast<const sparse_register_state *>(opaque_state);
-  if (dwarf_reg_index != state.index || value_size != state.value_size)
+bool read_sparse_register(const sparse_register_state &state, microfmt::address_space_ref, uint32_t dwarf_reg_index,
+                          microfmt::span<std::byte> out_value) noexcept {
+  if (dwarf_reg_index != state.index || out_value.size() != state.value_size || out_value.size() > sizeof(state.value))
     return false;
-  std::memcpy(out_value, &state.value, value_size);
+  out_value.copy_from(reloco::from_ref(state.value).as_bytes().first(out_value.size()));
   return true;
 }
 
@@ -992,12 +990,12 @@ struct register_range_state {
   size_t value_size;
 };
 
-bool read_register_range(const void *opaque_state, microfmt::address_space_ref, uint32_t dwarf_reg_index,
-                         void *out_value, size_t value_size) noexcept {
-  const auto &state = *static_cast<const register_range_state *>(opaque_state);
-  if (dwarf_reg_index > state.last_index || value_size != state.value_size)
+bool read_register_range(const register_range_state &state, microfmt::address_space_ref, uint32_t dwarf_reg_index,
+                         microfmt::span<std::byte> out_value) noexcept {
+  if (dwarf_reg_index > state.last_index || out_value.size() != state.value_size ||
+      out_value.size() > sizeof(state.value))
     return false;
-  std::memcpy(out_value, &state.value, value_size);
+  out_value.copy_from(reloco::from_ref(state.value).as_bytes().first(out_value.size()));
   return true;
 }
 
@@ -1175,7 +1173,7 @@ TEST(RegisterContextRef, ReportsNullAndSupportedOperations) {
   EXPECT_FALSE(read_only.is_null());
   EXPECT_TRUE(read_only);
   EXPECT_FALSE(read_only.write(1, uint32_t{42}));
-  EXPECT_FALSE(read_only.write_raw(1, scratch, sizeof(scratch)));
+  EXPECT_FALSE(read_only.write_raw(1, microfmt::span<const std::byte>(scratch)));
 
   microfmt::register_context_ref write_only(
       microfmt::write_only_register_context_tag<fake_register_state, write_fake_register>{}, state, space, scratch);
@@ -1183,7 +1181,7 @@ TEST(RegisterContextRef, ReportsNullAndSupportedOperations) {
   EXPECT_TRUE(write_only);
   uint32_t value = 0;
   EXPECT_FALSE(write_only.read(1, value));
-  EXPECT_FALSE(write_only.read_raw(1, &value, sizeof(value)));
+  EXPECT_FALSE(write_only.read(1, value));
 
   microfmt::register_context_ref null_state;
   EXPECT_TRUE(null_state.is_null());
@@ -1218,13 +1216,13 @@ TEST(RegisterContextRef, DispatchesTypedAndRawReadsAndWrites) {
   EXPECT_TRUE(state.write_space_forwarded);
 
   std::array<std::byte, sizeof(replacement)> raw_value{};
-  EXPECT_TRUE(context.read_raw(19, raw_value.data(), raw_value.size()));
+  EXPECT_TRUE(context.read_raw(19, raw_value));
   EXPECT_EQ(std::memcmp(raw_value.data(), &replacement, sizeof(replacement)), 0);
   EXPECT_EQ(state.last_read_index, 19u);
   EXPECT_EQ(state.last_read_size, raw_value.size());
 
   const std::array<std::byte, 2> raw_replacement{std::byte{0x34}, std::byte{0x12}};
-  EXPECT_TRUE(context.write_raw(20, raw_replacement.data(), raw_replacement.size()));
+  EXPECT_TRUE(context.write_raw(20, raw_replacement));
   EXPECT_EQ(state.last_write_index, 20u);
   EXPECT_EQ(state.last_write_size, raw_replacement.size());
   EXPECT_EQ(state.value & UINT64_C(0xffff), UINT64_C(0x1234));
@@ -1270,9 +1268,9 @@ TEST(RegisterContextRef, PropagatesCallbackFailuresAndSupportsConstState) {
 
   uint64_t value = 0;
   EXPECT_FALSE(context.read(1, value));
-  EXPECT_FALSE(context.read_raw(2, &value, sizeof(value)));
+  EXPECT_FALSE(context.read(2, value));
   EXPECT_FALSE(context.write(3, value));
-  EXPECT_FALSE(context.write_raw(4, &value, sizeof(value)));
+  EXPECT_FALSE(context.write(4, value));
   EXPECT_EQ(state.read_calls, 2u);
   EXPECT_EQ(state.write_calls, 2u);
 

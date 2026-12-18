@@ -13,7 +13,7 @@
 #include <boost/asio/buffer.hpp>
 #include <boost/asio/streambuf.hpp>
 #include <cstddef>
-#include <cstring>
+#include <functional>
 #include <ostream>
 
 namespace microfmt {
@@ -37,8 +37,12 @@ public:
    * consumes its result.
    */
   explicit asio_mutable_buffer_sink(
-      boost::asio::mutable_buffer buf RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept
-      : data_(static_cast<char *>(buf.data())), capacity_(buf.size()) {}
+      boost::asio::mutable_buffer buf RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept {
+    RELOCO_UNSAFE("a mutable_buffer describes size() writable bytes at data(), which the caller keeps alive (see "
+                  "above)") {
+      data_ = span<char>(static_cast<char *>(buf.data()), buf.size());
+    }
+  }
 
   asio_mutable_buffer_sink(const asio_mutable_buffer_sink &) = delete;
   asio_mutable_buffer_sink &operator=(const asio_mutable_buffer_sink &) = delete;
@@ -48,7 +52,20 @@ public:
   /**
    * @brief Creates a type-erased @ref sink adapter pointing to this instance.
    */
-  [[nodiscard]] sink as_sink() noexcept RELOCO_LIFETIMEBOUND { return sink{this, &write_impl}; }
+  [[nodiscard]] sink as_sink() noexcept RELOCO_LIFETIMEBOUND {
+    return sink::to<&asio_mutable_buffer_sink::write>(*this);
+  }
+
+  /** @brief Appends what still fits of @p str; the rest is dropped. */
+  void write(microfmt::string_view str) noexcept {
+    const span<char> room = data_.subspan(size_);
+    const std::size_t n = str.size() < room.size() ? str.size() : room.size();
+    std::size_t i = 0;
+    for (char &slot : room.first(n)) {
+      slot = str[i++];
+    }
+    size_ += n;
+  }
 
   /**
    * @brief Returns the total number of bytes written to the buffer so far.
@@ -64,29 +81,12 @@ public:
    * outlive it.
    */
   [[nodiscard]] boost::asio::const_buffer written_buffer() const noexcept RELOCO_LIFETIMEBOUND {
-    return boost::asio::const_buffer(data_, size_);
+    const span<const char> written = data_.first(size_);
+    return boost::asio::const_buffer(written.data(), written.size());
   }
 
 private:
-  static void write_impl(void *ctx, microfmt::string_view str) noexcept {
-    auto *self = static_cast<asio_mutable_buffer_sink *>(ctx);
-
-    if (self->size_ >= self->capacity_)
-      return;
-
-    size_t to_copy = str.size();
-    if (self->size_ + to_copy > self->capacity_) {
-      to_copy = self->capacity_ - self->size_;
-    }
-
-    // NOLINTNEXTLINE(reloco-banned-construct): to_copy is clamped to the remaining capacity above
-    std::memcpy(self->data_ + self->size_, str.data(), to_copy);
-
-    self->size_ += to_copy;
-  }
-
-  char *data_ = nullptr;
-  size_t capacity_ = 0;
+  span<char> data_;
   size_t size_{0};
 };
 
@@ -105,33 +105,29 @@ public:
    */
   explicit asio_streambuf_sink(boost::asio::streambuf &buf RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS,
                                size_t max_chars = 1024) noexcept
-      : streambuf_(&buf), max_chars_(max_chars) {}
+      : streambuf_(buf), max_chars_(max_chars) {}
 
   /**
    * @brief Creates a type-erased @ref sink adapter pointing to this instance.
    */
-  [[nodiscard]] sink as_sink() noexcept RELOCO_LIFETIMEBOUND { return sink{this, &write_impl}; }
+  [[nodiscard]] sink as_sink() noexcept RELOCO_LIFETIMEBOUND { return sink::to<&asio_streambuf_sink::write>(*this); }
 
-private:
-  static void write_impl(void *ctx, microfmt::string_view str) noexcept {
-    auto *self = static_cast<asio_streambuf_sink *>(ctx);
-
-    if (self->written_ >= self->max_chars_)
+  /** @brief Appends @p str up to the character limit; the rest is dropped. */
+  void write(microfmt::string_view str) noexcept {
+    if (written_ >= max_chars_)
       return;
-
-    size_t len = str.size();
-    if (self->written_ + len > self->max_chars_) {
-      len = self->max_chars_ - self->written_;
-    }
+    const microfmt::string_view part = str.substr(0, max_chars_ - written_);
 
     // Append via std::ostream so Boost.Asio grows the streambuf as needed.
-    std::ostream os(self->streambuf_);
-    // NOLINTNEXTLINE(reloco-narrowing-flow): len <= max_chars_ and is a buffer length that fits streamsize
-    os.write(str.data(), static_cast<std::streamsize>(len));
-    self->written_ += len;
+    std::ostream os(std::addressof(streambuf_.get()));
+    RELOCO_UNSAFE("os.write reads part.size() characters of part") {
+      os.write(part.data(), static_cast<std::streamsize>(part.size()));
+    }
+    written_ += part.size();
   }
 
-  boost::asio::streambuf *streambuf_ = nullptr;
+private:
+  std::reference_wrapper<boost::asio::streambuf> streambuf_;
   size_t max_chars_ = 0;
   size_t written_{0};
 };

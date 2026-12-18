@@ -52,6 +52,11 @@ def _char_pointer_string(ptr_val, length):
         return "<unreadable>"
 
 
+def _array_data(arr):
+    """The first element's address of a `reloco::array<char, N>` (its elements are the `data_` member)."""
+    return arr["data_"][0].address
+
+
 class MicrofmtSpanSinkPrinter:
     """Pretty printer for `microfmt::span_sink`."""
 
@@ -81,7 +86,7 @@ class MicrofmtBufferSinkPrinter:
         return "microfmt::buffer_sink written %d of %d bytes = %s" % (
             pos,
             capacity,
-            _char_pointer_string(self.val["m_data"], pos),
+            _char_pointer_string(_array_data(self.val["m_storage"]), pos),
         )
 
 
@@ -93,11 +98,11 @@ class MicrofmtCStringSinkPrinter:
 
     def to_string(self):
         pos = int(self.val["m_pos"])
-        max_payload = int(self.val["m_max_payload"])
+        max_payload = int(self.val.type.template_argument(0)) - 1  # one byte holds the terminator
         return "microfmt::c_string_sink written %d of %d bytes = %s" % (
             pos,
             max_payload,
-            _char_pointer_string(self.val["m_data"], pos),
+            _char_pointer_string(_array_data(self.val["m_storage"]), pos),
         )
 
 
@@ -108,11 +113,13 @@ class MicrofmtCStringSpanSinkPrinter:
         self.val = val
 
     def to_string(self):
-        data = self.val["m_data"]
+        buf = self.val["m_buf"]
+        data = buf["m_ptr"]
+        size = int(buf["m_size"])
         pos = int(self.val["m_pos"])
-        max_payload = int(self.val["m_max_payload"])
-        if int(data) == 0:
+        if size == 0:
             return "microfmt::c_string_span_sink [discarding, no buffer]"
+        max_payload = size - 1  # one byte holds the terminator
         return "microfmt::c_string_span_sink written %d of %d bytes = %s" % (
             pos,
             max_payload,
@@ -141,18 +148,20 @@ class MicrofmtIteratorSinkPrinter:
 
 
 class MicrofmtMemoryBufferPrinter:
-    """Pretty printer for `microfmt::memory_buffer<N>` (and its base class)."""
+    """Pretty printer for `microfmt::memory_buffer<N>`, a `reloco::sso_vector<char, N>` named `m_chars`."""
 
     def __init__(self, val):
         self.val = val
 
     def to_string(self):
-        size = int(self.val["m_size"])
-        capacity = int(self.val["m_capacity"])
+        chars = self.val["m_chars"]
+        size = int(chars["size_"])
+        capacity = int(chars["cap_"])
+        data = chars["data_"].cast(gdb.lookup_type("char").pointer())
         return "microfmt::memory_buffer of length %d, capacity %d = %s" % (
             size,
             capacity,
-            _char_pointer_string(self.val["m_data"], size),
+            _char_pointer_string(data, size),
         )
 
 
@@ -183,7 +192,7 @@ def _build_pretty_printer():
     )
     pp.add_printer("microfmt::counting_sink", r"^microfmt::counting_sink$", MicrofmtCountingSinkPrinter)
     pp.add_printer("microfmt::iterator_sink", r"^microfmt::iterator_sink<.*>$", MicrofmtIteratorSinkPrinter)
-    pp.add_printer("microfmt::memory_buffer", r"^microfmt::(detail::)?memory_buffer(_base)?(<.*>)?$",
+    pp.add_printer("microfmt::memory_buffer", r"^microfmt::memory_buffer<.*>$",
                     MicrofmtMemoryBufferPrinter)
     pp.add_printer(
         "microfmt::log::basic_logger", r"^microfmt::log::basic_logger<.*>$", MicrofmtLoggerPrinter

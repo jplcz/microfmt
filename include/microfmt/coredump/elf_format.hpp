@@ -55,7 +55,7 @@ inline constexpr std::uint32_t nt_file = 0x46494c45; // "FILE"
  *
  * An architecture policy lists its sets as constants, so the plan pass knows every size without touching the
  * target. The writer fetches the bytes of each set from the thread's register context with
- * `read_raw(regset_index(type), buffer, size)`.
+ * `read_raw(regset_index(type), buffer)`, the buffer sized to the set.
  */
 struct RELOCO_POINTER core_regset {
   std::uint32_t type{0}; ///< Note type (`NT_*`), also the key used to fetch the set.

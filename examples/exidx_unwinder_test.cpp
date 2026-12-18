@@ -27,21 +27,19 @@ struct arm_register_file {
   std::array<uint64_t, 96> values{};
 };
 
-bool read_arm_register(const void *ctx, microfmt::address_space_ref, uint32_t dwarf_reg, void *out_value,
-                       size_t value_size) noexcept {
-  if (!ctx || !out_value || dwarf_reg >= 96 || value_size > sizeof(uint64_t))
+bool read_arm_register(const arm_register_file &registers, microfmt::address_space_ref, uint32_t dwarf_reg,
+                       microfmt::span<std::byte> out_value) noexcept {
+  if (dwarf_reg >= registers.values.size() || out_value.size() > sizeof(uint64_t))
     return false;
-  const auto &registers = *static_cast<const arm_register_file *>(ctx);
-  std::memcpy(out_value, &registers.values[dwarf_reg], value_size);
+  out_value.copy_from(reloco::from_ref(registers.values.at(dwarf_reg)).as_bytes().first(out_value.size()));
   return true;
 }
 
-bool write_arm_register(void *ctx, microfmt::address_space_ref, uint32_t dwarf_reg, const void *in_value,
-                        size_t value_size) noexcept {
-  if (!ctx || !in_value || dwarf_reg >= 96 || value_size > sizeof(uint64_t))
+bool write_arm_register(arm_register_file &registers, microfmt::address_space_ref, uint32_t dwarf_reg,
+                        microfmt::span<const std::byte> in_value) noexcept {
+  if (dwarf_reg >= registers.values.size() || in_value.size() > sizeof(uint64_t))
     return false;
-  auto &registers = *static_cast<arm_register_file *>(ctx);
-  std::memcpy(&registers.values[dwarf_reg], in_value, value_size);
+  reloco::from_ref(registers.values.at(dwarf_reg)).as_writable_bytes().first(in_value.size()).copy_from(in_value);
   return true;
 }
 

@@ -69,7 +69,7 @@ template <typename AbiTraits> struct microfmt::frame_unwinder_traits<microfmt::f
     // arm_abi_traits::resolve_fp_reg).
     const uint32_t fp_reg = resolve_fp_register<AbiTraits>(reg_ctx);
     typename AbiTraits::register_type raw_fp = 0;
-    if (!reg_ctx.read_raw(fp_reg, &raw_fp, AbiTraits::pointer_size)) {
+    if (!reg_ctx.read_raw(fp_reg, reloco::bytes_of_mut(raw_fp).first(AbiTraits::pointer_size))) {
       return false;
     }
 
@@ -119,8 +119,8 @@ template <typename AbiTraits> struct microfmt::frame_unwinder_traits<microfmt::f
     // contexts (e.g. an immutable core-dump view) still let this single step
     // succeed via the next_fp/next_pc outputs, they just can't chain further
     // through this same tier.
-    std::ignore = reg_ctx.write_raw(fp_reg, &saved_fp, ptr_size);
-    std::ignore = reg_ctx.write_raw(AbiTraits::ra_reg, &saved_ra, ptr_size);
+    std::ignore = reg_ctx.write_raw(fp_reg, reloco::from_ref(saved_fp).as_bytes().first(ptr_size));
+    std::ignore = reg_ctx.write_raw(AbiTraits::ra_reg, reloco::from_ref(saved_ra).as_bytes().first(ptr_size));
 
     next_fp = static_cast<uintptr_t>(saved_fp);
     next_pc = AbiTraits::normalize_pc(static_cast<uintptr_t>(saved_ra));

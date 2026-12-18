@@ -11,7 +11,6 @@
 #endif
 
 #include <cstdint>
-#include <cstring>
 #include <type_traits>
 #include <ucontext.h>
 
@@ -28,19 +27,18 @@ namespace microfmt::detail {
  * Supports Linux and FreeBSD across x86, x86_64, ARM, AArch64, and RISC-V.
  * @p out_value may be any size from 1 up to `sizeof(uint64_t)` bytes: the
  * full register value is always read into a 64-bit temporary first, then
- * only the low @p value_size bytes are copied out, so 32-bit-register
+ * only the low @p out_value.size() bytes are copied out, so 32-bit-register
  * architectures (x86, ARM32, RISC-V32) can be read with a native-width
  * `uint32_t` (or narrower) destination without truncation surprises on
  * little-endian targets. Unsupported register indices, architectures/OSes,
- * or an oversized @p value_size return `false` without touching
+ * or an oversized @p out_value return `false` without touching
  * @p out_value.
  */
-inline bool ucontext_read_register(const void *ctx, address_space_ref, uint32_t dwarf_reg_index, void *out_value,
-                                   size_t value_size) noexcept {
-  if (!ctx || !out_value || value_size == 0 || value_size > sizeof(uint64_t))
+inline bool ucontext_read_register(const ucontext_t &uc, address_space_ref, uint32_t dwarf_reg_index,
+                                   span<std::byte> out_value) noexcept {
+  if (out_value.empty() || out_value.size() > sizeof(uint64_t))
     return false;
 
-  const auto &uc = *static_cast<const ucontext_t *>(ctx);
   uint64_t value = 0;
   bool found = false;
 
@@ -463,7 +461,7 @@ inline bool ucontext_read_register(const void *ctx, address_space_ref, uint32_t 
   if (!found)
     return false;
 
-  std::memcpy(out_value, &value, value_size);
+  out_value.copy_from(reloco::from_ref(value).as_bytes().first(out_value.size()));
 
   return true;
 }
@@ -478,18 +476,16 @@ inline bool ucontext_read_register(const void *ctx, address_space_ref, uint32_t 
  * temporary before truncating to the target register's native width, so
  * 32-bit-register architectures can be written from a native-width
  * `uint32_t` (or narrower) source. Unsupported register indices,
- * architectures/OSes, or an oversized @p value_size return `false` without
- * modifying @p ctx.
+ * architectures/OSes, or an oversized @p out_value return `false` without
+ * modifying @p uc.
  */
-inline bool ucontext_write_register(void *ctx, address_space_ref, uint32_t dwarf_reg_index, const void *in_value,
-                                    size_t value_size) noexcept {
-  if (!ctx || !in_value || value_size == 0 || value_size > sizeof(uint64_t))
+inline bool ucontext_write_register(ucontext_t &uc, address_space_ref, uint32_t dwarf_reg_index,
+                                    span<const std::byte> in_value) noexcept {
+  if (in_value.empty() || in_value.size() > sizeof(uint64_t))
     return false;
 
   uint64_t value = 0;
-
-  std::memcpy(&value, in_value, value_size);
-  auto &uc = *static_cast<ucontext_t *>(ctx);
+  reloco::from_ref(value).as_writable_bytes().first(in_value.size()).copy_from(in_value);
 
   bool found = false;
 

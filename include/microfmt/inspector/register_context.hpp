@@ -10,8 +10,10 @@
 #include "dwarf_registers.hpp"
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <memory>
-#include <cstring>
+#include <reloco/optional.hpp>
+#include <reloco/static_ref.hpp>
 #include <type_traits>
 #include <utility>
 
@@ -21,8 +23,14 @@ namespace microfmt {
  * @brief Static customization point for a register-context provider.
  *
  * A specialization declares `context_type` and may provide `read_register`
- * and/or `write_register`. Read operations receive
- * `value_ref<const context_type>`; writes receive `value_ref<context_type>`.
+ * and/or `write_register`:
+ *
+ * @code
+ * static bool read_register(const context_type &, address_space_ref, uint32_t index, span<std::byte> out) noexcept;
+ * static bool write_register(context_type &, address_space_ref, uint32_t index, span<const std::byte> in) noexcept;
+ * @endcode
+ *
+ * The span is the caller's value: a read fills it, a write takes it. Its size is the value's width.
  */
 template <typename Tag> struct register_context_traits;
 
@@ -42,8 +50,8 @@ template <typename State, auto Read> struct register_context_traits<read_only_re
   using context_type = State;
 
   static bool read_register(const context_type &context, address_space_ref space, uint32_t index,
-                            void *destination, size_t size) noexcept {
-    return Read(std::addressof(context), space, index, destination, size);
+                            span<std::byte> destination) noexcept {
+    return Read(context, space, index, destination);
   }
 };
 
@@ -51,8 +59,8 @@ template <typename State, auto Write> struct register_context_traits<write_only_
   using context_type = State;
 
   static bool write_register(context_type &context, address_space_ref space, uint32_t index,
-                             const void *source, size_t size) noexcept {
-    return Write(std::addressof(context), space, index, source, size);
+                             span<const std::byte> source) noexcept {
+    return Write(context, space, index, source);
   }
 };
 
@@ -61,13 +69,13 @@ struct register_context_traits<read_write_register_context_tag<State, Read, Writ
   using context_type = State;
 
   static bool read_register(const context_type &context, address_space_ref space, uint32_t index,
-                            void *destination, size_t size) noexcept {
-    return Read(std::addressof(context), space, index, destination, size);
+                            span<std::byte> destination) noexcept {
+    return Read(context, space, index, destination);
   }
 
   static bool write_register(context_type &context, address_space_ref space, uint32_t index,
-                             const void *source, size_t size) noexcept {
-    return Write(std::addressof(context), space, index, source, size);
+                             span<const std::byte> source) noexcept {
+    return Write(context, space, index, source);
   }
 };
 
@@ -80,7 +88,7 @@ struct has_register_context_read<
     Tag,
     std::void_t<decltype(register_context_traits<Tag>::read_register(
         std::declval<const typename register_context_traits<Tag>::context_type &>(),
-        std::declval<address_space_ref>(), std::declval<uint32_t>(), std::declval<void *>(), std::declval<size_t>()))>>
+        std::declval<address_space_ref>(), std::declval<uint32_t>(), std::declval<span<std::byte>>()))>>
     : std::true_type {};
 
 template <typename Tag, typename = void> struct has_register_context_write : std::false_type {};
@@ -90,7 +98,7 @@ struct has_register_context_write<Tag,
                                   std::void_t<decltype(register_context_traits<Tag>::write_register(
                                       std::declval<typename register_context_traits<Tag>::context_type &>(),
                                       std::declval<address_space_ref>(), std::declval<uint32_t>(),
-                                      std::declval<const void *>(), std::declval<size_t>()))>> : std::true_type {};
+                                      std::declval<span<const std::byte>>()))>> : std::true_type {};
 
 template <typename State, typename... FieldTraits> struct mapped_register_context_tag {};
 
@@ -109,96 +117,96 @@ public:
   constexpr register_context_ref(Tag, State &state RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS,
                                  address_space_ref space RELOCO_LIFETIMEBOUND,
                                  span<std::byte> scratch RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept
-      : state_(&state), mutable_state_(&state), vtable_(&s_vtable<Tag>), space_(space), scratch_(scratch) {}
+      : state_(&state), mutable_state_(&state), vtable_(reloco::static_ptr<const vtable>::of<s_vtable<Tag>>()),
+        space_(space), scratch_(scratch) {}
 
   template <typename Tag, typename State, typename Traits = register_context_traits<Tag>,
             std::enable_if_t<std::is_convertible_v<const State *, const typename Traits::context_type *>, int> = 0>
   constexpr register_context_ref(Tag, const State &state RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS,
                                  address_space_ref space RELOCO_LIFETIMEBOUND,
                                  span<std::byte> scratch RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept
-      : state_(&state), vtable_(&s_vtable<Tag>), space_(space), scratch_(scratch) {}
+      : state_(&state), vtable_(reloco::static_ptr<const vtable>::of<s_vtable<Tag>>()), space_(space),
+        scratch_(scratch) {}
 
   template <typename Tag, typename State, std::enable_if_t<!std::is_lvalue_reference_v<State>, int> = 0>
   constexpr register_context_ref(Tag, State &&, address_space_ref, span<std::byte>) = delete;
 
   [[nodiscard]] constexpr bool is_null() const noexcept {
-    return !state_ || vtable_ == nullptr || (vtable_->read_register == nullptr && vtable_->write_register == nullptr);
+    return !state_ || !vtable_ || (vtable_->read_register == nullptr && vtable_->write_register == nullptr);
   }
 
   [[nodiscard]] constexpr explicit operator bool() const noexcept { return !is_null(); }
 
   /**
-   * @brief Reads a register directly into a typed integer or float variable.
+   * @brief Reads a register directly into a typed integer or float variable (any type valid for every bit pattern,
+   * `reloco::is_from_bytes_v`).
    */
   template <typename T> [[nodiscard]] bool read(uint32_t dwarf_reg_index, T &out_value) const noexcept {
-    if (vtable_ == nullptr || vtable_->read_register == nullptr)
-      return false;
-    return vtable_->read_register(state_.get(), space_, dwarf_reg_index, &out_value, sizeof(T));
+    return read_raw(dwarf_reg_index, reloco::bytes_of_mut(out_value));
   }
 
   /**
-   * @brief Reads raw register bytes into a buffer.
+   * @brief Reads raw register bytes into @p destination; its size is the width read.
    */
-  [[nodiscard]] bool read_raw(uint32_t dwarf_reg_index, void *dest, size_t size) const noexcept {
-    if (vtable_ == nullptr || vtable_->read_register == nullptr)
+  [[nodiscard]] bool read_raw(uint32_t dwarf_reg_index, span<std::byte> destination) const noexcept {
+    if (!vtable_ || vtable_->read_register == nullptr)
       return false;
-    return vtable_->read_register(state_.get(), space_, dwarf_reg_index, dest, size);
+    return vtable_->read_register(state_.get(), space_, dwarf_reg_index, destination);
   }
 
   /**
    * @brief Writes a typed value into a register by its DWARF index.
    */
   template <typename T> [[nodiscard]] bool write(uint32_t dwarf_reg_index, const T &value) const noexcept {
-    if (vtable_ == nullptr || vtable_->write_register == nullptr)
-      return false;
-    if (!mutable_state_)
-      return false;
-    return vtable_->write_register(mutable_state_.get(), space_, dwarf_reg_index, &value, sizeof(T));
+    return write_raw(dwarf_reg_index, reloco::from_ref(value).as_bytes());
   }
 
   /**
-   * @brief Writes raw bytes from a source buffer into a register.
+   * @brief Writes raw bytes from @p source into a register; its size is the width written.
    */
-  [[nodiscard]] bool write_raw(uint32_t dwarf_reg_index, const void *src, size_t size) const noexcept {
-    if (vtable_ == nullptr || vtable_->write_register == nullptr)
+  [[nodiscard]] bool write_raw(uint32_t dwarf_reg_index, span<const std::byte> source) const noexcept {
+    if (!vtable_ || vtable_->write_register == nullptr)
       return false;
     if (!mutable_state_)
       return false;
-    return vtable_->write_register(mutable_state_.get(), space_, dwarf_reg_index, src, size);
+    return vtable_->write_register(mutable_state_.get(), space_, dwarf_reg_index, source);
   }
 
   [[nodiscard]] constexpr address_space_ref space() const noexcept { return space_; }
   [[nodiscard]] constexpr span<std::byte> scratch() const noexcept RELOCO_LIFETIMEBOUND { return scratch_; }
 
 private:
+  // Each entry reads its state as the context type of the Tag it was made for; only the constructors pair them.
   struct vtable {
-    bool (*read_register)(const void *, address_space_ref, uint32_t, void *, size_t) noexcept = nullptr;
-    bool (*write_register)(void *, address_space_ref, uint32_t, const void *, size_t) noexcept = nullptr;
+    bool (*read_register)(const void *, address_space_ref, uint32_t, span<std::byte>) noexcept = nullptr;
+    bool (*write_register)(void *, address_space_ref, uint32_t, span<const std::byte>) noexcept = nullptr;
   };
 
   template <typename Tag> [[nodiscard]] static constexpr auto read_entry() noexcept {
     if constexpr (detail::has_register_context_read<Tag>::value) {
-      return +[](const void *state, address_space_ref space, uint32_t index, void *destination, size_t size) noexcept {
+      return +[](const void *state, address_space_ref space, uint32_t index, span<std::byte> destination) noexcept {
         using context_type = typename register_context_traits<Tag>::context_type;
-        const auto &context = *static_cast<const context_type *>(state);
-        return register_context_traits<Tag>::read_register(context, space, index,
-                                                           destination, size);
+        RELOCO_UNSAFE("the constructors store this entry only beside the address of a Tag context") {
+          const auto &context = *static_cast<const context_type *>(state);
+          return register_context_traits<Tag>::read_register(context, space, index, destination);
+        }
       };
     } else {
-      return static_cast<bool (*)(const void *, address_space_ref, uint32_t, void *, size_t) noexcept>(nullptr);
+      return static_cast<bool (*)(const void *, address_space_ref, uint32_t, span<std::byte>) noexcept>(nullptr);
     }
   }
 
   template <typename Tag> [[nodiscard]] static constexpr auto write_entry() noexcept {
     if constexpr (detail::has_register_context_write<Tag>::value) {
-      return +[](void *state, address_space_ref space, uint32_t index, const void *source, size_t size) noexcept {
+      return +[](void *state, address_space_ref space, uint32_t index, span<const std::byte> source) noexcept {
         using context_type = typename register_context_traits<Tag>::context_type;
-        auto &context = *static_cast<context_type *>(state);
-        return register_context_traits<Tag>::write_register(context, space, index, source,
-                                                            size);
+        RELOCO_UNSAFE("the constructors store this entry only beside the address of a mutable Tag context") {
+          auto &context = *static_cast<context_type *>(state);
+          return register_context_traits<Tag>::write_register(context, space, index, source);
+        }
       };
     } else {
-      return static_cast<bool (*)(void *, address_space_ref, uint32_t, const void *, size_t) noexcept>(nullptr);
+      return static_cast<bool (*)(void *, address_space_ref, uint32_t, span<const std::byte>) noexcept>(nullptr);
     }
   }
 
@@ -206,7 +214,7 @@ private:
 
   value_ptr<const void> state_{};
   value_ptr<void> mutable_state_{};
-  const vtable *vtable_{nullptr};
+  reloco::static_ptr<const vtable> vtable_{};
   address_space_ref space_{};
   span<std::byte> scratch_{};
 };
@@ -448,7 +456,7 @@ public:
                                       address_space_ref space RELOCO_LIFETIMEBOUND,
                                       span<std::byte> scratch RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS,
                                       register_context_ref fallback RELOCO_LIFETIMEBOUND = {}) noexcept
-      : state_(state), mutable_state_(&state), space_(space), scratch_(scratch), fallback_(fallback) {}
+      : state_(state), mutable_state_(std::ref(state)), space_(space), scratch_(scratch), fallback_(fallback) {}
 
   constexpr register_context_ref_with(const State &state RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS,
                                       address_space_ref space RELOCO_LIFETIMEBOUND,
@@ -477,78 +485,84 @@ public:
 
 private:
   template <typename Field>
-  [[nodiscard]] bool try_read(uint32_t index, void *destination, size_t size, bool &handled) const noexcept {
+  [[nodiscard]] bool try_read(uint32_t index, span<std::byte> destination, bool &handled) const noexcept {
     if (handled || !Field::matches(index))
       return false;
 
     handled = true;
-    if (destination == nullptr || size != sizeof(typename Field::value_type))
+    if (destination.size() != sizeof(typename Field::value_type))
       return false;
 
     if constexpr (detail::has_register_field_read<Field, State>::value) {
       typename Field::value_type value{};
-      if (!Field::read(*state_, space_, index, value))
+      if (!Field::read(state_.get(), space_, index, value))
         return false;
-      std::memcpy(destination, &value, sizeof(value));
+      destination.copy_from(reloco::from_ref(value).as_bytes());
       return true;
     } else {
-      const auto *value = Field::get(*state_, index);
+      const auto *value = Field::get(state_.get(), index);
       if (!value)
         return false;
-      std::memcpy(destination, value, sizeof(*value));
+      RELOCO_UNSAFE("a field's get returns null (checked above) or the address of a value inside the state, which "
+                    "this object borrows") {
+        destination.copy_from(reloco::from_ref(*value).as_bytes());
+      }
       return true;
     }
   }
 
   template <typename Field>
-  [[nodiscard]] bool try_write(uint32_t index, const void *source, size_t size, bool &handled) noexcept {
+  [[nodiscard]] bool try_write(uint32_t index, span<const std::byte> source, bool &handled) noexcept {
     if (handled || !Field::matches(index))
       return false;
 
     handled = true;
-    if (!mutable_state_ || source == nullptr || size != sizeof(typename Field::value_type))
+    if (!mutable_state_ || source.size() != sizeof(typename Field::value_type))
       return false;
 
     if constexpr (detail::has_register_field_write<Field, State>::value) {
       typename Field::value_type value{};
-      std::memcpy(&value, source, sizeof(value));
-      return Field::write(*mutable_state_, space_, index, value);
+      reloco::from_ref(value).as_writable_bytes().copy_from(source);
+      return Field::write(mutable_state_->get(), space_, index, value);
     } else if constexpr (detail::has_mutable_register_field_get<Field, State>::value) {
-      auto *value = Field::get(*mutable_state_, index);
+      auto *value = Field::get(mutable_state_->get(), index);
       if (!value)
         return false;
-      std::memcpy(value, source, sizeof(*value));
+      RELOCO_UNSAFE("a field's get returns null (checked above) or the address of a value inside the state, which "
+                    "this object borrows mutably; a register value is trivially copyable (asserted by the field)") {
+        reloco::from_ref(*value).as_writable_bytes().copy_from(source);
+      }
       return true;
     } else {
       return false;
     }
   }
 
-  [[nodiscard]] bool read(uint32_t index, void *destination, size_t size) const noexcept {
+  [[nodiscard]] bool read(uint32_t index, span<std::byte> destination) const noexcept {
     bool handled = false;
     bool result = false;
     using expand = int[];
     static_cast<void>(
-        expand{0, (handled ? 0 : (result = try_read<FieldTraits>(index, destination, size, handled), 0))...});
+        expand{0, (handled ? 0 : (result = try_read<FieldTraits>(index, destination, handled), 0))...});
     if (handled)
       return result;
-    return fallback_.read_raw(index, destination, size);
+    return fallback_.read_raw(index, destination);
   }
 
-  [[nodiscard]] bool write(uint32_t index, const void *source, size_t size) noexcept {
+  [[nodiscard]] bool write(uint32_t index, span<const std::byte> source) noexcept {
     bool handled = false;
     bool result = false;
     using expand = int[];
-    static_cast<void>(expand{0, (handled ? 0 : (result = try_write<FieldTraits>(index, source, size, handled), 0))...});
+    static_cast<void>(expand{0, (handled ? 0 : (result = try_write<FieldTraits>(index, source, handled), 0))...});
     if (handled)
       return result;
-    return fallback_.write_raw(index, source, size);
+    return fallback_.write_raw(index, source);
   }
 
   friend struct register_context_traits<detail::mapped_register_context_tag<State, FieldTraits...>>;
 
-  value_ref<const State> state_;
-  value_ptr<State> mutable_state_;
+  std::reference_wrapper<const State> state_;
+  reloco::optional<std::reference_wrapper<State>> mutable_state_{};
   address_space_ref space_;
   span<std::byte> scratch_;
   register_context_ref fallback_;
@@ -558,14 +572,14 @@ template <typename State, typename... FieldTraits>
 struct register_context_traits<detail::mapped_register_context_tag<State, FieldTraits...>> {
   using context_type = register_context_ref_with<State, FieldTraits...>;
 
-  static bool read_register(const context_type &context, address_space_ref, uint32_t index, void *destination,
-                            size_t size) noexcept {
-    return context.read(index, destination, size);
+  static bool read_register(const context_type &context, address_space_ref, uint32_t index,
+                            span<std::byte> destination) noexcept {
+    return context.read(index, destination);
   }
 
-  static bool write_register(context_type &context, address_space_ref, uint32_t index, const void *source,
-                             size_t size) noexcept {
-    return context.write(index, source, size);
+  static bool write_register(context_type &context, address_space_ref, uint32_t index,
+                             span<const std::byte> source) noexcept {
+    return context.write(index, source);
   }
 };
 

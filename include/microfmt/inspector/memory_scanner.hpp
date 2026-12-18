@@ -146,7 +146,7 @@ public:
     if (reg_ctx) {
       for (const auto &reg_desc : AbiTraits::register_traits::address_registers()) {
         typename AbiTraits::register_type reg_val = 0;
-        if (reg_ctx.read_raw(reg_desc.index, &reg_val, sizeof(reg_val)) && reg_val != 0) {
+        if (reg_ctx.read(reg_desc.index, reg_val) && reg_val != 0) {
           microfmt::format_to(out, "[{}] -> ", reg_desc.name);
           process_address(space, classifier, index++, static_cast<uintptr_t>(reg_val), context, out);
         }

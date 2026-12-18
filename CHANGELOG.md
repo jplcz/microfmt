@@ -20,7 +20,12 @@ microfmt is being ported to reloco's Rust-style memory safety (checked by reloco
   `property_entry::of`; tasks list threads through `thread_source`.
 - Breaking: memory-pattern value scanners need `RELOCO_FROM_BYTES` types; dependent predicates are
   `reloco::function_ref`.
+- Breaking: register contexts take byte spans: `read_register`/`write_register` receive the typed state and a
+  `span<std::byte>` / `span<const std::byte>`; `read_raw`/`write_raw` take one span instead of pointer and size.
 - `pmr::arena_sink` stores its text in a `std::pmr::vector`.
+- `memory_buffer<N>` is built on `reloco::sso_vector<char, N>`: its iterators are reloco's checked iterators, and
+  `detail::memory_buffer_base` is gone.
+- GDB/LLDB printers follow the new `memory_buffer`, `buffer_sink`, `c_string_sink` and `c_string_span_sink` layouts.
 
 ### Removed
 

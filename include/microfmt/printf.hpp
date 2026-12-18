@@ -21,7 +21,10 @@
 #include <cstddef>
 #include <cstdint>
 #include <iterator>
+#include <memory>
 #include <reloco/span.hpp>
+#include <reloco/static_ref.hpp>
+#include <reloco/value_ptr.hpp>
 #include <type_traits>
 
 namespace microfmt {
@@ -63,9 +66,12 @@ struct printf_int_value {
   unsigned bits{0};
 };
 
-struct printf_arg;
+class printf_arg;
 
-/** @brief Accessors for one canonical argument type (see @ref printf_canonical). */
+/**
+ * @brief Accessors for one canonical argument type (see @ref printf_canonical). Each reads the argument as that
+ * type: only `printf_arg::of` pairs an argument with its ops.
+ */
 struct printf_ops {
   std::uint8_t kinds;
   std::uint8_t int_bits; ///< Width in bits of an integer argument (8/16/32/64); 0 when the type is not an integer.
@@ -75,11 +81,35 @@ struct printf_ops {
   format_fn_t format_float;
 };
 
-/** @brief A borrowed argument: where it lives, how to read it, and the extent of a `char` array. */
-struct printf_arg {
-  const void *ptr;
-  const printf_ops *ops;
-  std::size_t extent; ///< Element count of a `char` array argument (the text may stop earlier, at a NUL); else 0.
+/**
+ * @brief A borrowed argument: where it lives, how to read it, and the extent of a `char` array.
+ *
+ * Made only by `of`, which pairs the argument's address with the ops of its canonical type, so the ops may read it
+ * as that type.
+ */
+class RELOCO_POINTER printf_arg {
+public:
+  /** @brief Borrows @p value. */
+  template <typename T> [[nodiscard]] static printf_arg of(const T &value RELOCO_LIFETIMEBOUND) noexcept;
+
+  /** @brief How the argument is read. */
+  [[nodiscard]] const printf_ops &ops() const noexcept { return ops_.get(); }
+
+  /** @brief Element count of a `char` array argument (the text may stop earlier, at a NUL); else 0. */
+  [[nodiscard]] std::size_t extent() const noexcept { return extent_; }
+
+  /** @brief The argument's address: its ops read it as the canonical type `of` was given. */
+  [[nodiscard]] const void *erased() const noexcept { return value_.get(); }
+
+private:
+  RELOCO_UNSAFE("callers pass the ops of the canonical type of the object at value")
+  printf_arg(const void *value RELOCO_LIFETIMEBOUND, reloco::static_ref<const printf_ops> ops,
+             std::size_t extent) noexcept
+      : value_(value), ops_(ops), extent_(extent) {}
+
+  value_ptr<const void> value_;
+  reloco::static_ref<const printf_ops> ops_;
+  std::size_t extent_;
 };
 
 /** Marker for `char` array arguments; the accessor reads the extent from @ref printf_arg instead of a template. */
@@ -122,17 +152,24 @@ struct printf_ops_common {
   MICROFMT_API static microfmt::string_view char_array_text(const printf_arg &a) noexcept;
 
   static microfmt::string_view cstr_text(const printf_arg &a) noexcept {
-    const char *s = *static_cast<const char *const *>(a.ptr);
-    return s == nullptr ? microfmt::string_view("(null)") : microfmt::string_view(s);
+    RELOCO_UNSAFE("printf_arg::of pairs these ops only with a const char *; as with C's %s, it is null or a "
+                  "NUL-terminated string (a literal, or one unsafe code vouched for), alive for the call") {
+      const char *s = *static_cast<const char *const *>(a.erased());
+      return s == nullptr ? microfmt::string_view("(null)") : microfmt::string_view(s);
+    }
   }
 
   // Only the address of a pointer is ever printed.
   static std::uintptr_t cstr_address(const printf_arg &a) noexcept {
-    return reinterpret_cast<std::uintptr_t>(*static_cast<const char *const *>(a.ptr));
+    RELOCO_UNSAFE("printf_arg::of pairs these ops only with a const char *; only its address is read") {
+      return reinterpret_cast<std::uintptr_t>(*static_cast<const char *const *>(a.erased()));
+    }
   }
 
   static std::uintptr_t void_ptr_address(const printf_arg &a) noexcept {
-    return reinterpret_cast<std::uintptr_t>(*static_cast<const void *const *>(a.ptr));
+    RELOCO_UNSAFE("printf_arg::of pairs these ops only with a const void *; only its address is read") {
+      return reinterpret_cast<std::uintptr_t>(*static_cast<const void *const *>(a.erased()));
+    }
   }
 
   static std::uintptr_t null_address(const printf_arg &) noexcept { return 0; }
@@ -162,11 +199,15 @@ private:
                                          std::is_convertible_v<const T &, microfmt::string_view>;
 
   static microfmt::string_view string_thunk(const printf_arg &a) noexcept {
-    return static_cast<microfmt::string_view>(*static_cast<const T *>(a.ptr));
+    RELOCO_UNSAFE("printf_arg::of pairs these ops only with a T") {
+      return static_cast<microfmt::string_view>(*static_cast<const T *>(a.erased()));
+    }
   }
 
   static std::uintptr_t fn_ptr_thunk(const printf_arg &a) noexcept {
-    return reinterpret_cast<std::uintptr_t>(*static_cast<const T *>(a.ptr));
+    RELOCO_UNSAFE("printf_arg::of pairs these ops only with a T; only the function's address is read") {
+      return reinterpret_cast<std::uintptr_t>(*static_cast<const T *>(a.erased()));
+    }
   }
 
   static constexpr printf_ops make() noexcept {
@@ -203,26 +244,29 @@ public:
     }
   }
 
-  [[nodiscard]] static constexpr const printf_ops *get() noexcept {
+  [[nodiscard]] static constexpr reloco::static_ref<const printf_ops> get() noexcept {
+    using ref = reloco::static_ref<const printf_ops>;
     if constexpr (std::is_same_v<T, bool>) {
-      return &printf_bool_ops;
+      return ref::of<printf_bool_ops>();
     } else if constexpr (std::is_same_v<T, printf_char_array>) {
-      return &printf_char_array_ops;
+      return ref::of<printf_char_array_ops>();
     } else if constexpr (std::is_same_v<T, const char *>) {
-      return &printf_cstr_ops;
+      return ref::of<printf_cstr_ops>();
     } else if constexpr (std::is_same_v<T, const void *>) {
-      return &printf_void_ptr_ops;
+      return ref::of<printf_void_ptr_ops>();
     } else if constexpr (std::is_null_pointer_v<T>) {
-      return &printf_nullptr_ops;
+      return ref::of<printf_nullptr_ops>();
     } else {
-      return &own;
+      return ref::of<own>();
     }
   }
 };
 
-template <typename T> [[nodiscard]] inline printf_arg make_printf_arg(const T &value RELOCO_LIFETIMEBOUND) noexcept {
+template <typename T> printf_arg printf_arg::of(const T &value RELOCO_LIFETIMEBOUND) noexcept {
   constexpr std::size_t extent = std::is_array_v<T> ? std::extent_v<T> : 0;
-  return printf_arg{static_cast<const void *>(&value), printf_ops_for<printf_canonical_t<T>>::get(), extent};
+  RELOCO_UNSAFE("the ops are those of T's canonical type, which every T converts to as printf_canonical maps it") {
+    return printf_arg(std::addressof(value), printf_ops_for<printf_canonical_t<T>>::get(), extent);
+  }
 }
 
 /** @brief One parsed `%...` conversion. */
@@ -485,7 +529,7 @@ RELOCO_ALWAYS_INLINE inline printf_result printf_to(const sink &out, microfmt::s
   if constexpr (sizeof...(Args) == 0) {
     return vprintf_to(out, fmt, {});
   } else {
-    const microfmt::array<detail::printf_arg, sizeof...(Args)> table{{detail::make_printf_arg(args)...}};
+    const microfmt::array<detail::printf_arg, sizeof...(Args)> table{{detail::printf_arg::of(args)...}};
     return vprintf_to(out, fmt, reloco::span<const detail::printf_arg>(table.data(), table.size()));
   }
 }
@@ -512,7 +556,7 @@ RELOCO_ALWAYS_INLINE inline printf_result snprintf(reloco::span<char> buf, micro
   if constexpr (sizeof...(Args) == 0) {
     return vsnprintf(buf, fmt, {});
   } else {
-    const microfmt::array<detail::printf_arg, sizeof...(Args)> table{{detail::make_printf_arg(args)...}};
+    const microfmt::array<detail::printf_arg, sizeof...(Args)> table{{detail::printf_arg::of(args)...}};
     return vsnprintf(buf, fmt, reloco::span<const detail::printf_arg>(table.data(), table.size()));
   }
 }

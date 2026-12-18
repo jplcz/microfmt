@@ -62,7 +62,7 @@ template <> struct formatter<register_context_view<x86_64_abi_traits>> {
 
     const auto format_registers = [&reg_ctx, &val, &out, &printed](const auto &registers) noexcept {
       for (const auto &reg : registers) {
-        if (!reg_ctx.read_raw(reg.index, &val, sizeof(val)))
+        if (!reg_ctx.read(reg.index, val))
           continue;
         detail::write_register_separator(out, printed, 2);
         microfmt::format_to(out, "{}={:#018x}", reg.name, val);
@@ -94,7 +94,7 @@ template <> struct formatter<register_context_view<x86_abi_traits>> {
 
     const auto format_registers = [&reg_ctx, &val, &out, &printed](const auto &registers) noexcept {
       for (const auto &reg : registers) {
-        if (!reg_ctx.read_raw(reg.index, &val, sizeof(val)))
+        if (!reg_ctx.read(reg.index, val))
           continue;
         detail::write_register_separator(out, printed, 3);
         microfmt::format_to(out, "{}={:#010x}", reg.name, val);
@@ -126,7 +126,7 @@ template <> struct formatter<register_context_view<aarch64_abi_traits>> {
 
     const auto format_registers = [&reg_ctx, &val, &out, &printed](const auto &registers) noexcept {
       for (const auto &reg : registers) {
-        if (!reg_ctx.read_raw(reg.index, &val, sizeof(val)))
+        if (!reg_ctx.read(reg.index, val))
           continue;
         detail::write_register_separator(out, printed, 2);
 
@@ -163,7 +163,7 @@ template <> struct formatter<register_context_view<arm_abi_traits>> {
 
     const auto format_registers = [&reg_ctx, &val, &out, &printed](const auto &registers) noexcept {
       for (const auto &reg : registers) {
-        if (!reg_ctx.read_raw(reg.index, &val, sizeof(val)))
+        if (!reg_ctx.read(reg.index, val))
           continue;
         detail::write_register_separator(out, printed, 3);
         microfmt::format_to(out, "{}={:#010x}", reg.name, val);
@@ -195,7 +195,7 @@ template <> struct formatter<register_context_view<riscv32_abi_traits>> {
 
     const auto format_registers = [&reg_ctx, &val, &out, &printed](const auto &registers) noexcept {
       for (const auto &reg : registers) {
-        if (!reg_ctx.read_raw(reg.index, &val, sizeof(val)))
+        if (!reg_ctx.read(reg.index, val))
           continue;
         detail::write_register_separator(out, printed, 3);
         microfmt::format_to(out, "{}={:#010x}", reg.name, val);
@@ -227,7 +227,7 @@ template <> struct formatter<register_context_view<riscv64_abi_traits>> {
 
     const auto format_registers = [&reg_ctx, &val, &out, &printed](const auto &registers) noexcept {
       for (const auto &reg : registers) {
-        if (!reg_ctx.read_raw(reg.index, &val, sizeof(val)))
+        if (!reg_ctx.read(reg.index, val))
           continue;
         detail::write_register_separator(out, printed, 2);
         microfmt::format_to(out, "{}={:#018x}", reg.name, val);

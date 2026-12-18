@@ -65,22 +65,21 @@ struct demo_registers {
   uintptr_t x1;
 };
 
-bool read_demo_register(const void *opaque_state, microfmt::address_space_ref, uint32_t index, void *output,
-                        size_t size) noexcept {
-  if (!opaque_state || !output || size != sizeof(uintptr_t))
+bool read_demo_register(const demo_registers &registers, microfmt::address_space_ref, uint32_t index,
+                        microfmt::span<std::byte> output) noexcept {
+  if (output.size() != sizeof(uintptr_t))
     return false;
-  const auto &registers = *static_cast<const demo_registers *>(opaque_state);
-  const uintptr_t *value = nullptr;
+  uintptr_t value = 0;
   if (index == microfmt::dwarf::aarch64::fp)
-    value = &registers.fp;
+    value = registers.fp;
   else if (index == microfmt::dwarf::aarch64::x0)
-    value = &registers.x0;
+    value = registers.x0;
   else if (index == microfmt::dwarf::aarch64::x1)
-    value = &registers.x1;
-  if (!value)
+    value = registers.x1;
+  else
     return false;
 
-  std::memcpy(output, value, size);
+  output.copy_from(reloco::from_ref(value).as_bytes());
 
   return true;
 }

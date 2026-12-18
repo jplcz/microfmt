@@ -58,9 +58,10 @@ public:
     // Fast path: Most registers (including 512-bit AVX vectors) fit in 64 bytes.
     // We use a stack buffer to avoid touching the scratch allocator for routine lookups.
     if (byte_size <= 64) {
-      uint8_t stack_buf[64] = {};
-      if (ctx.read_raw(reg.dwarf_index, stack_buf, byte_size)) {
-        emit_hex_bytes(out, span<const uint8_t>{stack_buf, byte_size});
+      array<std::byte, 64> stack_buf{};
+      const span<std::byte> value = stack_buf.as_span().first(byte_size);
+      if (ctx.read_raw(reg.dwarf_index, value)) {
+        emit_hex_bytes(out, value);
       } else {
         emit_unavailable(out, byte_size); // Context refused to read (e.g., power-gated core)
       }
@@ -70,8 +71,9 @@ public:
     else {
       const auto scratch = ctx.scratch();
       if (byte_size <= scratch.size()) {
-        if (ctx.read_raw(reg.dwarf_index, scratch.data(), byte_size)) {
-          emit_hex_bytes(out, span<const uint8_t>{reinterpret_cast<const uint8_t *>(scratch.data()), byte_size});
+        const span<std::byte> value = scratch.first(byte_size);
+        if (ctx.read_raw(reg.dwarf_index, value)) {
+          emit_hex_bytes(out, value);
         } else {
           emit_unavailable(out, byte_size);
         }
@@ -86,8 +88,9 @@ private:
   /**
    * @brief Formats raw memory bytes into target byte-order hex (suitable for GDB).
    */
-  static void emit_hex_bytes(sink target, span<const uint8_t> data) noexcept {
-    for (uint8_t b : data) {
+  static void emit_hex_bytes(sink target, span<const std::byte> data) noexcept {
+    for (const std::byte byte : data) {
+      const auto b = std::to_integer<uint8_t>(byte);
       target.put(microfmt::detail::hex_digits_lower[(b >> 4) & 0x0F]);
       target.put(microfmt::detail::hex_digits_lower[b & 0x0F]);
     }
@@ -185,24 +188,24 @@ public:
 
     // Fast path: Use stack buffer for registers up to 64 bytes (AVX-512)
     if (byte_size <= 64) {
-      uint8_t stack_buf[64] = {};
-      const auto out_span = span<uint8_t>{stack_buf, byte_size};
+      array<std::byte, 64> stack_buf{};
+      const span<std::byte> out_span = stack_buf.as_span().first(byte_size);
 
       if (!parse_hex_to_bytes(hex_payload.substr(0, byte_size * 2), out_span)) {
         return false;
       }
-      return ctx.write_raw(reg.dwarf_index, stack_buf, byte_size);
+      return ctx.write_raw(reg.dwarf_index, out_span);
     }
     // Slow path: Fallback to context scratch buffer for massive vectors (SVE)
     else {
       const auto scratch = ctx.scratch();
       if (byte_size <= scratch.size()) {
-        const auto out_span = span<uint8_t>{reinterpret_cast<uint8_t *>(scratch.data()), byte_size};
+        const span<std::byte> out_span = scratch.first(byte_size);
 
         if (!parse_hex_to_bytes(hex_payload.substr(0, byte_size * 2), out_span)) {
           return false;
         }
-        return ctx.write_raw(reg.dwarf_index, scratch.data(), byte_size);
+        return ctx.write_raw(reg.dwarf_index, out_span);
       }
       return false; // Context scratch buffer too small
     }
@@ -212,15 +215,19 @@ private:
   /**
    * @brief Safely parses a hex string into a binary byte span.
    */
-  [[nodiscard]] static bool parse_hex_to_bytes(string_view hex, span<uint8_t> out) noexcept {
-    for (size_t i = 0; i < out.size(); ++i) {
-      const uint8_t hi = hex_char_to_val(hex[i * 2]);
-      const uint8_t lo = hex_char_to_val(hex[i * 2 + 1]);
+  [[nodiscard]] static bool parse_hex_to_bytes(string_view hex, span<std::byte> out) noexcept {
+    if (hex.size() < out.size() * 2)
+      return false;
+    size_t i = 0;
+    for (std::byte &b : out) {
+      const uint8_t hi = hex_char_to_val(hex[i]);
+      const uint8_t lo = hex_char_to_val(hex[i + 1]);
+      i += 2;
 
       if (hi == 0xFF || lo == 0xFF) {
         return false; // Invalid hex character encountered
       }
-      out[i] = static_cast<uint8_t>((hi << 4) | lo);
+      b = static_cast<std::byte>((hi << 4) | lo);
     }
     return true;
   }

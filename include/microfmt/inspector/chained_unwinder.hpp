@@ -95,8 +95,8 @@ template <typename AbiTraits> struct frame_unwinder_traits<chained_unwinder_tag<
     // next_fp/next_pc, it just can't chain further through this tier).
     const auto fp_value = static_cast<typename AbiTraits::register_type>(next_fp);
     const auto ra_value = static_cast<typename AbiTraits::register_type>(next_pc);
-    std::ignore = reg_ctx.write_raw(resolve_fp_register<AbiTraits>(reg_ctx), &fp_value, AbiTraits::pointer_size);
-    std::ignore = reg_ctx.write_raw(AbiTraits::ra_reg, &ra_value, AbiTraits::pointer_size);
+    std::ignore = reg_ctx.write_raw(resolve_fp_register<AbiTraits>(reg_ctx), reloco::from_ref(fp_value).as_bytes().first(AbiTraits::pointer_size));
+    std::ignore = reg_ctx.write_raw(AbiTraits::ra_reg, reloco::from_ref(ra_value).as_bytes().first(AbiTraits::pointer_size));
 
     return true;
   }

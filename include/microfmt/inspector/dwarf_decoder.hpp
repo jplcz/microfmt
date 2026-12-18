@@ -639,7 +639,7 @@ public:
     // 1. SELECTIVE REGISTER ACCESS: Read the CFA base register from the
     // register context
     register_type cfa_base_val = 0;
-    if (!reg_ctx.read_raw(state.cfa_reg, &cfa_base_val, AbiTraits::pointer_size)) {
+    if (!reg_ctx.read_raw(state.cfa_reg, reloco::bytes_of_mut(cfa_base_val).first(AbiTraits::pointer_size))) {
       return false;
     }
     uintptr_t cfa = static_cast<uintptr_t>(cfa_base_val) + static_cast<uintptr_t>(state.cfa_offset);
@@ -652,7 +652,7 @@ public:
     } else if (state.fp_loc.type == reg_rule_type::from_register) {
       // SELECTIVE REGISTER ACCESS: Query source register directly via register
       // accessor
-      std::ignore = reg_ctx.read_raw(static_cast<uint32_t>(state.fp_loc.value), &saved_fp, AbiTraits::pointer_size);
+      std::ignore = reg_ctx.read_raw(static_cast<uint32_t>(state.fp_loc.value), reloco::bytes_of_mut(saved_fp).first(AbiTraits::pointer_size));
     }
 
     // 3. Resolve saved Return Address (RA)
@@ -664,7 +664,7 @@ public:
     } else if (state.ra_loc.type == reg_rule_type::from_register) {
       // SELECTIVE REGISTER ACCESS: Query source register directly via register
       // accessor
-      if (!reg_ctx.read_raw(static_cast<uint32_t>(state.ra_loc.value), &saved_ra, AbiTraits::pointer_size))
+      if (!reg_ctx.read_raw(static_cast<uint32_t>(state.ra_loc.value), reloco::bytes_of_mut(saved_ra).first(AbiTraits::pointer_size)))
         return false;
     }
 
@@ -681,9 +681,9 @@ public:
     // read-only register contexts still let this single step succeed via
     // out_fp/out_pc, they just can't chain further through this tier.
     auto cfa_reg_val = static_cast<register_type>(cfa);
-    std::ignore = reg_ctx.write_raw(AbiTraits::sp_reg, &cfa_reg_val, AbiTraits::pointer_size);
-    std::ignore = reg_ctx.write_raw(AbiTraits::fp_reg, &saved_fp, AbiTraits::pointer_size);
-    std::ignore = reg_ctx.write_raw(AbiTraits::ra_reg, &saved_ra, AbiTraits::pointer_size);
+    std::ignore = reg_ctx.write_raw(AbiTraits::sp_reg, reloco::from_ref(cfa_reg_val).as_bytes().first(AbiTraits::pointer_size));
+    std::ignore = reg_ctx.write_raw(AbiTraits::fp_reg, reloco::from_ref(saved_fp).as_bytes().first(AbiTraits::pointer_size));
+    std::ignore = reg_ctx.write_raw(AbiTraits::ra_reg, reloco::from_ref(saved_ra).as_bytes().first(AbiTraits::pointer_size));
 
     return true;
   }

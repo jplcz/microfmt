@@ -28,7 +28,7 @@ inline void set_caller_thumb_state(register_context_ref reg_ctx, uint32_t thumb)
   if (!reg_ctx.read(dwarf::arm32::cpsr, cpsr))
     return;
   cpsr = (thumb != 0U) ? (cpsr | 0x20U) : (cpsr & ~0x20U);
-  (void)reg_ctx.write_raw(dwarf::arm32::cpsr, &cpsr, sizeof(cpsr));
+  (void)reg_ctx.write(dwarf::arm32::cpsr, cpsr);
 }
 
 // ============================================================================
@@ -113,9 +113,9 @@ template <typename AbiTraits> struct frame_unwinder_traits<arm_exidx_unwinder_ta
     // never explicitly restores it (see below).
     typename AbiTraits::register_type current_sp = 0;
     typename AbiTraits::register_type return_lr = 0;
-    if (!reg_ctx.read_raw(AbiTraits::sp_reg, &current_sp, AbiTraits::pointer_size))
+    if (!reg_ctx.read_raw(AbiTraits::sp_reg, reloco::bytes_of_mut(current_sp).first(AbiTraits::pointer_size)))
       return false;
-    if (!reg_ctx.read_raw(AbiTraits::ra_reg, &return_lr, AbiTraits::pointer_size))
+    if (!reg_ctx.read_raw(AbiTraits::ra_reg, reloco::bytes_of_mut(return_lr).first(AbiTraits::pointer_size)))
       return false;
 
     uintptr_t fault_pc = AbiTraits::normalize_pc(current_pc);
@@ -189,11 +189,11 @@ template <typename AbiTraits> struct frame_unwinder_traits<arm_exidx_unwinder_ta
       return false;
 
     const auto updated_sp = static_cast<typename AbiTraits::register_type>(virtual_sp);
-    if (!reg_ctx.write_raw(AbiTraits::sp_reg, &updated_sp, AbiTraits::pointer_size))
+    if (!reg_ctx.write_raw(AbiTraits::sp_reg, reloco::from_ref(updated_sp).as_bytes().first(AbiTraits::pointer_size)))
       return false;
 
     typename AbiTraits::register_type updated_lr = 0;
-    if (!reg_ctx.read_raw(AbiTraits::ra_reg, &updated_lr, AbiTraits::pointer_size))
+    if (!reg_ctx.read_raw(AbiTraits::ra_reg, reloco::bytes_of_mut(updated_lr).first(AbiTraits::pointer_size)))
       return false;
 
     // The popped return address carries the caller's instruction set in bit 0
@@ -206,7 +206,7 @@ template <typename AbiTraits> struct frame_unwinder_traits<arm_exidx_unwinder_ta
     // assuming R11, so Thumb-compiled frames report the correct value.
     const uint32_t fp_reg = resolve_fp_register<AbiTraits>(reg_ctx);
     typename AbiTraits::register_type updated_fp = 0;
-    if (!reg_ctx.read_raw(fp_reg, &updated_fp, AbiTraits::pointer_size)) {
+    if (!reg_ctx.read_raw(fp_reg, reloco::bytes_of_mut(updated_fp).first(AbiTraits::pointer_size))) {
       updated_fp = updated_sp;
     }
 
