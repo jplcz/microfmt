@@ -4,10 +4,9 @@ SPDX-FileCopyrightText: 2026 Jarosław Pelczar <jarek@jpelczar.com>
 SPDX-License-Identifier: BSD-2-Clause
 -->
 
-# Presentation and compatibility
+# Presentation
 
-These headers change presentation without changing source ownership, or expose
-microfmt through a compatibility API.
+These headers change presentation without changing source ownership.
 
 ## `ansi.hpp`
 
@@ -45,28 +44,6 @@ microfmt::format_to(out, "{:*^12q}", microfmt::pad("ready", 12));
 
 Factory settings provide the defaults; replacement-field flags can override
 them. See `examples/styled_demo.cpp`.
-
-## `fmt.hpp`
-
-This header provides a lightweight `{fmt}`-style namespace backed by
-microfmt:
-
-* `fmt::format` and `fmt::format_to`;
-* `fmt::format_to_n`;
-* `fmt::print` and `fmt::println`;
-* `fmt::join`;
-* a bridge from compatible `fmt::formatter<T>` specializations into
-  `microfmt::formatter<T>`.
-
-```cpp
-auto text = fmt::format<64>("value={:04X}", value);
-fmt::println("{}", text.view());
-```
-
-The bridge forwards parsing and formatting to the user-provided
-`fmt::formatter<T>` and does not add specifiers of its own. It is a
-compatibility surface, not the upstream `{fmt}` library. See
-`examples/fmt_bridge_demo.cpp`.
 
 ## Redaction (`redact.hpp`)
 

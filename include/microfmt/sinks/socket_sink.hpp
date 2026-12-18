@@ -16,12 +16,13 @@
 #include "../log/detail/record_line.hpp"
 #include "../log/sink.hpp"
 #include "../microfmt.hpp"
-#include <cerrno>
+#include <reloco/c_fd.hpp>
 #include <cstddef>
 #include <cstdint>
-#include <limits>
 
-#if !defined(_WIN32)
+#if RELOCO_HAS_POSIX_FD
+#include <reloco/error_errno.hpp>
+#include <cerrno>
 #include <sys/socket.h>
 #include <sys/types.h>
 #endif
@@ -34,52 +35,49 @@ enum class socket_sink_mode : std::uint8_t {
   datagram, ///< UDP-like: each `write()` is exactly one packet; it is sent once or dropped.
 };
 
+#if RELOCO_HAS_POSIX_FD
 /**
  * @brief Sends formatted output on a borrowed, already connected socket.
  *
- * The sink does not own or close the socket. Data that cannot be sent is
+ * The sink does not own or close the socket, and may not outlive it. Data that cannot be sent is
  * dropped and counted in `dropped_bytes()`; it never blocks beyond what the
  * socket itself does and never raises `SIGPIPE` (uses `MSG_NOSIGNAL` where available).
  */
-class MICROFMT_API_CLASS socket_sink {
+class MICROFMT_API_CLASS RELOCO_POINTER socket_sink {
 public:
-  /** @brief Signature of the platform send: returns bytes sent, or <0 with `errno` set. */
-  using send_fn_t = std::ptrdiff_t (*)(int socket, string_view data) noexcept;
+  /** @brief Signature of the platform send: the bytes sent, or the error (`error::interrupted` is tried again). */
+  using send_fn_t = reloco::result<std::size_t> (*)(reloco::c_fd socket, string_view data) noexcept;
 
-#if !defined(_WIN32)
   /** @brief Constructs a sink over the connected socket @p socket using POSIX `send(2)`. */
-  explicit socket_sink(int socket, socket_sink_mode mode = socket_sink_mode::datagram) noexcept
+  explicit socket_sink(reloco::c_fd socket RELOCO_LIFETIMEBOUND,
+                       socket_sink_mode mode = socket_sink_mode::datagram) noexcept
       : socket_(socket), mode_(mode), send_fn_(&send_on_socket) {}
-#endif
 
   /** @brief Constructs a sink with a custom send function (used by tests and other socket APIs). */
-  socket_sink(int socket, send_fn_t send_fn, socket_sink_mode mode = socket_sink_mode::datagram) noexcept
+  socket_sink(reloco::c_fd socket RELOCO_LIFETIMEBOUND, send_fn_t send_fn,
+              socket_sink_mode mode = socket_sink_mode::datagram) noexcept
       : socket_(socket), mode_(mode), send_fn_(send_fn) {}
 
   /** @brief Returns a type-erased `microfmt::sink` view over this instance. */
-  [[nodiscard]] sink as_sink() & noexcept RELOCO_LIFETIMEBOUND {
-    return sink{this, [](void *ctx, string_view sv) noexcept { static_cast<socket_sink *>(ctx)->write(sv); }};
-  }
+  [[nodiscard]] sink as_sink() & noexcept RELOCO_LIFETIMEBOUND { return sink::to<&socket_sink::write>(*this); }
 
-  /** @brief Sends @p data according to the configured mode; retries only on `EINTR`. */
+  /** @brief Sends @p data according to the configured mode; retries only interrupted sends. */
   void write(string_view data) noexcept {
     if (data.empty()) {
       return;
     }
     while (!data.empty()) {
-      errno = 0;
-      const std::ptrdiff_t sent = send_fn_(socket_, data);
-      if (sent < 0 && errno == EINTR) {
+      const reloco::result<std::size_t> sent = send_fn_(socket_, data);
+      if (!sent && sent.error() == reloco::error::interrupted) {
         continue;
       }
-      if (sent <= 0) {
+      if (!sent || *sent == 0 || *sent > data.size()) {
         break;
       }
       if (mode_ == socket_sink_mode::datagram) {
         return;
       }
-      // `sent` is positive here; the mask only proves that to the narrowing analysis.
-      data.remove_prefix(static_cast<std::size_t>(sent & std::numeric_limits<std::ptrdiff_t>::max()));
+      data.remove_prefix(*sent);
     }
     dropped_ += data.size();
   }
@@ -88,28 +86,35 @@ public:
   [[nodiscard]] std::size_t dropped_bytes() const noexcept { return dropped_; }
 
   /** @brief The borrowed socket descriptor. */
-  [[nodiscard]] int socket() const noexcept { return socket_; }
+  [[nodiscard]] reloco::c_fd socket() const noexcept { return socket_; }
 
 private:
-#if !defined(_WIN32)
-  static std::ptrdiff_t send_on_socket(int socket, string_view data) noexcept {
+  static reloco::result<std::size_t> send_on_socket(reloco::c_fd socket, string_view data) noexcept {
 #if defined(MSG_NOSIGNAL)
     constexpr int flags = MSG_NOSIGNAL;
 #else
     constexpr int flags = 0;
 #endif
-    return static_cast<std::ptrdiff_t>(::send(socket, data.data(), data.size(), flags));
+    ssize_t sent = 0;
+    RELOCO_UNSAFE("send reads at most data.size() bytes of data") {
+      sent = ::send(socket.as_raw(), data.data(), data.size(), flags);
+    }
+    if (sent < 0) {
+      return reloco::unexpected(reloco::from_errno(errno));
+    }
+    return static_cast<std::size_t>(sent);
   }
-#endif
 
-  int socket_{-1};
+  reloco::c_fd socket_;
   socket_sink_mode mode_{socket_sink_mode::datagram};
   send_fn_t send_fn_{nullptr};
   std::size_t dropped_{0};
 };
+#endif // RELOCO_HAS_POSIX_FD
 
 } // namespace microfmt
 
+#if RELOCO_HAS_POSIX_FD
 namespace microfmt::log {
 
 template <std::size_t Capacity> class socket_log_sink;
@@ -123,7 +128,7 @@ template <std::size_t Capacity> struct socket_log_sink_tag {};
  * No trailing newline is added in datagram mode (a packet already delimits the
  * record); stream mode appends `\n` so the receiver can split records.
  */
-template <std::size_t Capacity = 256> class socket_log_sink {
+template <std::size_t Capacity = 256> class RELOCO_POINTER socket_log_sink {
   static_assert(Capacity > 1, "Capacity must leave room for the trailing newline");
 
 public:
@@ -159,3 +164,4 @@ template <std::size_t Capacity> struct log_sink_traits<socket_log_sink_tag<Capac
 };
 
 } // namespace microfmt::log
+#endif // RELOCO_HAS_POSIX_FD

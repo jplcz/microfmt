@@ -4,57 +4,45 @@
 
 #pragma once
 
-/** @file stdio.hpp @brief FILE, standard-stream, and POSIX descriptor sinks. */
+/** @file stdio.hpp @brief C stdio stream (`reloco::c_file`), standard-stream, and POSIX descriptor sinks. */
 
 #include "../microfmt.hpp"
+#include <reloco/c_file.hpp>
 #include <cstdio>
 #include <string_view>
 
-#if MICROFMT_HAS_POSIX_FD
-#include <unistd.h>
-#endif
+#include <reloco/c_fd.hpp>
 
 namespace microfmt {
 
 // ============================================================================
-// FILE* Sink Adapter
+// C stdio stream sinks
 // ============================================================================
 
-[[nodiscard]] inline sink file_sink(std::FILE *file RELOCO_LIFETIMEBOUND) noexcept {
-  return sink{file, [](void *ctx, microfmt::string_view sv) noexcept {
-                if (ctx != nullptr && !sv.empty()) {
-                  std::fwrite(sv.data(), 1, sv.size(), static_cast<std::FILE *>(ctx));
-                }
-              }};
-}
+using reloco::c_file;
+using reloco::owned_c_file;
 
-[[nodiscard]] inline sink stdout_sink() noexcept { return file_sink(stdout); }
+/** @brief A sink that writes to @p file; it must not outlive the stream being open. */
+[[nodiscard]] inline sink file_sink(c_file file RELOCO_LIFETIMEBOUND) noexcept { return file.as_sink(); }
 
-[[nodiscard]] inline sink stderr_sink() noexcept { return file_sink(stderr); }
+[[nodiscard]] inline sink stdout_sink() noexcept { return c_file::out().as_sink(); }
+
+[[nodiscard]] inline sink stderr_sink() noexcept { return c_file::err().as_sink(); }
 
 // ============================================================================
 // POSIX File Descriptor Sink Adapter (write(2))
 // ============================================================================
 
-#if MICROFMT_HAS_POSIX_FD
-[[nodiscard]] inline sink fd_sink(int fd) noexcept {
-  // Store fd inside the pointer context value without allocation
-  return sink{reinterpret_cast<void *>(static_cast<intptr_t>(fd)), [](void *ctx, microfmt::string_view sv) noexcept {
-                const int target_fd = static_cast<int>(reinterpret_cast<intptr_t>(ctx));
-                if (target_fd >= 0 && !sv.empty()) {
-                  const char *ptr = sv.data();
-                  size_t remaining = sv.size();
-                  while (remaining > 0) {
-                    const ssize_t written = ::write(target_fd, ptr, remaining);
-                    if (written <= 0) {
-                      break; // Non-blocking full / broken pipe
-                    }
-                    ptr += written;
-                    remaining -= static_cast<size_t>(written);
-                  }
-                }
-              }};
-}
+#if RELOCO_HAS_POSIX_FD
+using reloco::c_fd;
+using reloco::owned_c_fd;
+
+/**
+ * @brief A sink that writes to @p fd with `write(2)` (`c_fd::write_all`): it continues short and interrupted writes
+ * and drops the rest on an error. It must not outlive the descriptor. Get one with `c_fd::out()`/`c_fd::err()` or
+ * `owned_c_fd::borrow()`.
+ */
+[[nodiscard]] inline sink fd_sink(c_fd fd RELOCO_LIFETIMEBOUND) noexcept { return fd.as_sink(); }
 #endif
 
 // =============================================================================
@@ -88,32 +76,32 @@ template <typename... Args> inline void println(microfmt::string_view fmt_str, c
 }
 
 // =============================================================================
-// Target std::FILE* stream printing
+// Target C stdio stream printing
 // =============================================================================
 
-// Compile-time FILE* overloads
+// Compile-time c_file overloads
 template <typename StrProvider, typename... Args>
-inline void print(std::FILE *file, compile_string_holder<StrProvider> fmt, const Args &...args) noexcept {
+inline void print(c_file file, compile_string_holder<StrProvider> fmt, const Args &...args) noexcept {
   auto s = file_sink(file);
   format_to(s, fmt, args...);
 }
 
 template <typename StrProvider, typename... Args>
-inline void println(std::FILE *file, compile_string_holder<StrProvider> fmt, const Args &...args) noexcept {
+inline void println(c_file file, compile_string_holder<StrProvider> fmt, const Args &...args) noexcept {
   auto s = file_sink(file);
   format_to(s, fmt, args...);
   s.put('\n');
 }
 
-// Runtime FILE* overloads
+// Runtime c_file overloads
 template <typename... Args>
-inline void print(std::FILE *file, microfmt::string_view fmt_str, const Args &...args) noexcept {
+inline void print(c_file file, microfmt::string_view fmt_str, const Args &...args) noexcept {
   auto s = file_sink(file);
   format_to(s, fmt_str, args...);
 }
 
 template <typename... Args>
-inline void println(std::FILE *file, microfmt::string_view fmt_str, const Args &...args) noexcept {
+inline void println(c_file file, microfmt::string_view fmt_str, const Args &...args) noexcept {
   auto s = file_sink(file);
   format_to(s, fmt_str, args...);
   s.put('\n');
@@ -123,28 +111,28 @@ inline void println(std::FILE *file, microfmt::string_view fmt_str, const Args &
 // Target POSIX FD printing
 // =============================================================================
 
-#if MICROFMT_HAS_POSIX_FD
+#if RELOCO_HAS_POSIX_FD
 // Compile-time FD overloads
 template <typename StrProvider, typename... Args>
-inline void print(int fd, compile_string_holder<StrProvider> fmt, const Args &...args) noexcept {
+inline void print(c_fd fd, compile_string_holder<StrProvider> fmt, const Args &...args) noexcept {
   auto s = fd_sink(fd);
   format_to(s, fmt, args...);
 }
 
 template <typename StrProvider, typename... Args>
-inline void println(int fd, compile_string_holder<StrProvider> fmt, const Args &...args) noexcept {
+inline void println(c_fd fd, compile_string_holder<StrProvider> fmt, const Args &...args) noexcept {
   auto s = fd_sink(fd);
   format_to(s, fmt, args...);
   s.put('\n');
 }
 
 // Runtime FD overloads
-template <typename... Args> inline void print(int fd, microfmt::string_view fmt_str, const Args &...args) noexcept {
+template <typename... Args> inline void print(c_fd fd, microfmt::string_view fmt_str, const Args &...args) noexcept {
   auto s = fd_sink(fd);
   format_to(s, fmt_str, args...);
 }
 
-template <typename... Args> inline void println(int fd, microfmt::string_view fmt_str, const Args &...args) noexcept {
+template <typename... Args> inline void println(c_fd fd, microfmt::string_view fmt_str, const Args &...args) noexcept {
   auto s = fd_sink(fd);
   format_to(s, fmt_str, args...);
   s.put('\n');
@@ -185,10 +173,10 @@ inline void println(sink s) noexcept { s.put('\n'); }
 
 inline void println() noexcept { stdout_sink().put('\n'); }
 
-inline void println(std::FILE *file) noexcept { file_sink(file).put('\n'); }
+inline void println(c_file file) noexcept { file_sink(file).put('\n'); }
 
-#if MICROFMT_HAS_POSIX_FD
-inline void println(int fd) noexcept { fd_sink(fd).put('\n'); }
+#if RELOCO_HAS_POSIX_FD
+inline void println(c_fd fd) noexcept { fd_sink(fd).put('\n'); }
 #endif
 
 } // namespace microfmt

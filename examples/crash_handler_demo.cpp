@@ -7,7 +7,7 @@
 // resolves the faulting PC to a module/symbol (via dl_symbol_resolver.hpp),
 // then deliberately triggers a real segfault to exercise it end-to-end.
 //
-// The handler writes only through `microfmt::fd_sink(STDERR_FILENO)`, which
+// The handler writes only through `microfmt::fd_sink(microfmt::c_fd::err())`, which
 // calls raw `write(2)` directly with no libc stdio buffering, locking, or
 // allocation, keeping it async-signal-safe.
 
@@ -58,7 +58,7 @@ void crash_handler(int sig, siginfo_t *info, void *ucontext_raw) noexcept {
   ucontext_t uctx = *static_cast<ucontext_t *>(ucontext_raw);
 
   // Raw write(2) via fd_sink: no stdio buffering, locking, or allocation.
-  auto out = microfmt::fd_sink(STDERR_FILENO);
+  auto out = microfmt::fd_sink(microfmt::c_fd::err());
 
   microfmt::println(out, "");
   microfmt::println(out, "================ CRASH DETECTED ================");

@@ -16,98 +16,87 @@
  * to keep, then write through `as_sink()`. Before a write that would push the
  * current file past the limit, the sink closes it, renames the backups
  * (`.1` -> `.2`, ...) and opens a fresh file. A single write larger than the
- * limit is written whole into a fresh file, never split. Uses `posix_fd_sink`
- * for the actual writes, so it inherits its short-write and drop accounting.
+ * limit is written whole into a fresh file, never split. Writes go through
+ * `basic_fd_sink`, so it inherits its short-write and drop accounting.
  * Not thread-safe: wrap it in a lock if several threads write.
+ *
+ * `basic_rotating_file_sink<System>` uses the system traits of `reloco::basic_c_fd` (see `reloco/c_fd.hpp`), plus
+ * two more calls a kernel or a test can supply:
+ *
+ * @code
+ * // Renames from to to, replacing to (both NUL-terminated). May be RELOCO_UNSAFE (it takes raw pointers).
+ * static reloco::result<void> rename(const char *from, const char *to) noexcept;
+ * // The size of the open file fd in bytes.
+ * static reloco::result<std::size_t> file_size(int fd) noexcept;
+ * @endcode
+ *
+ * `rotating_file_sink` is the POSIX one (`RELOCO_HAS_POSIX_FD`).
  */
 
 #include "../microfmt.hpp"
 #include "posix_fd_sink.hpp"
+#include <reloco/c_fd.hpp>
+#include <reloco/optional.hpp>
 #include <cstddef>
 #include <cstdint>
 
-#if !defined(_WIN32)
+#if RELOCO_HAS_POSIX_FD
+#include <reloco/error_errno.hpp>
+#include <cerrno>
 #include <cstdio>
-#include <fcntl.h>
 #include <sys/stat.h>
-#include <unistd.h>
 #endif
 
 namespace microfmt {
 
-/** @brief File-system operations used by `rotating_file_sink`; replace them to test or to target other OSes. */
-struct rotating_file_ops {
-  // NOLINTBEGIN(reloco-no-raw-pointer): C-string paths cross a C API boundary
-  /** @brief Opens (creating/appending) @p path; returns a descriptor or -1. */
-  using open_fn_t = int (*)(const char *path) noexcept;
-  /** @brief Renames @p from to @p to, replacing @p to; returns true on success. */
-  using rename_fn_t = bool (*)(const char *from, const char *to) noexcept;
-  // NOLINTEND(reloco-no-raw-pointer)
-  using close_fn_t = void (*)(int fd) noexcept;
-  /** @brief Returns the current size of the open file in bytes. */
-  using size_fn_t = std::size_t (*)(int fd) noexcept;
+#if RELOCO_HAS_POSIX_FD
+/** @brief The POSIX system for `basic_rotating_file_sink`: `posix_fd_system`, `rename(3)` and `fstat(2)`. */
+struct rotating_posix_system : reloco::posix_fd_system {
+  RELOCO_UNSAFE("callers pass NUL-terminated paths")
+  static reloco::result<void> rename(const char *from, const char *to) noexcept {
+    if (std::rename(from, to) != 0) {
+      return reloco::unexpected(reloco::from_errno(errno));
+    }
+    return {};
+  }
 
-  open_fn_t open{nullptr};
-  close_fn_t close{nullptr};
-  rename_fn_t rename{nullptr};
-  size_fn_t size{nullptr};
-  posix_fd_sink::write_fn_t write{nullptr};
+  static reloco::result<std::size_t> file_size(int fd) noexcept {
+    struct stat st{};
+    int status = 0;
+    RELOCO_UNSAFE("fstat fills st") { status = ::fstat(fd, &st); }
+    if (status != 0) {
+      return reloco::unexpected(reloco::from_errno(errno));
+    }
+    return static_cast<std::size_t>(st.st_size);
+  }
 };
-
-#if !defined(_WIN32)
-namespace detail {
-// bridges to the POSIX C APIs, which take raw pointers.
-inline int rotating_posix_open(const char *path) noexcept {
-  return ::open(path, O_WRONLY | O_APPEND | O_CREAT | O_CLOEXEC, 0644);
-}
-inline void rotating_posix_close(int fd) noexcept { ::close(fd); }
-inline bool rotating_posix_rename(const char *from, const char *to) noexcept { return std::rename(from, to) == 0; }
-inline std::size_t rotating_posix_size(int fd) noexcept {
-  struct stat st{};
-  return ::fstat(fd, &st) == 0 ? static_cast<std::size_t>(st.st_size) : 0;
-}
-inline std::ptrdiff_t rotating_posix_write(int fd, string_view data) noexcept {
-  return static_cast<std::ptrdiff_t>(::write(fd, data.data(), data.size()));
-}
-} // namespace detail
-
-/** @brief The real POSIX file operations. */
-[[nodiscard]] inline rotating_file_ops rotating_posix_ops() noexcept {
-  return {&detail::rotating_posix_open, &detail::rotating_posix_close, &detail::rotating_posix_rename,
-          &detail::rotating_posix_size, &detail::rotating_posix_write};
-}
 #endif
 
 /** @brief Size-rotating file sink; @p PathCapacity bounds the path length (backup suffix included). */
-template <std::size_t PathCapacity = 256> class rotating_file_sink {
+template <typename System, std::size_t PathCapacity = 256> class basic_rotating_file_sink {
   static_assert(PathCapacity > 16, "PathCapacity must hold a path plus a numeric suffix");
 
 public:
+  using owned_fd_type = reloco::basic_owned_c_fd<System>;
+
   /**
    * @param path File to write; truncated if longer than `PathCapacity - 12`.
    * @param max_bytes Rotate before a write that would exceed this many bytes (non-zero).
    * @param max_backups Number of numbered backups to keep (at least 1).
-   * @param ops File-system operations (defaults to POSIX where available).
    */
-  rotating_file_sink(string_view path, std::size_t max_bytes, unsigned max_backups,
-                     const rotating_file_ops &ops) noexcept
-      : max_bytes_(max_bytes), max_backups_(max_backups == 0 ? 1U : max_backups), ops_(ops) {
+  basic_rotating_file_sink(string_view path, std::size_t max_bytes, unsigned max_backups) noexcept
+      : max_bytes_(max_bytes), max_backups_(max_backups == 0 ? 1U : max_backups) {
     base_.as_sink().write(path.substr(0, PathCapacity - 12));
     open_current();
   }
 
-#if !defined(_WIN32)
-  rotating_file_sink(string_view path, std::size_t max_bytes, unsigned max_backups) noexcept
-      : rotating_file_sink(path, max_bytes, max_backups, rotating_posix_ops()) {}
-#endif
-
-  rotating_file_sink(const rotating_file_sink &) = delete;
-  rotating_file_sink &operator=(const rotating_file_sink &) = delete;
-  ~rotating_file_sink() { close_current(); }
+  basic_rotating_file_sink(const basic_rotating_file_sink &) = delete;
+  basic_rotating_file_sink &operator=(const basic_rotating_file_sink &) = delete;
+  ~basic_rotating_file_sink() = default;
 
   /** @brief Returns a type-erased `microfmt::sink` view over this instance. */
   [[nodiscard]] sink as_sink() & noexcept RELOCO_LIFETIMEBOUND {
-    return sink{this, [](void *ctx, string_view sv) noexcept { static_cast<rotating_file_sink *>(ctx)->write(sv); }};
+    return sink::to<&basic_rotating_file_sink::write>(*this);
   }
 
   /** @brief Appends @p data, rotating first when it would exceed the size limit. */
@@ -115,62 +104,77 @@ public:
     if (data.empty()) {
       return;
     }
-    if (fd_ >= 0 && size_ > 0 && size_ + data.size() > max_bytes_) {
+    if (file_ && size_ > 0 && size_ + data.size() > max_bytes_) {
       rotate();
     }
-    if (fd_ < 0) {
+    if (!file_) {
       dropped_ += data.size();
       return;
     }
-    const std::size_t before = file_.dropped_bytes();
-    file_.write(data);
-    size_ += data.size() - (file_.dropped_bytes() - before);
+    basic_fd_sink<System> out(file_->borrow());
+    out.write(data);
+    dropped_ += out.dropped_bytes();
+    size_ += data.size() - out.dropped_bytes();
   }
 
   /** @brief True while a file is open for writing. */
-  [[nodiscard]] bool is_open() const noexcept { return fd_ >= 0; }
+  [[nodiscard]] bool is_open() const noexcept { return file_.has_value(); }
 
   /** @brief Bytes lost to write errors or to a file that could not be opened. */
-  [[nodiscard]] std::size_t dropped_bytes() const noexcept { return dropped_ + file_.dropped_bytes(); }
+  [[nodiscard]] std::size_t dropped_bytes() const noexcept { return dropped_; }
 
   /** @brief Bytes in the current file. */
   [[nodiscard]] std::size_t current_size() const noexcept { return size_; }
 
 private:
-  // Fills @p out with "<base>" or "<base>.<n>" as a NUL-terminated string.
-  void name_for(unsigned n, buffer_sink<PathCapacity> &out) const noexcept {
+  // Fills @p out with "<base>" or "<base>.<n>" and a terminating NUL; false when that does not fit.
+  [[nodiscard]] bool name_for(unsigned n, buffer_sink<PathCapacity> &out) const noexcept {
     const auto s = out.as_sink();
     s.write(base_.view());
     if (n > 0) {
       microfmt::format_to(s, ".{}", n);
     }
     s.write(string_view("\0", 1));
+    const string_view name = out.view();
+    return !name.empty() && name.back() == '\0';
   }
 
   void open_current() noexcept {
+    file_.reset();
+    size_ = 0;
     buffer_sink<PathCapacity> name;
-    name_for(0, name);
-    fd_ = ops_.open(name.view().data());
-    size_ = fd_ >= 0 ? ops_.size(fd_) : 0;
-    dropped_ += file_.dropped_bytes(); // keep the count across the replacement below
-    file_ = posix_fd_sink(fd_, ops_.write);
-  }
-
-  void close_current() noexcept {
-    if (fd_ >= 0) {
-      ops_.close(fd_);
-      fd_ = -1;
+    if (!name_for(0, name)) {
+      return;
     }
+    reloco::fd_open_options options;
+    options.append = true;
+    options.create = true;
+    options.permissions = 0644;
+    reloco::result<int> fd = reloco::unexpected(reloco::error::io_error);
+    RELOCO_UNSAFE("name_for ended the name with a NUL inside the buffer, which outlives the call") {
+      fd = System::open(name.view().data(), options);
+    }
+    if (!fd) {
+      return;
+    }
+    RELOCO_UNSAFE("System::open returned a new descriptor that only file_ will close") {
+      file_.emplace(owned_fd_type::from_raw(*fd));
+    }
+    const reloco::result<std::size_t> size = System::file_size(*fd);
+    size_ = size ? *size : 0;
   }
 
   void rotate() noexcept {
-    close_current();
+    file_.reset(); // closes the current file
     for (unsigned n = max_backups_; n >= 1; --n) {
       buffer_sink<PathCapacity> from;
       buffer_sink<PathCapacity> to;
-      name_for(n - 1, from);
-      name_for(n, to);
-      ops_.rename(from.view().data(), to.view().data()); // a missing generation is fine
+      if (!name_for(n - 1, from) || !name_for(n, to)) {
+        continue;
+      }
+      RELOCO_UNSAFE("name_for ended both names with a NUL inside their buffers, which outlive the call") {
+        (void)System::rename(from.view().data(), to.view().data()); // a missing generation is fine
+      }
     }
     open_current();
   }
@@ -178,11 +182,15 @@ private:
   buffer_sink<PathCapacity> base_;
   std::size_t max_bytes_{0};
   unsigned max_backups_{1};
-  rotating_file_ops ops_;
-  int fd_{-1};
+  reloco::optional<owned_fd_type> file_;
   std::size_t size_{0};
   std::size_t dropped_{0};
-  posix_fd_sink file_{-1, nullptr};
 };
+
+#if RELOCO_HAS_POSIX_FD
+/** @brief `basic_rotating_file_sink` over POSIX files. */
+template <std::size_t PathCapacity = 256>
+using rotating_file_sink = basic_rotating_file_sink<rotating_posix_system, PathCapacity>;
+#endif
 
 } // namespace microfmt

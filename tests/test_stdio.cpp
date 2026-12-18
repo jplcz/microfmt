@@ -2,64 +2,73 @@
 //
 // SPDX-License-Identifier: BSD-2-Clause
 
-#include <array>
-#include <cstdio>
+#include <cstddef>
+#include <string>
 #include <gtest/gtest.h>
 #include <microfmt/microfmt.hpp>
 #include <microfmt/sinks/stdio.hpp>
 
-#if MICROFMT_HAS_POSIX_FD
+#if RELOCO_HAS_POSIX_FD
 #include <unistd.h>
 #endif
 
-TEST(StdioTest, FileSinkMemstream) {
-  char mem_buf[64] = {};
+namespace {
+// Everything in the stream, read from the start.
+std::string read_all(microfmt::c_file file) {
+  std::string out;
+  file.rewind();
+  microfmt::array<std::byte, 16> chunk{};
+  for (;;) {
+    const auto got = file.read(chunk.as_span());
+    if (!got) {
+      ADD_FAILURE() << "read failed";
+      break;
+    }
+    for (const std::byte b : chunk.as_span().first(*got)) {
+      out.push_back(static_cast<char>(b));
+    }
+    if (*got < chunk.size()) {
+      break;
+    }
+  }
+  return out;
+}
+} // namespace
 
-#if defined(__GLIBC__) || defined(__APPLE__)
-  // Use POSIX fmemopen to test without touching the filesystem
-  std::FILE *fp = fmemopen(mem_buf, sizeof(mem_buf), "w");
-  ASSERT_NE(fp, nullptr);
-
-  microfmt::print(fp, "Status: {}, Code: 0x{:02x}", "OK", 0x1F);
-  std::fflush(fp);
-  std::fclose(fp);
-
-  EXPECT_STREQ(mem_buf, "Status: OK, Code: 0x1f");
-#endif
+TEST(StdioTest, FileSinkWritesToTheStream) {
+  auto file = microfmt::owned_c_file::temporary();
+  ASSERT_TRUE(file);
+  microfmt::print(file->borrow(), "Status: {}, Code: 0x{:02x}", "OK", 0x1F);
+  EXPECT_EQ(read_all(file->borrow()), "Status: OK, Code: 0x1f");
 }
 
 TEST(StdioTest, FilePrintlnAppendsNewline) {
-#if defined(__GLIBC__) || defined(__APPLE__)
-  char mem_buf[64] = {};
-
-  std::FILE *fp = fmemopen(mem_buf, sizeof(mem_buf), "w");
-  ASSERT_NE(fp, nullptr);
-
-  microfmt::println(fp, "Line {:d}", 1);
-  std::fflush(fp);
-  std::fclose(fp);
-
-  EXPECT_STREQ(mem_buf, "Line 1\n");
-#endif
+  auto file = microfmt::owned_c_file::temporary();
+  ASSERT_TRUE(file);
+  microfmt::println(file->borrow(), "Line {:d}", 1);
+  microfmt::println(file->borrow());
+  EXPECT_EQ(read_all(file->borrow()), "Line 1\n\n");
 }
 
-#if MICROFMT_HAS_POSIX_FD
+#if RELOCO_HAS_POSIX_FD
 TEST(StdioTest, PosixPipeSink) {
+  microfmt::array<int, 2> ends{};
+  RELOCO_UNSAFE("test code: pipe fills the two descriptors of ends") { ASSERT_EQ(::pipe(ends.data()), 0); }
+  RELOCO_UNSAFE("test code: pipe returned two open descriptors, each owned by one owned_c_fd only") {
+    const auto reader = microfmt::owned_c_fd::from_raw(ends.unsafe_at(0));
+    {
+      const auto writer = microfmt::owned_c_fd::from_raw(ends.unsafe_at(1));
+      microfmt::println(writer.borrow(), "FD Test: val={}", 42);
+    } // closes the write end
 
-  int pipefd[2];
-  ASSERT_EQ(::pipe(pipefd), 0);
-
-  // Write through microfmt fd_sink
-  microfmt::println(pipefd[1], "FD Test: val={}", 42);
-  ::close(pipefd[1]);
-
-  // Read back and verify
-  char read_buf[32] = {};
-  const ssize_t bytes_read = ::read(pipefd[0], read_buf, sizeof(read_buf) - 1);
-  ::close(pipefd[0]);
-
-  ASSERT_GT(bytes_read, 0);
-  read_buf[bytes_read] = '\0';
-  EXPECT_STREQ(read_buf, "FD Test: val=42\n");
+    microfmt::array<std::byte, 32> buffer{};
+    const auto got = reader.borrow().read(buffer.as_span());
+    ASSERT_TRUE(got);
+    std::string text;
+    for (const std::byte b : buffer.as_span().first(*got)) {
+      text.push_back(static_cast<char>(b));
+    }
+    EXPECT_EQ(text, "FD Test: val=42\n");
+  }
 }
 #endif

@@ -29,7 +29,7 @@ consumed-state tracking to your own types.
 subdirectory. The inspector's `concrete_metadata_map` uses `value_ref` to
 store heterogeneous borrowed properties (see
 [Inspector: metadata maps](inspector/metadata.md)). Read-only adapters such as
-`hash_view`, `variant_view`, and the `{fmt}` compatibility output iterator
+`hash_view` and `variant_view`
 store `value_ref<const T>` explicitly.
 
 The library uses `value_ptr` for retained type-erased inspector contexts,

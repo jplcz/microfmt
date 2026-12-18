@@ -205,29 +205,35 @@ adapter over a FreeBSD-style `struct sbuf *` that appends through
 Real output usually has to leave the process: into a file, over the network,
 or into a debugger. These sinks wrap the matching OS call so a signal, a full
 socket buffer or a long message does not silently lose or corrupt output.
-Each sink borrows what it writes to (it never opens or closes it), counts
+Each sink borrows what it writes to (it never opens or closes it, and cannot
+outlive it: descriptors are `reloco::c_fd` handles, borrowed from an
+`owned_c_fd` or from `c_fd::out()`/`c_fd::err()`), counts
 bytes it had to drop, and has a `*_log_sink` adapter that renders each record
 as one `[logger] payload` message for the logging API.
 
 | Sink | Header | Use it when |
 |---|---|---|
-| `posix_fd_sink` | `<microfmt/sinks/posix_fd_sink.hpp>` | Writing to a file, pipe or tty with `write(2)` and you need `EINTR`/short-write handling or `EAGAIN` policy (`drop` or `retry`). The stateless `fd_sink(fd)` helper in `stdio.hpp` is the minimal version without retries or accounting. |
+| `posix_fd_sink` | `<microfmt/sinks/posix_fd_sink.hpp>` | Writing to a file, pipe or tty with `write(2)` and you need short-write handling, a `try_again` (`EAGAIN`) policy (`drop` or `retry`), or dropped-byte accounting. It is `basic_fd_sink<reloco::posix_fd_system>`; other systems plug in their own traits. The stateless `fd_sink(c_fd)` helper in `stdio.hpp` is the minimal version without accounting. |
 | `socket_sink` | `<microfmt/sinks/socket_sink.hpp>` | Sending to a connected UDP (`datagram` mode: one `write` is one packet) or TCP (`stream` mode: short sends are continued) socket. Uses `MSG_NOSIGNAL` so a closed peer does not raise `SIGPIPE`. |
 | `win_debug_sink<Capacity>` | `<microfmt/sinks/win_debug_sink.hpp>` | Showing output in the Visual Studio Output window or DebugView on Windows via `OutputDebugStringA`; long data is split into NUL-terminated chunks. |
 
 ```cpp
-const int fd = ::open("app.log", O_WRONLY | O_APPEND | O_CREAT, 0644);
-microfmt::posix_fd_sink file(fd);
+auto path = reloco::string::try_create("app.log");
+reloco::fd_open_options options;
+options.append = true;
+options.create = true;
+auto fd = microfmt::owned_c_fd::open(*path, options); // closed when fd is destroyed
+microfmt::posix_fd_sink file(fd->borrow());
 microfmt::format_to(file.as_sink(), "boot {}\n", 1);
 
 microfmt::log::posix_fd_log_sink<> log_to_file(file);
 auto logger_sink = log_to_file.as_sink(); // a microfmt::log::log_sink
 ```
 
-Every sink also accepts a custom write function (for example a test double),
-which is how the default OS call is replaced in unit tests. The default
-constructors that use the OS call exist only where that API does
-(`posix_fd_sink` and `socket_sink` off Windows, `win_debug_sink` on Windows).
+A test double replaces the OS call: `basic_fd_sink` takes system traits (see
+`reloco/c_fd.hpp`), and `socket_sink` and `win_debug_sink` take a send or write
+function. The descriptor sinks exist where `reloco::c_fd` does
+(`RELOCO_HAS_POSIX_FD`); `win_debug_sink` on Windows.
 
 ### Queued, rotating and journald sinks
 
@@ -253,9 +259,9 @@ Three more sinks solve common production problems:
   `MESSAGE=`), so the severity is filterable with `journalctl -p`. Messages
   containing newlines use the protocol's length-prefixed binary form. Long
   messages are truncated to `Capacity`; failed sends are counted in
-  `dropped_records()`. Create the socket with `journald_native_open()`; the sink
-  borrows it. The socket functions exist only on Linux; elsewhere only the
-  constructor taking a send function is available.
+  `dropped_records()`. Create the socket with `journald_native_open()`, which
+  returns an `owned_c_fd`; the sink borrows it. The socket functions exist only
+  on Linux; elsewhere only the constructor taking a send function is available.
 
 ```cpp
 microfmt::async_queue_sink<4096> queue;
@@ -265,9 +271,10 @@ microfmt::rotating_file_sink<> file("app.log", 1 << 20, 3); // 1 MiB, 3 backups
 queue.drain(file.as_sink());                                 // writer thread
 ```
 
-Both `rotating_file_sink` (through `rotating_file_ops`) and
-`journald_native_sink` (through a send function) accept replacement functions
-so they can be tested without touching the real file system or journal.
+`rotating_file_sink` is `basic_rotating_file_sink<rotating_posix_system>`: its
+system traits (the `reloco::basic_c_fd` calls plus `rename` and `file_size`) and
+`journald_native_sink`'s send function can be replaced, so both can be tested
+without touching the real file system or journal.
 
 ## Named arguments
 
@@ -559,5 +566,5 @@ convert to hardened views before parsing or traversal. See
 [Hardened containers and views](hardened-containers.md).
 
 Keep allocation-sensitive code on the core sink APIs. Some optional bridges,
-such as PMR containers and `{fmt}` compatibility, intentionally use
+such as PMR containers, intentionally use
 ecosystem types and may not have the same allocation properties.

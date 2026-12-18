@@ -23,7 +23,6 @@
 #include <microfmt/formatters/filter_view.hpp>
 #include <microfmt/formatters/fixed_point.hpp>
 #include <microfmt/formatters/floating.hpp>
-#include <microfmt/formatters/fmt.hpp>
 #include <microfmt/formatters/format_helpers.hpp>
 #include <microfmt/formatters/grid_view.hpp>
 #include <microfmt/formatters/hash.hpp>

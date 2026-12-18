@@ -6,7 +6,7 @@
 
 /**
  * @file printf_stdio.hpp
- * @brief `microfmt::printf` / `microfmt::fprintf`: the type-safe printf aimed at `stdout` or a `FILE*`.
+ * @brief `microfmt::printf` / `microfmt::fprintf`: the type-safe printf aimed at `stdout` or a `c_file`.
  *
  * Opt-in because it needs `<cstdio>` (see `sinks/stdio.hpp`); bare-metal builds simply do not include it.
  * Both return a `printf_result`, so a caller that cares can check `ok` and `written`.
@@ -25,7 +25,7 @@ template <typename Fmt, typename... Args> inline printf_result printf(const Fmt 
 
 /** @brief Type-safe `fprintf`: writes to @p file. */
 template <typename Fmt, typename... Args>
-inline printf_result fprintf(std::FILE *file, const Fmt &fmt, const Args &...args) noexcept {
+inline printf_result fprintf(c_file file, const Fmt &fmt, const Args &...args) noexcept {
   const sink out = file_sink(file);
   return printf_to(out, fmt, args...);
 }

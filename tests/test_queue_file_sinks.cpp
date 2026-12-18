@@ -24,44 +24,64 @@ struct fake_fs {
   int next_fd{3};
 };
 
-fake_fs fs;
-
-int fs_open(const char *path) noexcept {
-  fs.files[path];
-  const int fd = fs.next_fd++;
-  fs.open_fds[fd] = path;
-  return fd;
+fake_fs &fs() {
+  static fake_fs state;
+  RELOCO_UNSAFE("test code: tests run on one thread, one at a time") { return state; }
 }
 
-void fs_close(int fd) noexcept { fs.open_fds.erase(fd); }
-
-bool fs_rename(const char *from, const char *to) noexcept {
-  const auto it = fs.files.find(from);
-  if (it == fs.files.end()) {
-    return false;
+// The system the rotating sink opens, writes, renames and measures files through.
+struct fake_system {
+  RELOCO_UNSAFE("callers pass a NUL-terminated path")
+  static reloco::result<int> open(const char *path, const reloco::fd_open_options &) noexcept {
+    fs().files[path];
+    const int fd = fs().next_fd++;
+    fs().open_fds[fd] = path;
+    return fd;
   }
-  const std::string content = it->second;
-  fs.files.erase(it);
-  fs.files[to] = content;
-  return true;
-}
+  static reloco::result<std::size_t> read(int, reloco::span<std::byte>) noexcept { return std::size_t{0}; }
+  static reloco::result<std::size_t> write(int fd, reloco::span<const std::byte> bytes) noexcept {
+    std::string &file = fs().files[fs().open_fds[fd]];
+    for (const std::byte b : bytes) {
+      file.push_back(static_cast<char>(b));
+    }
+    return bytes.size();
+  }
+  static reloco::result<void> close(int fd) noexcept {
+    fs().open_fds.erase(fd);
+    return {};
+  }
+  RELOCO_UNSAFE("callers pass NUL-terminated paths")
+  static reloco::result<void> rename(const char *from, const char *to) noexcept {
+    const auto it = fs().files.find(from);
+    if (it == fs().files.end()) {
+      return reloco::unexpected(reloco::error::not_found);
+    }
+    const std::string content = it->second;
+    fs().files.erase(it);
+    fs().files[to] = content;
+    return {};
+  }
+  static reloco::result<std::size_t> file_size(int fd) noexcept { return fs().files[fs().open_fds[fd]].size(); }
+};
 
-std::size_t fs_size(int fd) noexcept { return fs.files[fs.open_fds[fd]].size(); }
-
-std::ptrdiff_t fs_write(int fd, microfmt::string_view data) noexcept {
-  fs.files[fs.open_fds[fd]].append(data.data(), data.size());
-  return static_cast<std::ptrdiff_t>(data.size());
-}
-
-microfmt::rotating_file_ops fake_ops() { return {fs_open, fs_close, fs_rename, fs_size, fs_write}; }
+template <std::size_t PathCapacity> using fake_rotating_sink = microfmt::basic_rotating_file_sink<fake_system, PathCapacity>;
 
 std::string datagram;
 bool send_ok = true;
 
-bool capture_datagram(int, microfmt::string_view d) noexcept {
+#if RELOCO_HAS_POSIX_FD
+reloco::result<void> capture_datagram(reloco::c_fd, microfmt::string_view d) noexcept {
   datagram.assign(d.data(), d.size());
-  return send_ok;
+  if (!send_ok) {
+    return reloco::unexpected(reloco::error::io_error);
+  }
+  return {};
 }
+
+reloco::c_fd fake_socket() {
+  RELOCO_UNSAFE("test code: the fake send never uses the number") { return reloco::c_fd::from_raw(5); }
+}
+#endif
 
 } // namespace
 
@@ -92,10 +112,11 @@ TEST(AsyncQueueSinkTest, KeepsOldestAndCountsDroppedWhenFull) {
   EXPECT_EQ(out, "abcd");
 }
 
+#if RELOCO_HAS_POSIX_FD
 TEST(JournaldNativeSinkTest, BuildsTextFormatDatagram) {
   datagram.clear();
   send_ok = true;
-  microfmt::log::journald_native_sink<256> journal(5, capture_datagram);
+  microfmt::log::journald_native_sink<256> journal(fake_socket(), capture_datagram);
   auto output = journal.as_sink();
   output.log(microfmt::log::log_msg{.logger_name = "net", .lvl = microfmt::log::level::err, .payload = "link down"});
 
@@ -105,7 +126,7 @@ TEST(JournaldNativeSinkTest, BuildsTextFormatDatagram) {
 TEST(JournaldNativeSinkTest, UsesBinaryFormForMultilineMessages) {
   datagram.clear();
   send_ok = true;
-  microfmt::log::journald_native_sink<256> journal(5, capture_datagram);
+  microfmt::log::journald_native_sink<256> journal(fake_socket(), capture_datagram);
   auto output = journal.as_sink();
   output.log(microfmt::log::log_msg{.lvl = microfmt::log::level::info, .payload = "a\nb"});
 
@@ -116,7 +137,7 @@ TEST(JournaldNativeSinkTest, UsesBinaryFormForMultilineMessages) {
 TEST(JournaldNativeSinkTest, TruncatesLongMessageAndCountsSendFailure) {
   datagram.clear();
   send_ok = false;
-  microfmt::log::journald_native_sink<64> journal(5, capture_datagram);
+  microfmt::log::journald_native_sink<64> journal(fake_socket(), capture_datagram);
   auto output = journal.as_sink();
   const std::string payload(200, 'x');
   output.log(microfmt::log::log_msg{.lvl = microfmt::log::level::warn, .payload = payload});
@@ -127,49 +148,51 @@ TEST(JournaldNativeSinkTest, TruncatesLongMessageAndCountsSendFailure) {
   send_ok = true;
 }
 
+#endif // RELOCO_HAS_POSIX_FD
+
 TEST(RotatingFileSinkTest, RotatesBeforeExceedingLimitAndShiftsBackups) {
-  fs = {};
-  microfmt::rotating_file_sink<64> sink("app.log", 10, 2, fake_ops());
+  fs() = {};
+  fake_rotating_sink<64> sink("app.log", 10, 2);
   sink.write("aaaaaa");
   sink.write("bbbbbb"); // 6 + 6 > 10: rotate first
   sink.write("cccccc"); // rotate again, backups shift
   sink.write("dddd");   // fits (6 + 4)
 
-  EXPECT_EQ(fs.files["app.log"], "ccccccdddd");
-  EXPECT_EQ(fs.files["app.log.1"], "bbbbbb");
-  EXPECT_EQ(fs.files["app.log.2"], "aaaaaa");
+  EXPECT_EQ(fs().files["app.log"], "ccccccdddd");
+  EXPECT_EQ(fs().files["app.log.1"], "bbbbbb");
+  EXPECT_EQ(fs().files["app.log.2"], "aaaaaa");
   EXPECT_EQ(sink.dropped_bytes(), 0U);
 }
 
 TEST(RotatingFileSinkTest, OldestBackupIsOverwritten) {
-  fs = {};
-  microfmt::rotating_file_sink<64> sink("a.log", 4, 1, fake_ops());
+  fs() = {};
+  fake_rotating_sink<64> sink("a.log", 4, 1);
   sink.write("1111");
   sink.write("2222");
   sink.write("3333");
 
-  EXPECT_EQ(fs.files["a.log"], "3333");
-  EXPECT_EQ(fs.files["a.log.1"], "2222");
-  EXPECT_EQ(fs.files.count("a.log.2"), 0U);
+  EXPECT_EQ(fs().files["a.log"], "3333");
+  EXPECT_EQ(fs().files["a.log.1"], "2222");
+  EXPECT_EQ(fs().files.count("a.log.2"), 0U);
 }
 
 TEST(RotatingFileSinkTest, OversizedWriteGoesWholeIntoFreshFile) {
-  fs = {};
-  microfmt::rotating_file_sink<64> sink("a.log", 4, 1, fake_ops());
+  fs() = {};
+  fake_rotating_sink<64> sink("a.log", 4, 1);
   sink.write("12");
   sink.write("0123456789");
 
-  EXPECT_EQ(fs.files["a.log"], "0123456789");
-  EXPECT_EQ(fs.files["a.log.1"], "12");
+  EXPECT_EQ(fs().files["a.log"], "0123456789");
+  EXPECT_EQ(fs().files["a.log.1"], "12");
 }
 
 TEST(RotatingFileSinkTest, ResumesSizeOfExistingFile) {
-  fs = {};
-  fs.files["a.log"] = "xxxxxxxx";
-  microfmt::rotating_file_sink<64> sink("a.log", 10, 1, fake_ops());
+  fs() = {};
+  fs().files["a.log"] = "xxxxxxxx";
+  fake_rotating_sink<64> sink("a.log", 10, 1);
   EXPECT_EQ(sink.current_size(), 8U);
   sink.write("yyy");
 
-  EXPECT_EQ(fs.files["a.log.1"], "xxxxxxxx");
-  EXPECT_EQ(fs.files["a.log"], "yyy");
+  EXPECT_EQ(fs().files["a.log.1"], "xxxxxxxx");
+  EXPECT_EQ(fs().files["a.log"], "yyy");
 }

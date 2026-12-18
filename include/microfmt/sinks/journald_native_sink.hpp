@@ -24,19 +24,24 @@
  * journald exists only on Linux, so `journald_native_open()` and the socket
  * constructor are declared only there (they also use the Linux-only
  * `SOCK_CLOEXEC` and `MSG_NOSIGNAL`). The constructor taking a send function
- * works everywhere, e.g. to build journal datagrams for another transport.
+ * works wherever `reloco::c_fd` does (`RELOCO_HAS_POSIX_FD`), e.g. to build journal datagrams for another
+ * transport.
  */
 
 #include "../log/sink.hpp"
 #include "../microfmt.hpp"
+#include <reloco/c_fd.hpp>
 #include <cstddef>
 #include <cstdint>
 
-#if defined(__linux__)
+#if RELOCO_HAS_POSIX_FD && defined(__linux__)
+#include <reloco/error_errno.hpp>
+#include <cerrno>
 #include <sys/socket.h>
 #include <sys/un.h>
-#include <unistd.h>
 #endif
+
+#if RELOCO_HAS_POSIX_FD
 
 namespace microfmt::log {
 
@@ -46,25 +51,35 @@ template <std::size_t Capacity> class journald_native_sink;
 template <std::size_t Capacity> struct journald_native_sink_tag {};
 
 #if defined(__linux__)
-/** @brief Creates an unbound `AF_UNIX` datagram socket for the journal; returns -1 on failure. Caller closes it. */
-[[nodiscard]] inline int journald_native_open() noexcept { return ::socket(AF_UNIX, SOCK_DGRAM | SOCK_CLOEXEC, 0); }
+/** @brief Creates an unbound `AF_UNIX` datagram socket for the journal, closed when the result is destroyed. */
+[[nodiscard]] inline reloco::result<reloco::owned_c_fd> journald_native_open() noexcept {
+  const int fd = ::socket(AF_UNIX, SOCK_DGRAM | SOCK_CLOEXEC, 0);
+  if (fd < 0) {
+    return reloco::unexpected(reloco::from_errno(errno));
+  }
+  RELOCO_UNSAFE("socket returned a new descriptor that only the owned_c_fd will close") {
+    return reloco::owned_c_fd::from_raw(fd);
+  }
+}
 #endif
 
 /** @brief Log adapter that sends each record to journald as one native-protocol datagram. */
-template <std::size_t Capacity = 1024> class journald_native_sink {
+template <std::size_t Capacity = 1024> class RELOCO_POINTER journald_native_sink {
   static_assert(Capacity >= 64, "Capacity must hold the field headers plus some message text");
 
 public:
-  /** @brief Sends one datagram on @p socket; returns true on success. */
-  using send_fn_t = bool (*)(int socket, string_view datagram) noexcept;
+  /** @brief Sends one datagram on @p socket. */
+  using send_fn_t = reloco::result<void> (*)(reloco::c_fd socket, string_view datagram) noexcept;
 
 #if defined(__linux__)
   /** @brief Borrows @p socket (see `journald_native_open()`); sends with `sendto(2)` to the journal socket. */
-  explicit journald_native_sink(int socket) noexcept : socket_(socket), send_fn_(&send_to_journal) {}
+  explicit journald_native_sink(reloco::c_fd socket RELOCO_LIFETIMEBOUND) noexcept
+      : socket_(socket), send_fn_(&send_to_journal) {}
 #endif
 
   /** @brief Uses a custom send function (used by tests and other transports). */
-  journald_native_sink(int socket, send_fn_t send_fn) noexcept : socket_(socket), send_fn_(send_fn) {}
+  journald_native_sink(reloco::c_fd socket RELOCO_LIFETIMEBOUND, send_fn_t send_fn) noexcept
+      : socket_(socket), send_fn_(send_fn) {}
 
   [[nodiscard]] log_sink as_sink() & noexcept RELOCO_LIFETIMEBOUND {
     return log_sink(journald_native_sink_tag<Capacity>{}, *this);
@@ -117,15 +132,24 @@ public:
 
 private:
 #if defined(__linux__)
-  static bool send_to_journal(int socket, string_view datagram) noexcept {
+  static reloco::result<void> send_to_journal(reloco::c_fd socket, string_view datagram) noexcept {
     sockaddr_un addr{};
     addr.sun_family = AF_UNIX;
     constexpr string_view path = "/run/systemd/journal/socket";
-    for (std::size_t i = 0; i < path.size(); ++i) {
-      addr.sun_path[i] = path[i];
+    static_assert(path.size() < sizeof(addr.sun_path), "the journal path fits sun_path");
+    ssize_t sent = 0;
+    RELOCO_UNSAFE("path fits sun_path (asserted above); sendto reads datagram.size() bytes of datagram and addr as "
+                  "the sockaddr_un it is") {
+      for (std::size_t i = 0; i < path.size(); ++i) {
+        addr.sun_path[i] = path[i];
+      }
+      sent = ::sendto(socket.as_raw(), datagram.data(), datagram.size(), MSG_NOSIGNAL,
+                      reinterpret_cast<const sockaddr *>(&addr), sizeof(addr));
     }
-    return ::sendto(socket, datagram.data(), datagram.size(), MSG_NOSIGNAL, reinterpret_cast<const sockaddr *>(&addr),
-                    sizeof(addr)) >= 0;
+    if (sent < 0) {
+      return reloco::unexpected(reloco::from_errno(errno));
+    }
+    return {};
   }
 #endif
 
@@ -148,7 +172,7 @@ private:
     return 7;
   }
 
-  int socket_{-1};
+  reloco::c_fd socket_;
   send_fn_t send_fn_{nullptr};
   std::size_t dropped_{0};
 };
@@ -160,3 +184,5 @@ template <std::size_t Capacity> struct log_sink_traits<journald_native_sink_tag<
 };
 
 } // namespace microfmt::log
+
+#endif // RELOCO_HAS_POSIX_FD

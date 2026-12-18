@@ -26,7 +26,7 @@ cheatsheet is the compact, exhaustive reference.
 
 | Page | Covers |
 |---|---|
-| [Core and value formatters](cheatsheet/core.md) | Format-string syntax, integers, chars, bools, strings, pointers, `{:?}` and `as_debug`, output API and sinks, floats, strings, styled text, `std` interop types, fixed point, binary/base64, escaped text, hashes, errno/errors/exceptions, ANSI, `{fmt}` bridge |
+| [Core and value formatters](cheatsheet/core.md) | Format-string syntax, integers, chars, bools, strings, pointers, `{:?}` and `as_debug`, output API and sinks, floats, strings, styled text, `std` interop types, fixed point, binary/base64, escaped text, hashes, errno/errors/exceptions, ANSI |
 | [Diagnostics, registers, and protocols](cheatsheet/diagnostics.md) | Raw pointers, registers, bitfields, hex dumps, MAC, semver, UUID, variants, register grids, CAN, I2C, SPI, JSON and CBOR writers |
 | [Ranges, structures, Boost, and reloco](cheatsheet/structures.md) | `join`, `enumerate`, `zip`, `filter`, `repeat`, maps, tuples, vectors/matrices, optional/expected, reflection, Boost families, every `jplcz_reloco` type, `reloco::Debug` |
 | [Time, units, inspector, markdown, and logging](cheatsheet/time-and-inspector.md) | `chrono`, calendar, bintime, POSIX time, units, source locations, remote-memory inspector views, Markdown writer, logger formatting |

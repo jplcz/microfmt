@@ -36,7 +36,7 @@ if (!r) { /* r.error says what went wrong, r.offset where */ }
 | `printf_to(sink, fmt, args...)` | Write into any sink. |
 | `snprintf(buf, fmt, args...)` | Bounded buffer (`reloco::span<char>`, or `char*` + size). Always NUL-terminates; `result.written` is the length the full output needs, like C's return value. |
 | `printf_as<Container>(fmt, args...)` | Build and return a container such as `std::string`. A format error ends the output at that point. |
-| `printf(fmt, args...)`, `fprintf(FILE*, fmt, args...)` | Standard output / a `FILE*`. Opt-in header `microfmt/printf_stdio.hpp`, because it needs `<cstdio>` (not available on bare metal). |
+| `printf(fmt, args...)`, `fprintf(c_file, fmt, args...)` | Standard output / a `reloco::c_file` stream. Opt-in header `microfmt/printf_stdio.hpp`, because it needs `<cstdio>` (not available on bare metal). |
 
 Passing `MICROFMT_STRING("...")` as the format string to `printf_to` turns a
 bad format string, a missing or extra argument, or a conversion that does not

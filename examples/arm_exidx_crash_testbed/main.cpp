@@ -54,7 +54,7 @@ void crash_handler(int sig, siginfo_t *info, void *ucontext_raw) noexcept {
 
   // Raw write(2) via fd_sink: no stdio buffering, locking, or allocation, so
   // this stays async-signal-safe.
-  auto out = microfmt::fd_sink(STDERR_FILENO);
+  auto out = microfmt::fd_sink(microfmt::c_fd::err());
 
   microfmt::println(out, "");
   microfmt::println(out, "================ CRASH DETECTED ================");

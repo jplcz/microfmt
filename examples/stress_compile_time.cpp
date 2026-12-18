@@ -168,7 +168,7 @@ void test_stress_sink_backends() {
 
   // Direct file sink output
   {
-    microfmt::println(stdout, MICROFMT_STRING("  [INFO] Verifying direct FILE* print to stdout: value={}"), 12345);
+    microfmt::println(microfmt::c_file::out(), MICROFMT_STRING("  [INFO] Verifying direct c_file print to stdout: value={}"), 12345);
   }
 }
 

@@ -9,15 +9,15 @@
 int main() {
   // Standard stdout & stderr formatting
   microfmt::print("System init: {:s}\n", "starting");
-  microfmt::println(stderr, "Log [WARN]: rail voltage low ({} V)", microfmt::milli(3120));
+  microfmt::println(microfmt::c_file::err(), "Log [WARN]: rail voltage low ({} V)", microfmt::milli(3120));
 
   // Composing sinks
   auto out = microfmt::stdout_sink();
   microfmt::format_to(out, "Core Clock: {} MHz\n", 168);
 
-#if MICROFMT_HAS_POSIX_FD
-  // Direct unbuffered POSIX fd output (STDOUT_FILENO = 1)
-  microfmt::println(STDOUT_FILENO, "Direct syscall write on fd={}", 1);
+#if RELOCO_HAS_POSIX_FD
+  // Direct unbuffered POSIX fd output (write(2) on standard output)
+  microfmt::println(microfmt::c_fd::out(), "Direct syscall write on fd={}", microfmt::c_fd::out().as_raw());
 #endif
 
   return 0;

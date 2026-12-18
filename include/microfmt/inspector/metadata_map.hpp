@@ -186,12 +186,11 @@ namespace microfmt::md {
  */
 inline void write_metadata_table(writer &w, metadata_map map, span<char> scratch_buf,
                                  string_view title = "Metadata Properties") noexcept {
-  // NOLINTNEXTLINE(reloco-no-c-array): fixed-size buffer/table for span APIs
-  static constexpr column cols[2] = {{"Property", 12, align::left}, {"Value", 16, align::left}};
+  static constexpr array<column, 2> cols{{{"Property", 12, align::left}, {"Value", 16, align::left}}};
 
   w.h3(title);
 
-  table_writer<2> tw(w, cols);
+  table_writer<2> tw(w, cols.as_span());
 
   // Initialize the caller-provided span_sink scratchpad
   span_sink scratch(scratch_buf);

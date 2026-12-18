@@ -120,11 +120,10 @@ TEST(PrintfTest, CompileTimeCheckedOverload) {
 }
 
 TEST(PrintfTest, StdioOverlayWritesToFile) {
-  std::FILE *file = std::tmpfile();
-  ASSERT_NE(file, nullptr);
-  auto r = microfmt::fprintf(file, "%s=%d", "n", 5);
+  auto file = microfmt::owned_c_file::temporary();
+  ASSERT_TRUE(file);
+  auto r = microfmt::fprintf(file->borrow(), "%s=%d", "n", 5);
   EXPECT_TRUE(r);
   EXPECT_EQ(r.written, 3U);
-  std::fclose(file);
   EXPECT_TRUE(microfmt::printf("").error == microfmt::printf_errc::ok);
 }

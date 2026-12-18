@@ -168,3 +168,38 @@ TEST(DlElfEnumerator, EmptyHandleFailsBothOperations) {
   EXPECT_FALSE(empty_ref.enumerate(microfmt::span<microfmt::elf_image_info>(images.data(), images.size()), count));
   EXPECT_FALSE(empty_ref.find_by_pc(0x1000, info));
 }
+
+#if defined(PT_GNU_EH_FRAME)
+namespace {
+// An .eh_frame_hdr: version 1, the eh_frame_ptr encoding, two unused encodings, then the 4-byte eh_frame_ptr.
+microfmt::array<std::byte, 8> eh_frame_hdr(unsigned char version, unsigned char encoding, std::uint32_t value) {
+  microfmt::array<std::byte, 8> hdr{};
+  hdr[0] = std::byte{version};
+  hdr[1] = std::byte{encoding};
+  hdr[2] = std::byte{0xff};
+  hdr[3] = std::byte{0xff};
+  const auto bytes = reloco::bytes_of_mut(value); // native byte order, as the loader's
+  for (std::size_t i = 0; i < bytes.size(); ++i) {
+    hdr[4 + i] = bytes[i];
+  }
+  return hdr;
+}
+} // namespace
+
+TEST(DlElfEnumerator, DecodesEhFrameHdr) {
+  {
+    uintptr_t start = 0;
+    const auto pcrel = eh_frame_hdr(1, 0x1b, 0x10); // DW_EH_PE_pcrel | DW_EH_PE_sdata4
+    ASSERT_TRUE(microfmt::detail::decode_eh_frame_hdr(0x1000, pcrel.as_span(), start));
+    EXPECT_EQ(start, 0x1000U + 4U + 0x10U);
+
+    const auto absolute = eh_frame_hdr(1, 0x03, 0x4000); // DW_EH_PE_absptr | DW_EH_PE_udata4
+    ASSERT_TRUE(microfmt::detail::decode_eh_frame_hdr(0x1000, absolute.as_span(), start));
+    EXPECT_EQ(start, 0x4000U);
+
+    EXPECT_FALSE(microfmt::detail::decode_eh_frame_hdr(0x1000, absolute.as_span().first(7), start));
+    const auto unsupported = eh_frame_hdr(2, 0x03, 0x4000);
+    EXPECT_FALSE(microfmt::detail::decode_eh_frame_hdr(0x1000, unsupported.as_span(), start));
+  }
+}
+#endif

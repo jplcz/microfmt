@@ -2,6 +2,30 @@
 
 ## Unreleased
 
+microfmt is being ported to reloco's Rust-style memory safety (checked by reloco-tidy): raw pointers stay in
+`RELOCO_UNSAFE` code behind safe wrappers.
+
+### Changed
+
+- Breaking: stdio printing takes `reloco::c_file` (re-exported as `microfmt::c_file`/`owned_c_file`) instead of
+  `std::FILE *`: `print`, `println`, `file_sink` and `fprintf`. Use `c_file::out()`, `c_file::err()`,
+  `owned_c_file::borrow()`, or the unsafe `c_file::from_raw(FILE *)`.
+- Breaking: descriptors are `reloco::c_fd`/`owned_c_fd` (re-exported in `microfmt`) instead of `int`: `fd_sink`,
+  `print`/`println`, `socket_sink`, `journald_native_sink`; `journald_native_open()` returns an `owned_c_fd`.
+- Breaking: `posix_fd_sink`, `posix_fd_log_sink` and `rotating_file_sink` are aliases of `basic_fd_sink`,
+  `basic_fd_log_sink` and `basic_rotating_file_sink` over system traits (reloco's `c_fd.hpp`), replacing the raw
+  write function and `rotating_file_ops`; errors come back as `reloco::result`, not `errno`.
+- Breaking: type-erased handles (address spaces, symbol resolvers, sinks) take `const` contexts.
+- Breaking: inspector metadata is a `generator_ref<property_entry>` (`metadata_map`), built with
+  `property_entry::of`; tasks list threads through `thread_source`.
+- Breaking: memory-pattern value scanners need `RELOCO_FROM_BYTES` types; dependent predicates are
+  `reloco::function_ref`.
+- `pmr::arena_sink` stores its text in a `std::pmr::vector`.
+
+### Removed
+
+- The `{fmt}` compatibility layer (`formatters/fmt.hpp`, namespace `fmt`).
+
 ## v0.7.0
 
 ### Added

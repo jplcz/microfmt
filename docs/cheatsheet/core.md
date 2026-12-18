@@ -99,8 +99,8 @@ int v=255; ns::format<32>("{:x}", ns::as_debug(v))    // -> [ff]  (no Debug<int>
 | `ns::dynamic_format_args<N>` | microfmt.hpp | allocation-free runtime-filled arg list: `push("name", lvalue) -> bool` (false when full; temporaries rejected), `push(lvalue)` unnamed; pass to `vformat_args_to` |
 | `ns::vformat_to(sink, fmt, span<const void*const>, span<const format_fn_t>, span<const string_view> names = {})` | microfmt.hpp | raw engine |
 | `MICROFMT_STRING("...")` | microfmt.hpp | compile-time parse + unrolled dispatch for format_to/format/format_as/print/println; under `MICROFMT_SHARED`, or when any argument is a `named_arg`, degrades to runtime. `{:?}` etc. identical. |
-| `ns::print / println(fmt, args...)` | `sinks/stdio.hpp` | stdout. Overloads taking first arg `std::FILE*`, `int fd` (POSIX), or `ns::sink`; `println()` / `println(sink)` / `println(FILE*)` / `println(fd)` emit only `\n`. (Does not flush.) |
-| `stdout_sink()`, `stderr_sink()`, `file_sink(FILE*)`, `fd_sink(int)` | `sinks/stdio.hpp` | return `ns::sink` |
+| `ns::print / println(fmt, args...)` | `sinks/stdio.hpp` | stdout. Overloads taking first arg `ns::c_file` (`reloco::c_file`: `c_file::out()`, `c_file::err()`, `owned_c_file::borrow()`, unsafe `c_file::from_raw(FILE*)`), `ns::c_fd` (POSIX: `c_fd::out()`, `c_fd::err()`, `owned_c_fd::borrow()`), or `ns::sink`; `println()` / `println(sink)` / `println(c_file)` / `println(c_fd)` emit only `\n`. (Does not flush.) |
+| `stdout_sink()`, `stderr_sink()`, `file_sink(c_file)`, `fd_sink(c_fd)` | `sinks/stdio.hpp` | return `ns::sink` |
 | `ns::format_to_container(c, fmt, args...)`, `format_as_container<C>`, `make_container_sink(c)`, `container_sink<C>` | `sinks/container_sink.hpp` | growable char containers (std::string, vectors, …); throws bad_alloc if exceptions on |
 | `ns::memory_buffer<InlineCap=512>` | `sinks/memory_buffer.hpp` | inline then allocator; `.as_sink()`, `.data()`, `.size()`, `push_back` (back_inserter-able) |
 | others in `sinks/`: `ring_buffer_sink<2^k>`, `tee_sink`/`make_tee`, `c_string_span_sink`, `pmr_sink`/`arena_sink`, `sbuf_sink`, `styled_sink.hpp` (`transform_sink`,`prefix_sink`,`limit_sink`), syslog/systemd/android/dlog/asio sinks | | see their headers |
@@ -131,7 +131,7 @@ int cc=3; ns::buffer_sink<32> vb; ns::vformat_args_to(vb.as_sink(), "{} {}", ns:
 ```
 
 ## Custom formatter protocol (`template<> struct ns::formatter<T>`)
-`constexpr void parse(format_parse_context&) noexcept;` + `void format(const T&, const sink&) const noexcept;`. `format_parse_context`: `.spec()`, `.empty()`, `.size()`, `.front()/.back()/[i]` (return `'\0'` OOB), `.consume()`, `.starts_with(c|sv)`, `.find`, `.substr`, `.remove_prefix(n)`, `.advance_to(it)`, `begin/end`, `.consume_debug_flag()`. A `fmt::formatter<T>` with `parse(fmt::format_parse_context&)`+`format(T, fmt::format_context&)` is auto-bridged once `formatters/fmt.hpp` is included. `detail::element_formatter<T>` is what containers use for elements (formatter > Display > Debug).
+`constexpr void parse(format_parse_context&) noexcept;` + `void format(const T&, const sink&) const noexcept;`. `format_parse_context`: `.spec()`, `.empty()`, `.size()`, `.front()/.back()/[i]` (return `'\0'` OOB), `.consume()`, `.starts_with(c|sv)`, `.find`, `.substr`, `.remove_prefix(n)`, `.advance_to(it)`, `begin/end`, `.consume_debug_flag()`. `detail::element_formatter<T>` is what containers use for elements (formatter > Display > Debug).
 
 ---------------------------------------------------------------------------
 ## PART 2 — FORMATTERS
@@ -409,32 +409,6 @@ ansi::style::colors_enabled=false; red("plain") → "plain"; reset → ""
 ```
 - **Notes:** `colors_enabled` is a plain global (not thread-safe). Names like `ansi::bold`, `ansi::reset`, `ansi::red` are common identifiers — don't `using namespace microfmt::ansi` carelessly. `emit_style(style, sink)` / `emit_reset(sink)` are public.
 
-## `fmt.hpp` — `{fmt}`-compatible shim (namespace `fmt`) + bridge
-- **Include:** `<microfmt/formatters/fmt.hpp>` (pulls `ranges.hpp`). Not the real {fmt}; defines namespace `fmt` (conflicts with real {fmt} in the same TU).
-- **API:**
-
-| fmt:: | Behaviour |
-|---|---|
-| `format<Capacity>(fmt, args...)` → `buffer_sink<Capacity>` | |
-| `format(fmt, args...)` → `buffer_sink<128>` (`DEFAULT_FORMAT_BUFFER_SIZE`) | truncates at 128 |
-| `format_to(char* out, fmt, args...)` → `char*` | unbounded write |
-| `format_to_n(char* out, size_t n, fmt, args...)` → `format_to_n_result<char*>{out,size}` | `size` = total untruncated length: `("abcdefgh{}",n=4)` → `abcd`, size=9, out-buf=4; no NUL written |
-| `print(fmt,...)`, `print(FILE*,fmt,...)`, `println(...)`, `println(FILE*,...)` | stdout/FILE |
-| `join(range, delim)`, `join(first,last,delim)` | → `microfmt::join` (ranges.hpp) |
-| `string_view` alias, `format_parse_context{spec; begin() end() advance_to()}`, `format_context{out()}`, `sink_output_iterator`, `template<T,Char,Enable> formatter` (primary declared only) | for writing bridge formatters |
-
-- **Bridge:** any `T` with `fmt::formatter<T>` providing `parse(fmt::format_parse_context&)` and `format(const T&, fmt::format_context&)` becomes a `microfmt::formatter<T>`; spec is passed through unchanged.
-
-```cpp
-struct pt{int x,y;};
-template<> struct fmt::formatter<pt>{ constexpr void parse(fmt::format_parse_context&) noexcept{}
-  void format(const pt& p, fmt::format_context& c) const noexcept { microfmt::format_to(c.out(), "<{},{}>", p.x, p.y);} };
-ns::format<..>("{}", pt{1,2})            // -> [<1,2>]
-fmt::format<64>("value={:04X}", 255)      // -> [value=00FF]
-fmt::join(std::vector<int>{1,2,3}, "; ") // -> [1; 2; 3]
-```
-- **Note:** `microfmt::format_to(ctx.out(), ...)` works because `sink_output_iterator` is an output iterator (char‑by‑char `put`); `format_context::out()` returns the iterator, and `fmt::format_to(char*)` is a separate pointer-only overload.
-
 ---------------------------------------------------------------------------
 ## Quick index
 
@@ -469,5 +443,4 @@ fmt::join(std::vector<int>{1,2,3}, "; ") // -> [1; 2; 3]
 | size `1.5 KiB`, `0x..+0x..`, `[a..b] (n)`, `align`, `join(span)` | `bytes`, `addr_offset`, `mem_range`, `align`, `join` | none |
 | raw address | `(void*)p` / `T*` | `[0]width` hex digits |
 | force Debug | `as_debug(lvalue)` | forwarded to `formatter<T>` if no `Debug<T>` |
-| `{fmt}` shim / bridge | `fmt.hpp` | passthrough |
 | output | `format` with a size template argument, `format_to`, `format_as` with a container template argument, `print/println`, `make_format_args`+`vformat_args_to`, `MICROFMT_STRING` | — |

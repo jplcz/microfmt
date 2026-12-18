@@ -147,7 +147,7 @@ adapters cover:
 - Inline and caller-owned bounded buffers.
 - Null-terminated buffers and output iterators.
 - Callbacks, byte counting, and discarded output.
-- `FILE*`, stdout, stderr, and POSIX file descriptors.
+- C stdio streams (`reloco::c_file`), stdout, stderr, and POSIX file descriptors.
 - Circular trace buffers that retain the newest output.
 - Tee, prefix, transform, and output-limiting sinks.
 - Container and PMR-backed output when dynamic storage is intentional.
@@ -219,7 +219,6 @@ Include only the formatter families an application uses.
 - Streaming JSON and CBOR writers.
 - ANSI styling, text padding, quoting, case conversion, and truncation.
 - Markdown headings, lists, code blocks, block quotes, and tables.
-- A lightweight `{fmt}` compatibility bridge.
 
 ```cpp
 #include <microfmt/formatters/binary.hpp>

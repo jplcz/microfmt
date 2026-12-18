@@ -625,7 +625,6 @@ if(JPLCZ_MICROFMT_BUILD_TESTS)
         tests/test_memory_diff.cpp
         tests/test_remote_memory_diff.cpp
         tests/test_additional_formatters.cpp
-        tests/test_fmt_compat.cpp
         tests/test_i2c.cpp
         tests/test_json.cpp
         tests/test_binary.cpp
