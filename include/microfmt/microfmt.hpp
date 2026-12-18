@@ -1991,7 +1991,7 @@ public:
 
   /** @brief Appends @p value labelled @p name; returns false (and adds nothing) when full. */
   template <typename T>
-  [[nodiscard]] bool push(microfmt::string_view name, const T &value RELOCO_LIFETIMEBOUND) noexcept {
+  [[nodiscard]] bool push(microfmt::string_view name RELOCO_LIFETIME_CAPTURE_BY_THIS, const T &value RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept {
     if (count_ >= Capacity) {
       return false;
     }
@@ -2003,7 +2003,7 @@ public:
   }
 
   /** @brief Appends an unnamed @p value (reachable by position only). */
-  template <typename T> [[nodiscard]] bool push(const T &value RELOCO_LIFETIMEBOUND) noexcept {
+  template <typename T> [[nodiscard]] bool push(const T &value RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept {
     return push(microfmt::string_view{}, value);
   }
 

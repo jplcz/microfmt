@@ -17,35 +17,25 @@ struct extra_metadata_state {
   bool emitted;
 };
 
-bool next_extra_metadata(void *ctx, microfmt::property_entry &out) noexcept {
-  auto &state = *static_cast<extra_metadata_state *>(ctx);
+bool next_extra_metadata(extra_metadata_state &state, microfmt::property_entry &out) noexcept {
   if (state.emitted) {
     return false;
   }
   state.emitted = true;
-  out.key = "core";
-  out.val_ptr = &state.value;
-  out.print_fn = [](const void *ptr, const microfmt::sink &sink) noexcept {
-    microfmt::formatter<int> fmt;
-    fmt.format(*static_cast<const int *>(ptr), sink);
-  };
+  out = microfmt::property_entry::of("core", state.value);
   return true;
 }
 
 struct thread_sequence {
-  const microfmt::thread_info *threads;
-  std::size_t size;
-  std::size_t index;
+  microfmt::span<const microfmt::thread_info> remaining;
 };
 
-bool next_thread(void *ctx, microfmt::thread_info &out) noexcept {
-  auto &sequence = *static_cast<thread_sequence *>(ctx);
-  if (sequence.index == sequence.size) {
+bool next_thread(thread_sequence &sequence, microfmt::thread_info &out) noexcept {
+  if (sequence.remaining.empty()) {
     return false;
   }
-
-  out = sequence.threads[sequence.index++];
-
+  out = sequence.remaining[0];
+  sequence.remaining = sequence.remaining.subspan(1);
   return true;
 }
 
@@ -118,8 +108,7 @@ TEST(ThreadInfo, ExposesCoreAndExtendedMetadata) {
   thread.cpu_ticks = 120;
   thread.stack_size = 4096;
   thread.stack_usage = 1536;
-  thread.extended_metadata_fn = next_extra_metadata;
-  thread.extended_metadata_ctx = &extra;
+  thread.extended_metadata = microfmt::metadata_map::of<&next_extra_metadata>(extra);
   microfmt::thread_info::metadata_state state;
   {
     const auto result1 = microfmt::format<256>("{}", thread.make_metadata_view(state));
@@ -139,8 +128,7 @@ TEST(TaskInfo, ExposesCoreAndExtendedMetadata) {
   task.priority = 5;
   task.cpu_ticks = 900;
   task.memory_usage = 32768;
-  task.extended_metadata_fn = next_extra_metadata;
-  task.extended_metadata_ctx = &extra;
+  task.extended_metadata = microfmt::metadata_map::of<&next_extra_metadata>(extra);
   microfmt::task_info::metadata_state state;
   {
     const auto result0 = microfmt::format<256>("{}", task.make_metadata_view(state));
@@ -152,15 +140,14 @@ TEST(TaskInfo, ExposesCoreAndExtendedMetadata) {
 }
 
 TEST(TaskInfo, IteratesThreadsAndHandlesMissingGenerator) {
-  microfmt::thread_info threads[2];
+  microfmt::array<microfmt::thread_info, 2> threads{};
   threads[0].thread_id = 1;
   threads[0].name = "main";
   threads[1].thread_id = 2;
   threads[1].name = "worker";
-  thread_sequence sequence{threads, 2, 0};
+  thread_sequence sequence{threads.as_span()};
   microfmt::task_info task;
-  task.thread_next_fn = next_thread;
-  task.thread_next_ctx = &sequence;
+  task.threads = microfmt::thread_source::of<&next_thread>(sequence);
   microfmt::thread_info thread;
 
   ASSERT_TRUE(task.get_next_thread(thread));

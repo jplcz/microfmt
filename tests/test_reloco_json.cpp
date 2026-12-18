@@ -226,14 +226,13 @@ struct thread_gen {
   int n = 0;
 };
 
-bool next_thread(void *ctx, microfmt::thread_info &out) noexcept {
-  auto *g = static_cast<thread_gen *>(ctx);
-  if (g->n >= 2) {
+bool next_thread(thread_gen &g, microfmt::thread_info &out) noexcept {
+  if (g.n >= 2) {
     return false;
   }
-  ++g->n;
-  out.thread_id = static_cast<std::uint64_t>(g->n);
-  out.name = g->n == 1 ? "main" : "worker";
+  ++g.n;
+  out.thread_id = static_cast<std::uint64_t>(g.n);
+  out.name = g.n == 1 ? "main" : "worker";
   out.state = microfmt::thread_state::sleeping;
   out.stack_size = 8192;
   out.stack_usage = 1000;
@@ -245,34 +244,34 @@ struct extra_state {
   int step = 0;
 };
 
-bool next_extra(void *ctx, microfmt::property_entry &out) noexcept {
-  auto *s = static_cast<extra_state *>(ctx);
-  static const int dummy = 0;
-  out.val_ptr = microfmt::value_ptr<const void>(&dummy);
-  switch (s->step++) {
+// Printers that ignore the value and print fixed text of each kind.
+template <const char *Text> void print_text(const int &, const microfmt::sink &o) noexcept { o.write(Text); }
+constexpr char ratio_text[] = "1.5";
+constexpr char ok_text[] = "true";
+constexpr char escaped_text[] = R"("a\nb")";
+constexpr char list_text[] = "[1]";
+constexpr char neg_text[] = "-3";
+
+bool next_extra(extra_state &s, microfmt::property_entry &out) noexcept {
+  switch (s.step++) {
   case 0:
-    out.key = "ratio";
-    out.print_fn = [](const void *, const microfmt::sink &o) noexcept { o.write("1.5"); };
+    out = microfmt::property_entry::with<&print_text<ratio_text>>("ratio", s.step);
     return true;
   case 1:
-    out.key = "ok";
-    out.print_fn = [](const void *, const microfmt::sink &o) noexcept { o.write("true"); };
+    out = microfmt::property_entry::with<&print_text<ok_text>>("ok", s.step);
     return true;
   case 2:
-    out.key = "escaped";
-    out.print_fn = [](const void *, const microfmt::sink &o) noexcept { o.write(R"("a\nb")"); };
+    out = microfmt::property_entry::with<&print_text<escaped_text>>("escaped", s.step);
     return true;
   case 3:
-    out.key = "list";
-    out.print_fn = [](const void *, const microfmt::sink &o) noexcept { o.write("[1]"); };
+    out = microfmt::property_entry::with<&print_text<list_text>>("list", s.step);
     return true;
   case 4:
-    out.key = "neg";
-    out.print_fn = [](const void *, const microfmt::sink &o) noexcept { o.write("-3"); };
+    out = microfmt::property_entry::with<&print_text<neg_text>>("neg", s.step);
     return true;
   case 5:
+    out = microfmt::property_entry{};
     out.key = "missing";
-    out.print_fn = nullptr;
     return true;
   default:
     return false;
@@ -291,10 +290,8 @@ TEST(InspectorStructuredTest, TaskWithThreadsAsJsonAndCbor) {
   task.priority = 3;
   task.cpu_ticks = 99;
   task.memory_usage = 4096;
-  task.thread_next_fn = &next_thread;
-  task.thread_next_ctx = &gen;
-  task.extended_metadata_fn = &next_extra;
-  task.extended_metadata_ctx = &extra;
+  task.threads = microfmt::thread_source::of<&next_thread>(gen);
+  task.extended_metadata = microfmt::metadata_map::of<&next_extra>(extra);
 
   reloco::array<char, 128> scratch{};
   microfmt::buffer_sink<2048> out;
@@ -327,7 +324,7 @@ TEST(InspectorStructuredTest, TaskWithThreadsAsJsonAndCbor) {
 TEST(InspectorStructuredTest, ValuesLongerThanScratchAreText) {
   extra_state extra;
   extra.step = 2; // "escaped": "a\nb" printed as 6 characters
-  microfmt::metadata_map map(&extra, &next_extra);
+  const auto map = microfmt::metadata_map::of<&next_extra>(extra);
   reloco::array<char, 6> scratch{}; // fits the text but leaves no room to decode it
   microfmt::buffer_sink<256> out;
   microfmt::sink_data_target target(out.as_sink());

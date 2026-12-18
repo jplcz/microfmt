@@ -151,7 +151,7 @@ private:
   }
 
   // The context a constructor stored next to Tag's table: entries of s_vtbl<Tag> run only on it.
-  template <typename Context> [[nodiscard]] static Context &context_as(const void *context) noexcept {
+  template <typename Context> [[nodiscard]] static Context &context_as(const void *context RELOCO_LIFETIMEBOUND) noexcept {
     RELOCO_UNSAFE("s_vtbl<Tag> is paired only with a context of Tag's context_type, stored by the constructor, which "
                   "keeps it borrowed for as long as the handle lives") {
       return *static_cast<Context *>(const_cast<void *>(context));

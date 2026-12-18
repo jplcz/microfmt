@@ -33,7 +33,7 @@ public:
     return sink{this, [](void *ctx, microfmt::string_view sv) noexcept { static_cast<tee_sink *>(ctx)->write(sv); }};
   }
 
-  bool add_target(sink s) noexcept {
+  bool add_target(sink s RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept {
     if (count_ >= N) {
       return false;
     }

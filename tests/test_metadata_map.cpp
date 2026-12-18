@@ -12,23 +12,21 @@
 
 namespace {
 
-void print_int(const void *ptr, const microfmt::sink &out) noexcept {
+void print_int(const int &value, const microfmt::sink &out) noexcept {
   microfmt::formatter<int> fmt;
-  fmt.format(*static_cast<const int *>(ptr), out);
+  fmt.format(value, out);
 }
 
 struct generator_state {
-  const microfmt::property_entry *entries;
-  std::size_t size;
-  std::size_t index;
+  microfmt::span<const microfmt::property_entry> remaining;
 };
 
-bool next_property(void *ctx, microfmt::property_entry &out) noexcept {
-  auto &state = *static_cast<generator_state *>(ctx);
-  if (state.index >= state.size) {
+bool next_property(generator_state &state, microfmt::property_entry &out) noexcept {
+  if (state.remaining.empty()) {
     return false;
   }
-  out = state.entries[state.index++];
+  out = state.remaining[0];
+  state.remaining = state.remaining.subspan(1);
   return true;
 }
 
@@ -43,8 +41,11 @@ static_assert(!can_make_metadata_view_from_rvalue<microfmt::concrete_metadata_ma
 
 TEST(PropertyEntry, FormatsValueOrNull) {
   const int value = 42;
-  const microfmt::property_entry present{"answer", &value, print_int};
+  const auto present = microfmt::property_entry::with<&print_int>("answer", value);
   const microfmt::property_entry missing{};
+
+  EXPECT_TRUE(present.has_value());
+  EXPECT_FALSE(missing.has_value());
 
   microfmt::buffer_sink<16> output;
   present.format_value(output.as_sink());
@@ -53,24 +54,32 @@ TEST(PropertyEntry, FormatsValueOrNull) {
   EXPECT_EQ(output.view(), "42null");
 }
 
-TEST(MetadataMap, RejectsIncompleteGenerator) {
-  generator_state state{nullptr, 0, 0};
+TEST(PropertyEntry, OfUsesTheFormatter) {
+  const microfmt::string_view text = "ready";
+  microfmt::buffer_sink<16> output;
+  microfmt::property_entry::of("state", text).format_value(output.as_sink());
+  EXPECT_EQ(output.view(), "ready");
+}
+
+TEST(MetadataMap, EmptyGeneratorYieldsNothing) {
+  const microfmt::metadata_map map;
   microfmt::property_entry entry;
 
-  EXPECT_FALSE(microfmt::metadata_map(nullptr, next_property).get_next(entry));
-  EXPECT_FALSE(microfmt::metadata_map(&state, nullptr).get_next(entry));
+  EXPECT_FALSE(static_cast<bool>(map));
+  EXPECT_FALSE(map.get_next(entry));
 }
 
 TEST(MetadataMap, IteratesAndFormatsGeneratedEntries) {
   const int first = 7;
   const int second = 11;
-  const microfmt::property_entry entries[]{
-      {"first", &first, print_int},
-      {"second", &second, print_int},
-      {"missing", nullptr, nullptr},
+  microfmt::array<microfmt::property_entry, 3> entries{
+      microfmt::property_entry::with<&print_int>("first", first),
+      microfmt::property_entry::with<&print_int>("second", second),
+      microfmt::property_entry{},
   };
-  generator_state state{entries, 3, 0};
-  const microfmt::metadata_map map(&state, next_property);
+  entries[2].key = "missing";
+  generator_state state{entries.as_span()};
+  const auto map = microfmt::metadata_map::of<&next_property>(state);
   {
     const auto result4 = microfmt::format<64>("{}", map);
 
@@ -82,8 +91,8 @@ TEST(MetadataMap, IteratesAndFormatsGeneratedEntries) {
 }
 
 TEST(ConcreteMetadataMap, TracksCapacityAndRejectsOverflow) {
-  microfmt::property_entry storage[2];
-  microfmt::concrete_metadata_map map(storage);
+  microfmt::array<microfmt::property_entry, 2> storage{};
+  microfmt::concrete_metadata_map map(storage.as_span());
   int first = 1;
   int second = 2;
   int overflow = 3;
@@ -98,8 +107,8 @@ TEST(ConcreteMetadataMap, TracksCapacityAndRejectsOverflow) {
 }
 
 TEST(ConcreteMetadataMap, UpdatesExistingKeyAndValueType) {
-  microfmt::property_entry storage[1];
-  microfmt::concrete_metadata_map map(storage);
+  microfmt::array<microfmt::property_entry, 1> storage{};
+  microfmt::concrete_metadata_map map(storage.as_span());
   int initial = 5;
   const microfmt::string_view replacement = "ready";
 
@@ -115,8 +124,8 @@ TEST(ConcreteMetadataMap, UpdatesExistingKeyAndValueType) {
 }
 
 TEST(ConcreteMetadataMap, BorrowsValuesAndResetsIterationState) {
-  microfmt::property_entry storage[2];
-  microfmt::concrete_metadata_map map(storage);
+  microfmt::array<microfmt::property_entry, 2> storage{};
+  microfmt::concrete_metadata_map map(storage.as_span());
   int count = 4;
   bool active = true;
 

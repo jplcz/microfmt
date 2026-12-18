@@ -76,7 +76,7 @@ template <std::size_t Capacity> struct regset_list {
   microfmt::array<core_regset, Capacity> items{};
   std::size_t count{0};
 
-  constexpr void add(core_regset set) noexcept {
+  constexpr void add(core_regset set RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept {
     if (set.size != 0 && count < Capacity)
       items[count++] = set;
   }

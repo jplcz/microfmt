@@ -12,6 +12,8 @@
 #include "metadata_map.hpp"
 #include "register_context.hpp"
 
+#include <functional>
+
 namespace microfmt {
 
 /**
@@ -52,6 +54,16 @@ template <> struct formatter<thread_state> {
 
 namespace microfmt {
 
+namespace detail {
+// How the task and thread descriptors print their properties: numbers in decimal, names as JSON strings.
+template <typename T> void print_decimal_property(const T &value, const sink &out) noexcept {
+  detail::format_unsigned<detail::radix::decimal>(out, value, false);
+}
+inline void print_name_property(const string_view &value, const sink &out) noexcept {
+  json::write_escaped_string(out, value);
+}
+} // namespace detail
+
 /**
  * @brief Thread descriptor containing thread-specific attributes and CPU register context access.
  */
@@ -68,15 +80,14 @@ struct MICROFMT_API_CLASS RELOCO_POINTER thread_info {
   // Zero-Allocation Architecture Register Context View
   register_context_ref regs{};
 
-  // Extended Metadata Callback Hook(Forwards additional custom properties)
-  metadata_next_fn_t extended_metadata_fn{nullptr};
-  void *extended_metadata_ctx{nullptr};
+  // Extended metadata: more properties, listed after the core ones (empty by default).
+  metadata_map extended_metadata{};
 
   /**
    * @brief Stack iteration state supporting phase transition from core to extended properties.
    */
   struct RELOCO_POINTER metadata_state {
-    const thread_info *thread{nullptr};
+    reloco::optional<std::reference_wrapper<const thread_info>> thread{};
     int step{0};
     bool in_extended{false};
   };
@@ -85,90 +96,56 @@ struct MICROFMT_API_CLASS RELOCO_POINTER thread_info {
    * @brief Exposes a unified metadata_map view that automatically forwards
    * from core thread properties to any attached extended metadata source.
    */
-  [[nodiscard]] constexpr metadata_map
-  make_metadata_view(metadata_state &the_state RELOCO_LIFETIMEBOUND) const & noexcept RELOCO_LIFETIMEBOUND {
-    the_state.thread = this;
+  [[nodiscard]] metadata_map make_metadata_view(metadata_state &the_state RELOCO_LIFETIMEBOUND) const & noexcept
+      RELOCO_LIFETIMEBOUND {
+    the_state.thread = std::cref(*this);
     the_state.step = 0;
     the_state.in_extended = false;
-
-    return metadata_map(&the_state, [](void *ctx, property_entry &out) noexcept -> bool {
-      auto *s = static_cast<metadata_state *>(ctx);
-      if (s == nullptr || s->thread == nullptr)
-        return false;
-
-      // Phase 1: Stream core thread properties
-      if (!s->in_extended) {
-        switch (s->step++) {
-        case 0:
-          out.key = "thread_id";
-          out.val_ptr = &s->thread->thread_id;
-          out.print_fn = [](const void *p, const sink &s_out) noexcept {
-            detail::format_unsigned<detail::radix::decimal>(s_out, *static_cast<const uint64_t *>(p), false);
-          };
-          return true;
-        case 1:
-          out.key = "name";
-          out.val_ptr = &s->thread->name;
-          out.print_fn = [](const void *p, const sink &s_out) noexcept {
-            json::write_escaped_string(s_out, *static_cast<const string_view *>(p));
-          };
-          return true;
-        case 2:
-          out.key = "priority";
-          out.val_ptr = &s->thread->priority;
-          out.print_fn = [](const void *p, const sink &s_out) noexcept {
-            detail::format_unsigned<detail::radix::decimal>(s_out, *static_cast<const uint8_t *>(p), false);
-          };
-          return true;
-        case 3:
-          out.key = "state";
-          out.val_ptr = &s->thread->state;
-          out.print_fn = [](const void *p, const sink &s_out) noexcept {
-            formatter<thread_state> fmt{};
-            format_parse_context parse_context({});
-            fmt.parse(parse_context);
-            fmt.format(*static_cast<const thread_state *>(p), s_out);
-          };
-          return true;
-        case 4:
-          out.key = "cpu_ticks";
-          out.val_ptr = &s->thread->cpu_ticks;
-          out.print_fn = [](const void *p, const sink &s_out) noexcept {
-            detail::format_unsigned<detail::radix::decimal>(s_out, *static_cast<const uint32_t *>(p), false);
-          };
-          return true;
-        case 5:
-          out.key = "stack_size_bytes";
-          out.val_ptr = &s->thread->stack_size;
-          out.print_fn = [](const void *p, const sink &s_out) noexcept {
-            detail::format_unsigned<detail::radix::decimal>(s_out, *static_cast<const uint32_t *>(p), false);
-          };
-          return true;
-        case 6:
-          out.key = "stack_usage_bytes";
-          out.val_ptr = &s->thread->stack_usage;
-          out.print_fn = [](const void *p, const sink &s_out) noexcept {
-            detail::format_unsigned<detail::radix::decimal>(s_out, *static_cast<const uint32_t *>(p), false);
-          };
-          return true;
-        default:
-          s->in_extended = true;
-          break; // Transition to phase 2
-        }
-      }
-
-      // Phase 2: Forward to extended metadata callback if configured
-      if (s->in_extended) {
-        if (s->thread->extended_metadata_fn != nullptr && s->thread->extended_metadata_ctx != nullptr) {
-          return s->thread->extended_metadata_fn(s->thread->extended_metadata_ctx, out);
-        }
-      }
-
-      return false;
-    });
+    return metadata_map::of<&next_property>(the_state);
   }
 
   metadata_map make_metadata_view(metadata_state &) const && = delete;
+
+private:
+  static bool next_property(metadata_state &s, property_entry &out) noexcept {
+    if (!s.thread)
+      return false;
+    const thread_info &thread = s.thread->get();
+
+    // Phase 1: Stream core thread properties
+    if (!s.in_extended) {
+      switch (s.step++) {
+      case 0:
+        out = property_entry::with<&detail::print_decimal_property<uint64_t>>("thread_id", thread.thread_id);
+        return true;
+      case 1:
+        out = property_entry::with<&detail::print_name_property>("name", thread.name);
+        return true;
+      case 2:
+        out = property_entry::with<&detail::print_decimal_property<uint8_t>>("priority", thread.priority);
+        return true;
+      case 3:
+        out = property_entry::of("state", thread.state);
+        return true;
+      case 4:
+        out = property_entry::with<&detail::print_decimal_property<uint32_t>>("cpu_ticks", thread.cpu_ticks);
+        return true;
+      case 5:
+        out = property_entry::with<&detail::print_decimal_property<uint32_t>>("stack_size_bytes", thread.stack_size);
+        return true;
+      case 6:
+        out =
+            property_entry::with<&detail::print_decimal_property<uint32_t>>("stack_usage_bytes", thread.stack_usage);
+        return true;
+      default:
+        s.in_extended = true;
+        break; // Transition to phase 2
+      }
+    }
+
+    // Phase 2: Forward to the extended metadata, if any
+    return thread.extended_metadata.get_next(out);
+  }
 };
 
 } // namespace microfmt

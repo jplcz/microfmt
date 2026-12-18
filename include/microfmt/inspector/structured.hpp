@@ -53,7 +53,7 @@ template <typename W> void write_property_text(W &w, microfmt::string_view text)
 
 /** @brief Writes @p entry's value: its printed text, typed when it is a JSON scalar. */
 template <typename W> void write_property_value(W &w, const property_entry &entry, span<char> scratch) noexcept {
-  if (entry.print_fn == nullptr || !entry.val_ptr) {
+  if (!entry.has_value()) {
     w.null();
     return;
   }

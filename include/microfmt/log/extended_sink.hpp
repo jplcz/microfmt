@@ -161,7 +161,7 @@ private:
   }
 
   // The context a constructor stored next to Tag's table: entries of s_vtbl<Tag> run only on it.
-  template <typename Context> [[nodiscard]] static Context &context_as(const void *context) noexcept {
+  template <typename Context> [[nodiscard]] static Context &context_as(const void *context RELOCO_LIFETIMEBOUND) noexcept {
     RELOCO_UNSAFE("s_vtbl<Tag> is paired only with a context of Tag's context_type, stored by the constructor, which "
                   "keeps it borrowed for as long as the handle lives") {
       return *static_cast<Context *>(const_cast<void *>(context));
@@ -242,7 +242,7 @@ public:
    * @brief Appends @p s; returns `false` when the table is full. Thread
    * context only. Safe against concurrent writers of both classes.
    */
-  bool add_sink(extended_log_sink s) noexcept {
+  bool add_sink(extended_log_sink s RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept {
     channel_guard g(channel_);
     const std::size_t n = count_.load(std::memory_order_relaxed);
     if (n >= MaxSinks) {

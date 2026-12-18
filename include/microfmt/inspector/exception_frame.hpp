@@ -241,7 +241,7 @@ private:
   }
 
   // The context a constructor stored next to ArchTag's table: entries of s_vtbl<ArchTag> run only on it.
-  template <typename Context> [[nodiscard]] static Context &context_as(const void *context) noexcept {
+  template <typename Context> [[nodiscard]] static Context &context_as(const void *context RELOCO_LIFETIMEBOUND) noexcept {
     RELOCO_UNSAFE("s_vtbl<ArchTag> is paired only with a context of ArchTag's context_type, stored by the "
                   "constructor, which keeps it borrowed for as long as the handle lives") {
       return *static_cast<Context *>(const_cast<void *>(context));
