@@ -168,7 +168,8 @@ private:
     return stored.size() < word.size() ? -1 : 1;
   }
 
-  constexpr explicit sorted_words(span<const microfmt::string_view> words) noexcept : words_(words) {}
+  constexpr explicit sorted_words(span<const microfmt::string_view> words RELOCO_LIFETIMEBOUND) noexcept
+      : words_(words) {}
 
   [[nodiscard]] static constexpr bool is_strictly_sorted(span<const microfmt::string_view> words) noexcept {
     for (size_t i = 1; i < words.size(); ++i) {
@@ -363,8 +364,7 @@ struct RELOCO_POINTER lexer_rules {
 class RELOCO_POINTER lexer {
 public:
   /** @param source Text to tokenize; must outlive the lexer. @param rules Language description (copied). */
-  explicit constexpr lexer(microfmt::string_view source RELOCO_LIFETIMEBOUND,
-                           const lexer_rules &rules RELOCO_COPIES) noexcept
+  explicit constexpr lexer(microfmt::string_view source RELOCO_LIFETIMEBOUND, const lexer_rules &rules) noexcept
       : source_(source), rules_(rules) {}
   // Only an rvalue std::string is rejected; literals and lvalues still bind to string_view above.
   template <typename S, std::enable_if_t<std::is_same_v<S, std::string>, int> = 0>
@@ -372,7 +372,7 @@ public:
 
   /** Consumes and returns the next token. */
   // The token borrows the source text, not `ended_`, so updating the flag after the scan is sound.
-  RELOCO_BORROW_EXEMPT [[nodiscard]] constexpr token next() noexcept {
+  [[nodiscard]] constexpr token next() noexcept {
     const token result = scan(cursor_);
     if (result.kind == token_kind::end) {
       ended_ = true;
@@ -396,7 +396,7 @@ public:
   [[nodiscard]] constexpr bool at_end() const noexcept { return ended_; }
 
   /** A resumable place in the source: byte offset plus its 1-based line and column. */
-  struct RELOCO_COPYABLE position {
+  struct position {
     size_t pos{0};
     uint32_t line{1};
     uint32_t column{1};
@@ -425,7 +425,7 @@ public:
    * Points the lexer at a different view of the same text (a streaming window that grew). Offsets stay
    * relative to the first byte of the view; the cursor is kept.
    */
-  constexpr void set_source(microfmt::string_view source) noexcept {
+  constexpr void set_source(microfmt::string_view source RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept {
     source_ = source;
     ended_ = false;
   }

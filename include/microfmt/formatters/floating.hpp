@@ -117,8 +117,7 @@ inline constexpr parsed_float_spec parse_float_spec(microfmt::string_view spec) 
  * @param spec Parsed format specifier to translate.
  * @return Number of bytes written to @p dest, excluding the null terminator.
  */
-template <typename T>
-RELOCO_UNSAFE_BUFFER_USAGE inline size_t build_printf_float_format(char *dest, const parsed_float_spec &spec) noexcept {
+template <typename T> inline size_t build_printf_float_format(char *dest, const parsed_float_spec &spec) noexcept {
   size_t idx = 0;
   dest[idx++] = '%';
 
@@ -159,11 +158,8 @@ RELOCO_UNSAFE_BUFFER_USAGE inline size_t build_printf_float_format(char *dest, c
  * @param spec Parsed format specifier.
  * @param out Destination sink.
  */
-// low-level formatting: raw character pointers and integer width conversions bounded by the buffer sizes checked here.
-RELOCO_BEGIN_UNSAFE_CODE
 template <typename T>
-RELOCO_UNSAFE_BUFFER_USAGE inline void format_float_via_printf(T val, const parsed_float_spec &spec,
-                                                               const sink &out) noexcept {
+inline void format_float_via_printf(T val, const parsed_float_spec &spec, const sink &out) noexcept {
   char fmt_buf[16] = {};
   build_printf_float_format<T>(fmt_buf, spec);
 
@@ -194,7 +190,6 @@ RELOCO_UNSAFE_BUFFER_USAGE inline void format_float_via_printf(T val, const pars
     }
   }
 }
-RELOCO_END_UNSAFE_CODE
 
 } // namespace detail
 
@@ -224,11 +219,8 @@ template <> struct formatter<float> {
    */
   void format(float val, const sink &out) const noexcept {
     // Promoted to double for standard %f / %g printf conversions
-    RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
 
     detail::format_float_via_printf<double>(static_cast<double>(val), spec_, out);
-
-    RELOCO_END_UNSAFE_BUFFER_USAGE;
   }
 };
 
@@ -252,13 +244,7 @@ template <> struct formatter<double> {
    * @param val Value to format.
    * @param out Destination sink.
    */
-  void format(double val, const sink &out) const noexcept {
-    RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
-
-    detail::format_float_via_printf<double>(val, spec_, out);
-
-    RELOCO_END_UNSAFE_BUFFER_USAGE;
-  }
+  void format(double val, const sink &out) const noexcept { detail::format_float_via_printf<double>(val, spec_, out); }
 };
 
 /**
@@ -283,11 +269,8 @@ template <> struct formatter<long double> {
    * @param out Destination sink.
    */
   void format(long double val, const sink &out) const noexcept {
-    RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
 
     detail::format_float_via_printf<long double>(val, spec_, out);
-
-    RELOCO_END_UNSAFE_BUFFER_USAGE;
   }
 };
 

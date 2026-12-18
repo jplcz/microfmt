@@ -39,7 +39,7 @@ struct RELOCO_POINTER window_state {
   bool eof{false};        ///< The reader returned 0.
   bool overflowed{false}; ///< A token did not fit; the window is too small for this input.
 
-  window_state(reloco::span<char> storage RELOCO_LIFETIMEBOUND, window_reader source) noexcept
+  window_state(reloco::span<char> storage RELOCO_LIFETIMEBOUND, window_reader source RELOCO_LIFETIMEBOUND) noexcept
       : buffer(storage), reader(source) {}
 
   [[nodiscard]] reloco::string_view text() const noexcept { return reloco::string_view(buffer.data(), used); }

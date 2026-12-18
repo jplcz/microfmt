@@ -87,8 +87,6 @@ private:
     return false;
   }
 
-  // memory-mapped register access.
-  RELOCO_BEGIN_UNSAFE_CODE
   static bool hw_ready(std::uintptr_t port) noexcept {
     return (*reinterpret_cast<volatile std::uint32_t *>(port) & 1U) != 0U;
   }
@@ -106,7 +104,6 @@ private:
       break;
     }
   }
-  RELOCO_END_UNSAFE_CODE
 
   std::uintptr_t port_{0};
   std::uint32_t max_spins_{0};

@@ -92,8 +92,6 @@ public:
 
 private:
 #if !defined(_WIN32)
-  // bridges to the C `send(2)` API, which takes a raw pointer.
-  RELOCO_BEGIN_UNSAFE_CODE
   static std::ptrdiff_t send_on_socket(int socket, string_view data) noexcept {
 #if defined(MSG_NOSIGNAL)
     constexpr int flags = MSG_NOSIGNAL;
@@ -102,7 +100,6 @@ private:
 #endif
     return static_cast<std::ptrdiff_t>(::send(socket, data.data(), data.size(), flags));
   }
-  RELOCO_END_UNSAFE_CODE
 #endif
 
   int socket_{-1};

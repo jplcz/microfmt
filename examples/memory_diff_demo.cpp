@@ -73,11 +73,7 @@ int main() {
 
   auto buf = microfmt::format<512>("{}", microfmt::mem_diff(before_span, after_span));
 
-  RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
-
   std::printf("%.*s\n", static_cast<int>(buf.size()), buf.view().data());
-
-  RELOCO_END_UNSAFE_BUFFER_USAGE;
 
   return 0;
 }

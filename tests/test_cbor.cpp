@@ -13,11 +13,7 @@
 
 #include <microfmt/formatters/cbor.hpp>
 
-RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
-
 #include <nlohmann/json.hpp>
-
-RELOCO_END_UNSAFE_BUFFER_USAGE
 
 namespace {
 

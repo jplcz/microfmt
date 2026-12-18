@@ -92,7 +92,7 @@ public:
    * @param resolver Optional symbol resolver.
    * @param context Caller-owned symbol-resolution temporaries.
    */
-  constexpr remote_fn_ptr(uintptr_t addr, symbol_resolver_ref resolver,
+  constexpr remote_fn_ptr(uintptr_t addr, symbol_resolver_ref resolver RELOCO_LIFETIMEBOUND,
                           symbol_resolution_context &context RELOCO_LIFETIMEBOUND) noexcept
       : addr_(addr), resolver_(resolver), context_(&context) {}
 
@@ -192,7 +192,8 @@ public:
    * @param scratch Reusable, aligned object scratch buffer.
    * @param symbol_context Caller-owned symbol-resolution temporaries.
    */
-  constexpr remote_diag_ref(uintptr_t addr, address_space_ref space, symbol_resolver_ref resolver,
+  constexpr remote_diag_ref(uintptr_t addr, address_space_ref space RELOCO_LIFETIMEBOUND,
+                            symbol_resolver_ref resolver RELOCO_LIFETIMEBOUND,
                             span<std::byte> scratch RELOCO_LIFETIMEBOUND,
                             symbol_resolution_context &symbol_context RELOCO_LIFETIMEBOUND) noexcept
       : addr_(addr), space_(space), resolver_(resolver), scratch_(scratch), symbol_context_(&symbol_context) {}
@@ -212,8 +213,6 @@ public:
    * @brief Loads the object into the scratch buffer.
    * @return A pointer into the scratch buffer, or a precise loading error.
    */
-  // checks the scratch alignment of a bounded buffer; the pointer-to-integer cast is only used for the modulo test.
-  RELOCO_BEGIN_UNSAFE_CODE
   [[nodiscard]] expected<T *, remote_load_error> load() const noexcept RELOCO_LIFETIMEBOUND {
     if (addr_ == 0)
       return reloco::unexpected(remote_load_error::null_address);
@@ -229,7 +228,6 @@ public:
       return reloco::unexpected(remote_load_error::read_failed);
     return out_ptr;
   }
-  RELOCO_END_UNSAFE_CODE
 
   /**
    * @brief Returns the address space handle.

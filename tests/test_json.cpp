@@ -12,11 +12,7 @@
 
 #include <microfmt/formatters/json.hpp>
 
-RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
-
 #include <nlohmann/json.hpp>
-
-RELOCO_END_UNSAFE_BUFFER_USAGE
 
 TEST(JsonFormatterTest, ObjectAndArrayRoundTrip) {
   microfmt::buffer_sink<512> output;

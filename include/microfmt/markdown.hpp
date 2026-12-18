@@ -34,7 +34,8 @@ enum class admonition : uint8_t { note, tip, important, warning, caution };
 class writer;
 
 template <typename Callable>
-writer &details(writer &w, microfmt::string_view summary, Callable &&body, bool open = false) noexcept;
+writer &details(writer &w RELOCO_LIFETIMEBOUND, microfmt::string_view summary, Callable &&body,
+                bool open = false) noexcept;
 
 // ============================================================================
 // Markdown Document Writer (Zero Allocation)
@@ -311,14 +312,16 @@ struct MICROFMT_API_CLASS RELOCO_POINTER image_view {
   microfmt::string_view url;
 };
 
-[[nodiscard]] constexpr bold_view bold(microfmt::string_view s) noexcept { return {s}; }
-[[nodiscard]] constexpr italic_view italic(microfmt::string_view s) noexcept { return {s}; }
-[[nodiscard]] constexpr strike_view strike(microfmt::string_view s) noexcept { return {s}; }
-[[nodiscard]] constexpr code_view code(microfmt::string_view s) noexcept { return {s}; }
-[[nodiscard]] constexpr link_view link(microfmt::string_view label, microfmt::string_view url) noexcept {
+[[nodiscard]] constexpr bold_view bold(microfmt::string_view s RELOCO_LIFETIMEBOUND) noexcept { return {s}; }
+[[nodiscard]] constexpr italic_view italic(microfmt::string_view s RELOCO_LIFETIMEBOUND) noexcept { return {s}; }
+[[nodiscard]] constexpr strike_view strike(microfmt::string_view s RELOCO_LIFETIMEBOUND) noexcept { return {s}; }
+[[nodiscard]] constexpr code_view code(microfmt::string_view s RELOCO_LIFETIMEBOUND) noexcept { return {s}; }
+[[nodiscard]] constexpr link_view link(microfmt::string_view label RELOCO_LIFETIMEBOUND,
+                                       microfmt::string_view url RELOCO_LIFETIMEBOUND) noexcept {
   return {label, url};
 }
-[[nodiscard]] constexpr image_view image(microfmt::string_view alt, microfmt::string_view url) noexcept {
+[[nodiscard]] constexpr image_view image(microfmt::string_view alt RELOCO_LIFETIMEBOUND,
+                                         microfmt::string_view url RELOCO_LIFETIMEBOUND) noexcept {
   return {alt, url};
 }
 
@@ -430,7 +433,8 @@ inline writer &details(writer &w, microfmt::string_view summary, Callable &&body
 
 template <size_t NumCols> class RELOCO_POINTER table_writer {
 public:
-  table_writer(writer &w RELOCO_LIFETIMEBOUND, span<const column> cols) noexcept : m_writer(w), m_cols(cols) {
+  table_writer(writer &w RELOCO_LIFETIMEBOUND, span<const column> cols RELOCO_LIFETIMEBOUND) noexcept
+      : m_writer(w), m_cols(cols) {
     m_writer.table_header(m_cols);
   }
 

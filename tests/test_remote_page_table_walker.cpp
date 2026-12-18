@@ -30,9 +30,7 @@ template <> struct microfmt::address_space_traits<physical_space_tag> {
     const uintptr_t offset = address - context->base;
     if (offset > context->size || size > context->size - offset)
       return false;
-    RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
     std::memcpy(destination, context->data + offset, size);
-    RELOCO_END_UNSAFE_BUFFER_USAGE;
     return true;
   }
 
@@ -78,11 +76,7 @@ bool decode_test_entry(const void *opaque, size_t, uint64_t raw,
   return true;
 }
 
-void store_u64(uint8_t *memory, size_t offset, uint64_t value) {
-  RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
-  std::memcpy(memory + offset, &value, sizeof(value));
-  RELOCO_END_UNSAFE_BUFFER_USAGE;
-}
+void store_u64(uint8_t *memory, size_t offset, uint64_t value) { std::memcpy(memory + offset, &value, sizeof(value)); }
 
 TEST(RemotePageTableWalker, WalksPhysicalTablesAndRecordsTrace) {
   constexpr uintptr_t physical_base = 0x1000;

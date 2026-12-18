@@ -26,8 +26,6 @@
 #include <cstring>
 #include <memory>
 
-RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
-
 struct stateless_translator_tag {};
 struct stateful_translator_tag {};
 struct stateless_classifier_tag {};
@@ -1741,5 +1739,3 @@ TEST(RemoteSmartPointerTest, StructFieldsRenderPointeeFromForeignAddressSpace) {
 }
 
 } // namespace
-
-RELOCO_END_UNSAFE_BUFFER_USAGE

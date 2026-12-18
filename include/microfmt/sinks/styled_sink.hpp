@@ -38,7 +38,7 @@ enum class char_transform : uint8_t {
 class MICROFMT_API_CLASS RELOCO_POINTER transform_sink {
 public:
   /** Create a transform adapter that forwards to @p target. */
-  explicit constexpr transform_sink(sink target RELOCO_LIFETIME_CAPTURE_BY_THIS,
+  explicit constexpr transform_sink(sink target RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS,
                                     char_transform t = char_transform::none) noexcept
       : target_(target), transform_(t) {}
 
@@ -65,8 +65,6 @@ public:
   }
 
 private:
-  // bridges to a C/platform API (FILE*, syslog, android log, raw chunk storage) that takes raw pointers.
-  RELOCO_BEGIN_UNSAFE_CODE
   [[nodiscard]] constexpr char apply_char(char c) const noexcept {
     switch (transform_) {
     case char_transform::to_upper:
@@ -87,7 +85,6 @@ private:
       return c;
     }
   }
-  RELOCO_END_UNSAFE_CODE
 
   sink target_;
   char_transform transform_{char_transform::none};
@@ -102,8 +99,9 @@ private:
 class MICROFMT_API_CLASS RELOCO_POINTER prefix_sink {
 public:
   /** Create a line-prefix adapter that forwards to @p target. */
-  explicit constexpr prefix_sink(sink target RELOCO_LIFETIME_CAPTURE_BY_THIS,
-                                 microfmt::string_view prefix RELOCO_LIFETIME_CAPTURE_BY_THIS = "  ") noexcept
+  explicit constexpr prefix_sink(
+      sink target RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS,
+      microfmt::string_view prefix RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS = "  ") noexcept
       : target_(target), prefix_(prefix) {}
 
   prefix_sink(const prefix_sink &) = delete;
@@ -148,7 +146,8 @@ private:
 class MICROFMT_API_CLASS RELOCO_POINTER limit_sink {
 public:
   /** Create an adapter that forwards at most @p max_bytes to @p target. */
-  explicit constexpr limit_sink(sink target RELOCO_LIFETIME_CAPTURE_BY_THIS, size_t max_bytes) noexcept
+  explicit constexpr limit_sink(sink target RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS,
+                                size_t max_bytes) noexcept
       : target_(target), remaining_(max_bytes) {}
 
   limit_sink(const limit_sink &) = delete;

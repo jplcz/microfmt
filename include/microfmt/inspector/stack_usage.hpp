@@ -206,16 +206,12 @@ RELOCO_NO_SANITIZE_ADDRESS inline canary_state check_local_canary(const stack_ca
     return canary_state::not_checked;
   }
   canary_state state = canary_state::intact;
-  RELOCO_BEGIN_UNSAFE_CODE
-  RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
   const auto *seen = reinterpret_cast<const std::byte *>(canary.address);
   for (size_t i = 0; i < canary.size; ++i) {
     if (seen[i] != canary.value[i]) {
       state = canary_state::corrupted;
     }
   }
-  RELOCO_END_UNSAFE_BUFFER_USAGE
-  RELOCO_END_UNSAFE_CODE
   return state;
 }
 
@@ -335,14 +331,12 @@ paint_stack(const address_space_ref &space, const stack_region &region, const st
  * `stack_check_options::sp` when checking the stack the caller runs on.
  */
 [[nodiscard]] inline uintptr_t approximate_stack_pointer() noexcept {
-  RELOCO_BEGIN_UNSAFE_CODE
 #if defined(__GNUC__) || defined(__clang__)
   return reinterpret_cast<uintptr_t>(__builtin_frame_address(0));
 #else
   volatile unsigned char marker = 0;
   return reinterpret_cast<uintptr_t>(&marker);
 #endif
-  RELOCO_END_UNSAFE_CODE
 }
 
 /**
@@ -361,8 +355,6 @@ measure_local_stack(const stack_region &region, const stack_check_options &optio
   report.scanned = true;
   const bool down = region.growth == stack_growth::down;
   size_t unused = 0;
-  RELOCO_BEGIN_UNSAFE_CODE
-  RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
   const auto *bytes = reinterpret_cast<const std::byte *>(region.base);
   while (unused < region.size) {
     const size_t at = down ? unused : region.size - 1 - unused;
@@ -371,8 +363,6 @@ measure_local_stack(const stack_region &region, const stack_check_options &optio
     }
     ++unused;
   }
-  RELOCO_END_UNSAFE_BUFFER_USAGE
-  RELOCO_END_UNSAFE_CODE
   report.unused = unused;
   report.high_water = region.size - unused;
   report.guard_intact = unused >= options.guard_bytes;
@@ -393,8 +383,6 @@ quick_local_stack_check(const stack_region &region, const stack_check_options &o
   const size_t guard = options.guard_bytes < region.size ? options.guard_bytes : region.size;
   if (guard != 0 && detail::valid_pattern(options.pattern)) {
     const bool down = region.growth == stack_growth::down;
-    RELOCO_BEGIN_UNSAFE_CODE
-    RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
     const auto *bytes = reinterpret_cast<const std::byte *>(region.base);
     for (size_t i = 0; i < guard; ++i) {
       const size_t at = down ? i : region.size - 1 - i;
@@ -403,8 +391,6 @@ quick_local_stack_check(const stack_region &region, const stack_check_options &o
         break;
       }
     }
-    RELOCO_END_UNSAFE_BUFFER_USAGE
-    RELOCO_END_UNSAFE_CODE
   }
   report.canary = detail::check_local_canary(options.canary);
   detail::record_stack_pointer(report, region, options.sp);
@@ -431,14 +417,10 @@ quick_local_stack_check(const stack_region &region, const stack_check_options &o
       first = region.end() - sp > margin ? sp + margin : region.end();
     }
   }
-  RELOCO_BEGIN_UNSAFE_CODE
-  RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
   auto *bytes = reinterpret_cast<std::byte *>(first);
   for (uintptr_t at = first; at < last; ++at) {
     bytes[at - first] = pattern.bytes[static_cast<size_t>(at % pattern.length)];
   }
-  RELOCO_END_UNSAFE_BUFFER_USAGE
-  RELOCO_END_UNSAFE_CODE
   return true;
 }
 

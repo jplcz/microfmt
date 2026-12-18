@@ -8,7 +8,6 @@
 #include <microfmt/sinks/styled_sink.hpp>
 
 int main() {
-  RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
 
   microfmt::buffer_sink<256> transformed_output;
   microfmt::transform_sink uppercase(transformed_output.as_sink(), microfmt::char_transform::to_upper);
@@ -26,6 +25,4 @@ int main() {
   microfmt::format_to(packet_preview.as_sink(), "packet={} payload={}", 17, "0123456789abcdef");
   std::printf("limited (%zu bytes): %.*s\n", limited_output.size(), static_cast<int>(limited_output.size()),
               limited_output.view().data());
-
-  RELOCO_END_UNSAFE_BUFFER_USAGE
 }

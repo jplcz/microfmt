@@ -99,7 +99,7 @@ template <size_t N, typename UInt = uint32_t> struct RELOCO_POINTER reg_view {
  * @return A formattable @ref reg_view.
  */
 template <size_t N, typename UInt>
-[[nodiscard]] constexpr auto format_reg(UInt val, const reg_descriptor<N> &desc) noexcept {
+[[nodiscard]] constexpr auto format_reg(UInt val, const reg_descriptor<N> &desc RELOCO_LIFETIMEBOUND) noexcept {
   return reg_view<N, UInt>{val, &desc};
 }
 
@@ -164,11 +164,8 @@ template <size_t N, typename UInt> struct formatter<reg_view<N, UInt>> {
 
     size_t printed_count = 0;
     for (size_t i = 0; i < N; ++i) {
-      RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
 
       const auto &f = d.fields[i];
-
-      RELOCO_END_UNSAFE_BUFFER_USAGE
 
       const uint64_t mask = (f.bit_width == 64) ? ~0ULL : ((1ULL << f.bit_width) - 1ULL);
       const uint64_t val = (static_cast<uint64_t>(rv.value) >> f.bit_offset) & mask;

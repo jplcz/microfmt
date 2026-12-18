@@ -102,8 +102,9 @@ template <typename T> struct RELOCO_POINTER cbor_data_view {
  * of a type with only `to_json`/`from_json` hooks (see `reloco::write_data`).
  */
 template <typename T>
-[[nodiscard]] constexpr json_data_view<T> json_of(const T &value RELOCO_LIFETIMEBOUND,
-                                                  reloco::allocator_ref work = reloco::default_allocator()) noexcept {
+[[nodiscard]] constexpr json_data_view<T>
+json_of(const T &value RELOCO_LIFETIMEBOUND,
+        reloco::allocator_ref work RELOCO_LIFETIMEBOUND = reloco::default_allocator()) noexcept {
   return json_data_view<T>{&value, work};
 }
 template <typename T> json_data_view<T> json_of(const T &&, reloco::allocator_ref = {}) = delete;
@@ -113,8 +114,9 @@ template <typename T> json_data_view<T> json_of(const T &&, reloco::allocator_re
  * for `json_of`.
  */
 template <typename T>
-[[nodiscard]] constexpr cbor_data_view<T> cbor_of(const T &value RELOCO_LIFETIMEBOUND,
-                                                  reloco::allocator_ref work = reloco::default_allocator()) noexcept {
+[[nodiscard]] constexpr cbor_data_view<T>
+cbor_of(const T &value RELOCO_LIFETIMEBOUND,
+        reloco::allocator_ref work RELOCO_LIFETIMEBOUND = reloco::default_allocator()) noexcept {
   return cbor_data_view<T>{&value, work};
 }
 template <typename T> cbor_data_view<T> cbor_of(const T &&, reloco::allocator_ref = {}) = delete;

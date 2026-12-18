@@ -152,7 +152,7 @@ public:
    *                        that memory as unavailable instead of showing zeros. Costs an extra read of all
    *                        memory in each pass.
    */
-  elf_core_writer(const Source &source RELOCO_LIFETIMEBOUND, address_space_ref space,
+  elf_core_writer(const Source &source RELOCO_LIFETIMEBOUND, address_space_ref space RELOCO_LIFETIMEBOUND,
                   span<char> scratch RELOCO_LIFETIMEBOUND, std::uint64_t max_bytes = ~std::uint64_t{0},
                   bool skip_zero_pages = false) noexcept
       : source_(source), space_(space), scratch_(scratch), max_bytes_(max_bytes), skip_zero_pages_(skip_zero_pages) {}
@@ -283,9 +283,7 @@ private:
     while (address < next) {
       const std::uint64_t left = next - address;
       const std::size_t chunk = left < scratch_.size() ? static_cast<std::size_t>(left) : scratch_.size();
-      RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
       char *const buffer = scratch_.data();
-      RELOCO_END_UNSAFE_BUFFER_USAGE
       if (!space_.read_bytes(static_cast<uintptr_t>(address), buffer, chunk).has_value())
         return false;
       for (std::size_t i = 0; i < chunk; ++i) {
@@ -441,9 +439,7 @@ private:
   // An unreadable set is written as zeros: its size is fixed by the plan, so the note cannot be left out.
   void write_regset(emitter_type &out, const core_thread &thread, const core_regset &set) const noexcept {
     detail::write_note_header(out, set.name, set.size, set.type);
-    RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
     char *const buffer = scratch_.data();
-    RELOCO_END_UNSAFE_BUFFER_USAGE
     if (set.size <= scratch_.size() && thread.regs.read_raw(regset_index(set.type), buffer, set.size))
       out.bytes(string_view(buffer, set.size));
     else
@@ -544,9 +540,7 @@ private:
                           core_stats &stats) const noexcept {
     while (size != 0) {
       const std::size_t chunk = size < scratch_.size() ? static_cast<std::size_t>(size) : scratch_.size();
-      RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
       char *const buffer = scratch_.data();
-      RELOCO_END_UNSAFE_BUFFER_USAGE
       if (space_.read_bytes(static_cast<uintptr_t>(address), buffer, chunk).has_value()) {
         out.bytes(string_view(buffer, chunk));
       } else {

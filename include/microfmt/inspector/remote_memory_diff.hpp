@@ -32,9 +32,10 @@ struct MICROFMT_API_CLASS RELOCO_POINTER remote_memory_diff_view {
 /**
  * @brief Creates a remote memory diff view.
  */
-[[nodiscard]] constexpr remote_memory_diff_view remote_mem_diff(address_space_ref old_space, uintptr_t old_addr,
-                                                                address_space_ref new_space, uintptr_t new_addr,
-                                                                size_t size, span<std::byte> scratch_buffer) noexcept {
+[[nodiscard]] constexpr remote_memory_diff_view
+remote_mem_diff(address_space_ref old_space RELOCO_LIFETIMEBOUND, uintptr_t old_addr,
+                address_space_ref new_space RELOCO_LIFETIMEBOUND, uintptr_t new_addr, size_t size,
+                span<std::byte> scratch_buffer RELOCO_LIFETIMEBOUND) noexcept {
   return remote_memory_diff_view{old_space, old_addr, new_space, new_addr, size, scratch_buffer, 16};
 }
 
@@ -49,11 +50,7 @@ namespace microfmt {
 template <> struct formatter<remote_memory_diff_view> {
   constexpr void parse(format_parse_context &ctx) noexcept { (void)ctx; }
 
-  // decodes raw bytes of a target address space; casts, pointers and offsets are bounded by the explicit lengths
-  // checked here.
-  RELOCO_BEGIN_UNSAFE_CODE
   void format(const remote_memory_diff_view &diff, const sink &out) const noexcept {
-    RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
 
     // Scratch buffer must be at least large enough to hold two rows (old and new chunks)
     const size_t row_size = (diff.bytes_per_row > 0) ? size_t{diff.bytes_per_row} : size_t{16};
@@ -125,10 +122,7 @@ template <> struct formatter<remote_memory_diff_view> {
     if (identical_rows_streak > 0) {
       flush_streak(out, identical_rows_streak);
     }
-
-    RELOCO_END_UNSAFE_BUFFER_USAGE;
   }
-  RELOCO_END_UNSAFE_CODE
 
 private:
   static void flush_streak(const sink &out, size_t count) noexcept {

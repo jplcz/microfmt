@@ -117,21 +117,16 @@ public:
 
 private:
 #if defined(__linux__)
-  // bridges to the C `sendto(2)` API, which takes raw pointers.
-  RELOCO_BEGIN_UNSAFE_CODE
   static bool send_to_journal(int socket, string_view datagram) noexcept {
     sockaddr_un addr{};
     addr.sun_family = AF_UNIX;
     constexpr string_view path = "/run/systemd/journal/socket";
-    RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
     for (std::size_t i = 0; i < path.size(); ++i) {
       addr.sun_path[i] = path[i];
     }
-    RELOCO_END_UNSAFE_BUFFER_USAGE
     return ::sendto(socket, datagram.data(), datagram.size(), MSG_NOSIGNAL, reinterpret_cast<const sockaddr *>(&addr),
                     sizeof(addr)) >= 0;
   }
-  RELOCO_END_UNSAFE_CODE
 #endif
 
   static int priority_for(level lvl) noexcept {

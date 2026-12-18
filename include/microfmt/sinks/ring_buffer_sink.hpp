@@ -98,11 +98,7 @@ public:
     const size_t first_len = Capacity - tail;
     const size_t second_len = tail;
 
-    RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
-
     return {microfmt::string_view(buffer_.data() + tail, first_len), microfmt::string_view(buffer_.data(), second_len)};
-
-    RELOCO_END_UNSAFE_BUFFER_USAGE;
   }
 
   // Flushes full ring buffer content chronologically to an external sink

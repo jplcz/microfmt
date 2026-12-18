@@ -46,9 +46,6 @@ enum class remote_load_error {
 
 namespace detail {
 
-// decodes raw bytes of a target address space; casts, pointers and offsets are bounded by the explicit lengths checked
-// here.
-RELOCO_BEGIN_UNSAFE_CODE
 constexpr uintptr_t add_address_offset(uintptr_t address, ptrdiff_t offset) noexcept {
   if (offset >= 0)
     return address + static_cast<uintptr_t>(offset);
@@ -56,7 +53,6 @@ constexpr uintptr_t add_address_offset(uintptr_t address, ptrdiff_t offset) noex
   const auto magnitude = static_cast<uintptr_t>(-(offset + 1)) + uintptr_t{1};
   return address - magnitude;
 }
-RELOCO_END_UNSAFE_CODE
 
 template <typename Tag, typename = void> struct has_address_space_write_bytes : std::false_type {};
 
@@ -117,20 +113,14 @@ template <> struct address_space_traits<local_space_tag> {
    * @param size Number of bytes to copy.
    * @return `true` on success, `false` for a null address.
    */
-  // decodes raw bytes of a target address space; casts, pointers and offsets are bounded by the explicit lengths
-  // checked here.
-  RELOCO_BEGIN_UNSAFE_CODE
   static bool read_bytes(uintptr_t addr, void *dest, size_t size) noexcept {
     if (addr == 0)
       return false;
     if (size == 0)
       return true;
-    RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
     std::memcpy(dest, reinterpret_cast<const void *>(addr), size);
-    RELOCO_END_UNSAFE_BUFFER_USAGE;
     return true;
   }
-  RELOCO_END_UNSAFE_CODE
 
   /**
    * @brief Copies raw bytes from `src` into `addr`.
@@ -139,20 +129,14 @@ template <> struct address_space_traits<local_space_tag> {
    * @param size Number of bytes to copy.
    * @return `true` on success, `false` for a null address.
    */
-  // decodes raw bytes of a target address space; casts, pointers and offsets are bounded by the explicit lengths
-  // checked here.
-  RELOCO_BEGIN_UNSAFE_CODE
   static bool write_bytes(uintptr_t addr, const void *src, size_t size) noexcept {
     if (addr == 0)
       return false;
     if (size == 0)
       return true;
-    RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
     std::memcpy(reinterpret_cast<void *>(addr), src, size);
-    RELOCO_END_UNSAFE_BUFFER_USAGE;
     return true;
   }
-  RELOCO_END_UNSAFE_CODE
 
   /**
    * @brief Reads a string until a null terminator or the length limit.
@@ -163,13 +147,9 @@ template <> struct address_space_traits<local_space_tag> {
    * @param null_term Receives whether a null terminator was encountered.
    * @return `true` on success, `false` for a null address.
    */
-  // decodes raw bytes of a target address space; casts, pointers and offsets are bounded by the explicit lengths
-  // checked here.
-  RELOCO_BEGIN_UNSAFE_CODE
   static bool read_string(uintptr_t addr, char *dest, size_t max_len, size_t &out_len, bool &null_term) noexcept {
     if (addr == 0)
       return false;
-    RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
 
     const auto *src = reinterpret_cast<const char *>(addr);
     size_t i = 0;
@@ -182,13 +162,11 @@ template <> struct address_space_traits<local_space_tag> {
       }
       ++i;
     }
-    RELOCO_END_UNSAFE_BUFFER_USAGE;
 
     out_len = max_len;
     null_term = false;
     return true;
   }
-  RELOCO_END_UNSAFE_CODE
 };
 
 // ============================================================================
@@ -517,7 +495,7 @@ public:
    * @param scratch Reusable chunk-read buffer.
    * @param max_limit Maximum characters to render.
    */
-  constexpr remote_string_view(uintptr_t addr, address_space_ref space,
+  constexpr remote_string_view(uintptr_t addr, address_space_ref space RELOCO_LIFETIMEBOUND,
                                span<char> scratch RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS,
                                size_t max_limit = 4096) noexcept
       : addr_(addr), space_(space), scratch_(scratch), max_limit_(max_limit) {}
@@ -532,7 +510,7 @@ public:
    * @param max_limit Maximum characters to render.
    */
   template <size_t N>
-  constexpr remote_string_view(uintptr_t addr, address_space_ref space,
+  constexpr remote_string_view(uintptr_t addr, address_space_ref space RELOCO_LIFETIMEBOUND,
                                char (&scratch RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS)[N],
                                size_t max_limit = 4096) noexcept
       : addr_(addr), space_(space), scratch_(scratch, N), max_limit_(max_limit) {}
@@ -582,7 +560,7 @@ public:
    * @param space Address space the object lives in.
    * @param scratch Reusable, properly-aligned scratch buffer (`>= sizeof(T)`).
    */
-  constexpr remote_ref(uintptr_t addr, address_space_ref space,
+  constexpr remote_ref(uintptr_t addr, address_space_ref space RELOCO_LIFETIMEBOUND,
                        span<std::byte> scratch RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept
       : addr_(addr), space_(space), scratch_(scratch) {}
 
@@ -594,7 +572,8 @@ public:
    * @param scratch Reusable, properly-aligned scratch buffer.
    */
   template <size_t N>
-  constexpr remote_ref(uintptr_t addr, address_space_ref space, std::byte (&scratch)[N]) noexcept
+  constexpr remote_ref(uintptr_t addr, address_space_ref space RELOCO_LIFETIMEBOUND,
+                       std::byte (&scratch RELOCO_LIFETIMEBOUND)[N]) noexcept
       : addr_(addr), space_(space), scratch_(scratch, N) {}
 
   /**
@@ -612,9 +591,6 @@ public:
    * @brief Loads the object into the scratch buffer.
    * @return A pointer into the scratch buffer, or a precise loading error.
    */
-  // decodes raw bytes of a target address space; casts, pointers and offsets are bounded by the explicit lengths
-  // checked here.
-  RELOCO_BEGIN_UNSAFE_CODE
   [[nodiscard]] expected<T *, remote_load_error> load() const noexcept {
     if (addr_ == 0)
       return reloco::unexpected(remote_load_error::null_address);
@@ -630,7 +606,6 @@ public:
       return reloco::unexpected(remote_load_error::read_failed);
     return out_ptr;
   }
-  RELOCO_END_UNSAFE_CODE
 
 private:
   /// Remote object address.

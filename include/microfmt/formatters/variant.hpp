@@ -38,8 +38,10 @@ public:
    * @param suffix Text emitted after the active alternative.
    * @param show_index When `true`, include the alternative index.
    */
-  constexpr explicit variant_view(const variant_type &var RELOCO_LIFETIMEBOUND, microfmt::string_view prefix = "",
-                                  microfmt::string_view suffix = "", bool show_index = false) noexcept
+  constexpr explicit variant_view(const variant_type &var RELOCO_LIFETIMEBOUND,
+                                  microfmt::string_view prefix RELOCO_LIFETIMEBOUND = "",
+                                  microfmt::string_view suffix RELOCO_LIFETIMEBOUND = "",
+                                  bool show_index = false) noexcept
       : var_(var), prefix_(prefix), suffix_(suffix), show_index_(show_index) {}
 
   constexpr explicit variant_view(variant_type &&, microfmt::string_view = "", microfmt::string_view = "",

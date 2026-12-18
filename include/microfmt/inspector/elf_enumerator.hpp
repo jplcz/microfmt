@@ -240,7 +240,7 @@ private:
  *
  * @tparam MaxImages Maximum number of registered images.
  */
-template <size_t MaxImages> class RELOCO_OWNER multi_elf_registry_context {
+template <size_t MaxImages> class RELOCO_POINTER multi_elf_registry_context {
 public:
   /**
    * @brief Constructs an empty registry.
@@ -255,11 +255,8 @@ public:
   constexpr bool register_image(const elf_image_info &info) noexcept {
     if (image_count_ >= MaxImages)
       return false;
-    RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
 
     images_[image_count_++] = info;
-
-    RELOCO_END_UNSAFE_BUFFER_USAGE;
 
     return true;
   }
@@ -273,11 +270,8 @@ public:
   [[nodiscard]] constexpr bool enumerate(span<elf_image_info> out_buffer, size_t &out_count) const noexcept {
     size_t copy_count = (image_count_ < out_buffer.size()) ? image_count_ : out_buffer.size();
     for (size_t i = 0; i < copy_count; ++i) {
-      RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
 
       out_buffer[i] = images_[i];
-
-      RELOCO_END_UNSAFE_BUFFER_USAGE;
     }
     out_count = copy_count;
     return true;
@@ -290,7 +284,6 @@ public:
    * @return `true` when an owning image was found.
    */
   [[nodiscard]] constexpr bool find_by_pc(uintptr_t pc, elf_image_info &out_info) const noexcept {
-    RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
 
     for (size_t i = 0; i < image_count_; ++i) {
       if (images_[i].contains(pc)) {
@@ -298,8 +291,6 @@ public:
         return true;
       }
     }
-
-    RELOCO_END_UNSAFE_BUFFER_USAGE;
 
     return false;
   }

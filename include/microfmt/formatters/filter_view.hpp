@@ -44,7 +44,7 @@ template <typename T, typename Predicate> struct RELOCO_POINTER filtered_pointer
 
 /** Create a filtered view over @p rng using @p pred. */
 template <typename Range, typename Predicate>
-[[nodiscard]] constexpr auto filter(const Range &rng, Predicate &&pred) noexcept {
+[[nodiscard]] constexpr auto filter(const Range &rng RELOCO_LIFETIMEBOUND, Predicate &&pred) noexcept {
   return filtered_range_view<Range, std::decay_t<Predicate>>{rng, std::forward<Predicate>(pred)};
 }
 
@@ -53,7 +53,7 @@ template <typename Range, typename Predicate, std::enable_if_t<!std::is_lvalue_r
 
 /** Create a filtered view over @p count elements beginning at @p ptr. */
 template <typename T, typename Predicate>
-[[nodiscard]] constexpr auto filter(const T *ptr, size_t count, Predicate &&pred) noexcept {
+[[nodiscard]] constexpr auto filter(const T *ptr RELOCO_LIFETIMEBOUND, size_t count, Predicate &&pred) noexcept {
   return filtered_pointer_range_view<T, std::decay_t<Predicate>>{ptr, ptr == nullptr ? 0 : count,
                                                                  std::forward<Predicate>(pred)};
 }
@@ -161,9 +161,7 @@ template <typename T, typename Predicate> struct formatter<filtered_pointer_rang
 
     size_t matched_count = 0;
     for (size_t i = 0; i < fv.count; ++i) {
-      RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
       const T &item = fv.data[i];
-      RELOCO_END_UNSAFE_BUFFER_USAGE;
 
       if (fv.predicate(item)) {
         if (matched_count++ > 0) {

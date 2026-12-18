@@ -17,8 +17,6 @@
 #include <microfmt/microfmt.hpp>
 #include <microfmt/sinks/stdio.hpp>
 
-RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
-
 // ============================================================================
 // Domain Types & Custom Formatters
 // ============================================================================
@@ -162,5 +160,3 @@ int main() {
 
   return 0;
 }
-
-RELOCO_END_UNSAFE_BUFFER_USAGE

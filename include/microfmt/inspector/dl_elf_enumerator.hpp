@@ -35,8 +35,6 @@ inline bool dl_phdr_image_bounds(const dl_phdr_info &info, uintptr_t &out_base, 
   uintptr_t max_vaddr = 0;
   bool have_load = false;
 
-  RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
-
   for (size_t i = 0; i < static_cast<size_t>(info.dlpi_phnum); ++i) {
     const auto &phdr = info.dlpi_phdr[i];
     if (phdr.p_type != PT_LOAD)
@@ -49,8 +47,6 @@ inline bool dl_phdr_image_bounds(const dl_phdr_info &info, uintptr_t &out_base, 
       max_vaddr = end;
     have_load = true;
   }
-
-  RELOCO_END_UNSAFE_BUFFER_USAGE;
 
   if (!have_load)
     return false;
@@ -73,8 +69,6 @@ inline bool dl_phdr_exidx_bounds(const dl_phdr_info &info, uintptr_t &out_start,
   uintptr_t end = 0;
   bool have_exidx = false;
 
-  RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
-
   for (size_t i = 0; i < static_cast<size_t>(info.dlpi_phnum); ++i) {
     const auto &phdr = info.dlpi_phdr[i];
     if (phdr.p_type != PT_ARM_EXIDX)
@@ -84,8 +78,6 @@ inline bool dl_phdr_exidx_bounds(const dl_phdr_info &info, uintptr_t &out_start,
     have_exidx = true;
     break;
   }
-
-  RELOCO_END_UNSAFE_BUFFER_USAGE;
 
   if (!have_exidx || end <= start)
     return false;
@@ -119,20 +111,15 @@ inline constexpr unsigned char k_dw_eh_pe_absptr_application = 0x00;
  * @param out_eh_frame_start Receives the decoded `.eh_frame` start address.
  * @return `true` when the header used a supported encoding and was decoded.
  */
-// decodes raw bytes of a target address space; casts, pointers and offsets are bounded by the explicit lengths checked
-// here.
-RELOCO_BEGIN_UNSAFE_CODE
 inline bool decode_eh_frame_hdr(uintptr_t hdr_start, uintptr_t hdr_end, uintptr_t &out_eh_frame_start) noexcept {
   // 4-byte fixed header + at least a 4-byte encoded eh_frame_ptr field.
   if (hdr_end < hdr_start || hdr_end - hdr_start < 8)
     return false;
 
-  RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
   // NOLINTNEXTLINE(performance-no-int-to-ptr)
   const auto *bytes = reinterpret_cast<const unsigned char *>(hdr_start);
   const unsigned char version = bytes[0];
   const unsigned char eh_frame_ptr_enc = bytes[1];
-  RELOCO_END_UNSAFE_BUFFER_USAGE;
 
   if (version != 1 || eh_frame_ptr_enc == k_dw_eh_pe_omit)
     return false;
@@ -146,10 +133,8 @@ inline bool decode_eh_frame_hdr(uintptr_t hdr_start, uintptr_t hdr_end, uintptr_
 
   const uintptr_t field_addr = hdr_start + 4;
   int32_t raw_value = 0;
-  RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
   // NOLINTNEXTLINE(performance-no-int-to-ptr)
   std::memcpy(&raw_value, reinterpret_cast<const void *>(field_addr), sizeof(raw_value));
-  RELOCO_END_UNSAFE_BUFFER_USAGE;
 
   const uintptr_t value = (format == k_dw_eh_pe_udata4) ? static_cast<uintptr_t>(static_cast<uint32_t>(raw_value))
                                                         : static_cast<uintptr_t>(raw_value);
@@ -157,7 +142,6 @@ inline bool decode_eh_frame_hdr(uintptr_t hdr_start, uintptr_t hdr_end, uintptr_
   out_eh_frame_start = (application == k_dw_eh_pe_pcrel) ? field_addr + value : value;
   return true;
 }
-RELOCO_END_UNSAFE_CODE
 
 /**
  * @brief Locates an image's `PT_GNU_EH_FRAME` segment (the `.eh_frame_hdr`),
@@ -184,8 +168,6 @@ inline bool dl_phdr_eh_frame_bounds(const dl_phdr_info &info, uintptr_t &out_sta
   uintptr_t hdr_end = 0;
   bool have_eh_frame_hdr = false;
 
-  RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
-
   for (size_t i = 0; i < static_cast<size_t>(info.dlpi_phnum); ++i) {
     const auto &phdr = info.dlpi_phdr[i];
     if (phdr.p_type != PT_GNU_EH_FRAME)
@@ -195,8 +177,6 @@ inline bool dl_phdr_eh_frame_bounds(const dl_phdr_info &info, uintptr_t &out_sta
     have_eh_frame_hdr = true;
     break;
   }
-
-  RELOCO_END_UNSAFE_BUFFER_USAGE;
 
   if (!have_eh_frame_hdr)
     return false;
@@ -223,9 +203,6 @@ struct MICROFMT_API_CLASS RELOCO_POINTER dl_enumerate_state {
  * @brief `dl_iterate_phdr` callback that fills @ref dl_enumerate_state::buffer
  * with one @ref elf_image_info per loaded image, stopping once full.
  */
-// decodes raw bytes of a target address space; casts, pointers and offsets are bounded by the explicit lengths checked
-// here.
-RELOCO_BEGIN_UNSAFE_CODE
 inline int dl_enumerate_callback(dl_phdr_info *info, size_t, void *data) noexcept {
   auto &state = *static_cast<dl_enumerate_state *>(data);
   if (state.count >= state.buffer.size())
@@ -250,7 +227,6 @@ inline int dl_enumerate_callback(dl_phdr_info *info, size_t, void *data) noexcep
   state.buffer[state.count++] = entry;
   return 0;
 }
-RELOCO_END_UNSAFE_CODE
 
 /**
  * @brief Fills @p out_buffer with every image currently reported by
@@ -286,9 +262,6 @@ struct MICROFMT_API_CLASS dl_find_size_state {
  * available, the `.ARM.exidx`/`.eh_frame` bounds) of the image whose base
  * address matches @ref dl_find_size_state::target_base.
  */
-// decodes raw bytes of a target address space; casts, pointers and offsets are bounded by the explicit lengths checked
-// here.
-RELOCO_BEGIN_UNSAFE_CODE
 inline int dl_find_size_callback(dl_phdr_info *info, size_t, void *data) noexcept {
   auto &state = *static_cast<dl_find_size_state *>(data);
   uintptr_t base = 0;
@@ -308,7 +281,6 @@ inline int dl_find_size_callback(dl_phdr_info *info, size_t, void *data) noexcep
   }
   return 0;
 }
-RELOCO_END_UNSAFE_CODE
 
 /**
  * @brief Resolves the image owning @p pc via `dladdr`, then cross-references
@@ -318,9 +290,6 @@ RELOCO_END_UNSAFE_CODE
  * @param out_info Receives the owning image record.
  * @return `true` when `dladdr` located an owning image.
  */
-// decodes raw bytes of a target address space; casts, pointers and offsets are bounded by the explicit lengths checked
-// here.
-RELOCO_BEGIN_UNSAFE_CODE
 inline bool dl_find_by_pc(uintptr_t pc, elf_image_info &out_info) noexcept {
   Dl_info info{};
   // NOLINTNEXTLINE(performance-no-int-to-ptr)
@@ -345,7 +314,6 @@ inline bool dl_find_by_pc(uintptr_t pc, elf_image_info &out_info) noexcept {
   out_info = result;
   return true;
 }
-RELOCO_END_UNSAFE_CODE
 
 } // namespace microfmt::detail
 

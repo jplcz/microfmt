@@ -187,8 +187,10 @@ public:
    * @param initial_fp Frame pointer of the starting frame.
    * @param initial_pc Program counter of the starting frame.
    */
-  constexpr hybrid_stack_unwinder(frame_unwinder_ref fp_unwinder, exception_frame_ref trap_decoder,
-                                  exception_matcher_ref matcher, register_context_ref reg_ctx, uintptr_t initial_fp,
+  constexpr hybrid_stack_unwinder(frame_unwinder_ref fp_unwinder RELOCO_LIFETIMEBOUND,
+                                  exception_frame_ref trap_decoder RELOCO_LIFETIMEBOUND,
+                                  exception_matcher_ref matcher RELOCO_LIFETIMEBOUND,
+                                  register_context_ref reg_ctx RELOCO_LIFETIMEBOUND, uintptr_t initial_fp,
                                   uintptr_t initial_pc) noexcept
       : fp_unwinder_(fp_unwinder), trap_decoder_(trap_decoder), matcher_(matcher), reg_ctx_(reg_ctx),
         current_{0, initial_fp, initial_pc, frame_kind::standard, {}}, is_valid_(initial_fp != 0 || initial_pc != 0) {}
@@ -197,17 +199,13 @@ public:
    * @brief Returns the current frame record.
    * @return Reference to the current @ref hybrid_frame.
    */
-  [[nodiscard]] RELOCO_CHECKED constexpr const hybrid_frame &operator*() const & noexcept RELOCO_LIFETIMEBOUND {
-    return current_;
-  }
+  [[nodiscard]] constexpr const hybrid_frame &operator*() const & noexcept RELOCO_LIFETIMEBOUND { return current_; }
   const hybrid_frame &operator*() const && = delete;
   /**
    * @brief Returns the current frame record.
    * @return Pointer to the current @ref hybrid_frame.
    */
-  [[nodiscard]] RELOCO_CHECKED constexpr const hybrid_frame *operator->() const & noexcept RELOCO_LIFETIMEBOUND {
-    return &current_;
-  }
+  [[nodiscard]] constexpr const hybrid_frame *operator->() const & noexcept RELOCO_LIFETIMEBOUND { return &current_; }
   const hybrid_frame *operator->() const && = delete;
 
   /**
@@ -329,7 +327,7 @@ public:
    * @param max_depth Maximum number of frames to render.
    */
   constexpr explicit hybrid_backtrace_view(hybrid_stack_unwinder &unwinder RELOCO_LIFETIMEBOUND,
-                                           symbol_resolver_ref resolver,
+                                           symbol_resolver_ref resolver RELOCO_LIFETIMEBOUND,
                                            symbol_resolution_context &symbol_context RELOCO_LIFETIMEBOUND,
                                            uint32_t max_depth = 32) noexcept
       : unwinder_(&unwinder), resolver_(resolver), symbol_context_(&symbol_context), max_depth_(max_depth) {}

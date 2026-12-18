@@ -22,7 +22,6 @@ MICROFMT_REMOTE_FIELD(next, microfmt::compat32_ptr<RemoteProcessNode>)
 MICROFMT_REMOTE_STRUCT_END()
 
 // Simple mock address space class
-RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
 
 class MockAddressSpace {
 public:
@@ -90,5 +89,3 @@ int main() {
 
   return 0;
 }
-
-RELOCO_END_UNSAFE_BUFFER_USAGE

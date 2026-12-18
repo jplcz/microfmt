@@ -120,9 +120,9 @@ public:
   value_ref<context_type> context() && = delete;
   value_ref<const context_type> context() const && = delete;
 
-  [[nodiscard]] constexpr remote_container_view view(address_space_ref space,
-                                                     span<std::byte> scratch RELOCO_LIFETIMEBOUND,
-                                                     container_options options = {}) & noexcept RELOCO_LIFETIMEBOUND;
+  [[nodiscard]] constexpr remote_container_view
+  view(address_space_ref space RELOCO_LIFETIMEBOUND, span<std::byte> scratch RELOCO_LIFETIMEBOUND,
+       container_options options RELOCO_LIFETIMEBOUND = {}) & noexcept RELOCO_LIFETIMEBOUND;
 
   remote_container_view view(address_space_ref, span<std::byte>, container_options = {}) && = delete;
 
@@ -179,10 +179,10 @@ public:
    * @param options Formatting configuration.
    */
   template <typename Context>
-  constexpr remote_container_view(uintptr_t container_addr, address_space_ref space,
+  constexpr remote_container_view(uintptr_t container_addr, address_space_ref space RELOCO_LIFETIMEBOUND,
                                   span<std::byte> scratch RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS,
-                                  value_ref<Context> ctx RELOCO_LIFETIME_CAPTURE_BY_THIS,
-                                  container_options options = {}) noexcept
+                                  value_ref<Context> ctx RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS,
+                                  container_options options RELOCO_LIFETIMEBOUND = {}) noexcept
       : container_addr_(container_addr), space_(space), scratch_(scratch), ctx_(ctx.pointer()),
         format_fn_(&Context::format_thunk), options_(options) {}
 

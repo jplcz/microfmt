@@ -57,9 +57,7 @@ template <> struct formatter<std::chrono::month> {
     const unsigned value = static_cast<unsigned>(m);
     if (as_name && m.ok()) {
       // index is range-checked by m.ok() above
-      RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
       out.write(names[value - 1]);
-      RELOCO_END_UNSAFE_BUFFER_USAGE;
     } else {
       detail::put_padded(out, value, 2);
     }
@@ -82,9 +80,7 @@ template <> struct formatter<std::chrono::weekday> {
     static constexpr microfmt::string_view names[] = {"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"};
     if (wd.ok()) {
       // index is range-checked by wd.ok() above
-      RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
       out.write(names[wd.c_encoding()]);
-      RELOCO_END_UNSAFE_BUFFER_USAGE;
     } else {
       out.put('?');
     }

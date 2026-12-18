@@ -60,11 +60,9 @@ TEST(HumanFormatTest, Ordinals) {
   const char *expected[] = {"0th",  "1st",  "2nd",  "3rd",  "4th",   "10th",  "11th",  "12th",
                             "13th", "21st", "22nd", "23rd", "101st", "111th", "112th", "1003rd"};
   const int values[] = {0, 1, 2, 3, 4, 10, 11, 12, 13, 21, 22, 23, 101, 111, 112, 1003};
-  RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
   for (std::size_t i = 0; i < sizeof(values) / sizeof(values[0]); ++i) {
     EXPECT_EQ(fmt("{}", microfmt::ordinal(values[i])), expected[i]);
   }
-  RELOCO_END_UNSAFE_BUFFER_USAGE
   EXPECT_EQ(fmt("{}", microfmt::ordinal(-2)), "-2nd");
   EXPECT_EQ(fmt("{}", microfmt::ordinal(std::numeric_limits<int64_t>::min())), "-9223372036854775808th");
   EXPECT_EQ(fmt("{}", microfmt::ordinal(uint8_t{42})), "42nd");

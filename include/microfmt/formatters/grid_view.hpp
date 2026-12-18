@@ -88,15 +88,13 @@ template <typename WordType, size_t N> struct RELOCO_POINTER reg_grid_view {
  * @param desc Static descriptor naming the entries.
  * @return A formattable @ref reg_grid_view.
  */
-// low-level formatting: raw character pointers and integer width conversions bounded by the buffer sizes checked here.
-RELOCO_BEGIN_UNSAFE_CODE
 template <typename StructOrArray, typename WordType, size_t N>
-[[nodiscard]] constexpr auto make_reg_grid(const StructOrArray &data, const reg_grid_desc<WordType, N> &desc) noexcept {
+[[nodiscard]] constexpr auto make_reg_grid(const StructOrArray &data RELOCO_LIFETIMEBOUND,
+                                           const reg_grid_desc<WordType, N> &desc RELOCO_LIFETIMEBOUND) noexcept {
   static_assert(sizeof(StructOrArray) >= N * sizeof(WordType),
                 "Source structure size is smaller than register grid definition");
   return reg_grid_view<WordType, N>{reinterpret_cast<const WordType *>(&data), &desc};
 }
-RELOCO_END_UNSAFE_CODE
 
 // ============================================================================
 // Formatter for Generic Register Grid
@@ -141,11 +139,8 @@ template <typename WordType, size_t N> struct formatter<reg_grid_view<WordType, 
     const uint8_t cols = (d.columns > 0) ? d.columns : 4;
 
     for (size_t i = 0; i < N; ++i) {
-      RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
 
       microfmt::string_view name = d.names[i];
-
-      RELOCO_END_UNSAFE_BUFFER_USAGE
 
       out.write(name);
 
@@ -156,11 +151,7 @@ template <typename WordType, size_t N> struct formatter<reg_grid_view<WordType, 
       }
       out.write("= 0x");
 
-      RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
-
       detail::format_unsigned<detail::radix::hex>(out, static_cast<uint64_t>(gv.values[i]), true, hex_digits);
-
-      RELOCO_END_UNSAFE_BUFFER_USAGE
 
       // Newline or column separator
       if ((i + 1) % cols == 0 || (i + 1) == N) {

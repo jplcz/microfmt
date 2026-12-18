@@ -36,15 +36,12 @@ syslog_record captured_syslog;
 #endif
 android_record captured_android_log;
 
-RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
-
 void copy_to_buffer(microfmt::string_view text, char *destination, std::size_t capacity, std::size_t &size) noexcept {
   size = text.size() < capacity ? text.size() : capacity;
   for (std::size_t i = 0; i < size; ++i) {
     destination[i] = text[i];
   }
 }
-RELOCO_END_UNSAFE_BUFFER_USAGE
 
 #if defined(MICROFMT_COMPILE_WITH_SYSLOG)
 void capture_syslog(int priority, microfmt::string_view message) noexcept {

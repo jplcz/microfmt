@@ -22,16 +22,12 @@ struct journal_record {
 
 journal_record captured_journal;
 
-RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
-
 void copy_to_buffer(microfmt::string_view text, char *destination, std::size_t capacity, std::size_t &size) noexcept {
   size = text.size() < capacity ? text.size() : capacity;
   for (std::size_t i = 0; i < size; ++i) {
     destination[i] = text[i];
   }
 }
-
-RELOCO_END_UNSAFE_BUFFER_USAGE
 
 void capture_journal(int priority, microfmt::string_view identifier, microfmt::string_view message) noexcept {
   captured_journal.priority = priority;

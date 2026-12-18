@@ -31,11 +31,8 @@ template <> struct microfmt::address_translator_traits<demo_translator_tag> {
   static bool translate(microfmt::value_ref<const context_type> context, uintptr_t virtual_address,
                         microfmt::translation_attributes &attributes) noexcept {
     for (size_t i = 0; i < context->mapping_count; ++i) {
-      RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
 
       const auto &mapping = context->mappings[i];
-
-      RELOCO_END_UNSAFE_BUFFER_USAGE;
 
       if (virtual_address < mapping.virtual_base)
         continue;

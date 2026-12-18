@@ -27,7 +27,7 @@ using microfmt::token_stream;
 using pool_type = microfmt::string_pool<64>;
 
 // A tree node would hold these two ids instead of two string_views into the source.
-struct RELOCO_COPYABLE entry {
+struct entry {
   string_id key{};
   string_id value{};
 };
@@ -139,9 +139,5 @@ int main() {
     microfmt::format_to(out.as_sink(), "bytes added by the failed entry: {} (just the name)\n", pool.bytes() - before);
   }
 
-  RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
-
   std::printf("%.*s", static_cast<int>(out.view().size()), out.view().data());
-
-  RELOCO_END_UNSAFE_BUFFER_USAGE;
 }

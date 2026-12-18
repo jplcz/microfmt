@@ -128,15 +128,11 @@ struct printf_ops_common {
 
   // Only the address of a pointer is ever printed.
   static std::uintptr_t cstr_address(const printf_arg &a) noexcept {
-    RELOCO_BEGIN_UNSAFE_CODE
     return reinterpret_cast<std::uintptr_t>(*static_cast<const char *const *>(a.ptr));
-    RELOCO_END_UNSAFE_CODE
   }
 
   static std::uintptr_t void_ptr_address(const printf_arg &a) noexcept {
-    RELOCO_BEGIN_UNSAFE_CODE
     return reinterpret_cast<std::uintptr_t>(*static_cast<const void *const *>(a.ptr));
-    RELOCO_END_UNSAFE_CODE
   }
 
   static std::uintptr_t null_address(const printf_arg &) noexcept { return 0; }
@@ -170,9 +166,7 @@ private:
   }
 
   static std::uintptr_t fn_ptr_thunk(const printf_arg &a) noexcept {
-    RELOCO_BEGIN_UNSAFE_CODE
     return reinterpret_cast<std::uintptr_t>(*static_cast<const T *>(a.ptr));
-    RELOCO_END_UNSAFE_CODE
   }
 
   static constexpr printf_ops make() noexcept {
@@ -527,9 +521,7 @@ RELOCO_ALWAYS_INLINE inline printf_result snprintf(reloco::span<char> buf, micro
 template <typename... Args>
 RELOCO_ALWAYS_INLINE inline printf_result snprintf(char *buf, std::size_t size, microfmt::string_view fmt,
                                                    const Args &...args) noexcept {
-  RELOCO_BEGIN_UNSAFE_CODE
   return snprintf(reloco::span<char>(buf, size), fmt, args...);
-  RELOCO_END_UNSAFE_CODE
 }
 
 /**

@@ -35,19 +35,15 @@ using string_view = microfmt::string_view;
 struct MICROFMT_API_CLASS RELOCO_POINTER format_parse_context {
   microfmt::string_view spec;
 
-  constexpr auto begin() const & noexcept { return spec.begin(); }
+  constexpr auto begin() const & noexcept RELOCO_LIFETIMEBOUND { return spec.begin(); }
 
   constexpr auto begin() const && = delete;
-  constexpr auto end() const & noexcept { return spec.end(); }
+  constexpr auto end() const & noexcept RELOCO_LIFETIMEBOUND { return spec.end(); }
 
   constexpr auto end() const && = delete;
-  // low-level formatting: raw character pointers and integer width conversions bounded by the buffer sizes checked
-  // here.
-  RELOCO_BEGIN_UNSAFE_CODE
   constexpr void advance_to(microfmt::string_view::iterator it) noexcept {
     spec.remove_prefix(static_cast<size_t>(it - spec.begin()));
   }
-  RELOCO_END_UNSAFE_CODE
 };
 
 // ============================================================================
@@ -83,12 +79,12 @@ class MICROFMT_API_CLASS RELOCO_POINTER format_context {
 public:
   using iterator = sink_output_iterator;
 
-  constexpr explicit format_context(iterator out) noexcept : out_(out) {}
+  constexpr explicit format_context(iterator out RELOCO_LIFETIMEBOUND) noexcept : out_(out) {}
 
   constexpr iterator out() const & noexcept { return out_; }
 
   constexpr iterator out() const && = delete;
-  constexpr void advance_to(iterator it) noexcept { out_ = it; }
+  constexpr void advance_to(iterator it RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept { out_ = it; }
 
 private:
   iterator out_;
@@ -101,10 +97,8 @@ template <typename T, typename Char = char, typename Enable = void> struct forma
 // fmt::format_to_n
 // ============================================================================
 
-// low-level formatting: raw character pointers and integer width conversions bounded by the buffer sizes checked here.
-RELOCO_BEGIN_UNSAFE_CODE
 template <typename... Args>
-format_to_n_result<char *> format_to_n(char *out, size_t n, microfmt::string_view fmt_str,
+format_to_n_result<char *> format_to_n(char *out RELOCO_LIFETIMEBOUND, size_t n, microfmt::string_view fmt_str,
                                        const Args &...args) noexcept {
   struct BoundedBufferState {
     char *data;
@@ -118,11 +112,8 @@ format_to_n_result<char *> format_to_n(char *out, size_t n, microfmt::string_vie
                        const size_t available = st->capacity - st->size;
                        const size_t to_copy = (sv.size() < available) ? sv.size() : available;
                        for (size_t i = 0; i < to_copy; ++i) {
-                         RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
 
                          st->data[st->size + i] = sv[i];
-
-                         RELOCO_END_UNSAFE_BUFFER_USAGE;
                        }
                      }
                      st->size += sv.size();
@@ -132,20 +123,13 @@ format_to_n_result<char *> format_to_n(char *out, size_t n, microfmt::string_vie
 
   const size_t written = (state.size < state.capacity) ? state.size : state.capacity;
 
-  RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
-
   return {out + written, state.size};
-
-  RELOCO_END_UNSAFE_BUFFER_USAGE;
 }
-RELOCO_END_UNSAFE_CODE
 
 // ============================================================================
 // fmt::format_to (Iterator / Pointer overload)
 // ============================================================================
 
-// low-level formatting: raw character pointers and integer width conversions bounded by the buffer sizes checked here.
-RELOCO_BEGIN_UNSAFE_CODE
 template <typename OutputIt, typename... Args,
           std::enable_if_t<std::is_pointer_v<OutputIt> &&
                                std::is_same_v<std::remove_cv_t<std::remove_pointer_t<OutputIt>>, char>,
@@ -158,16 +142,13 @@ OutputIt format_to(OutputIt out, microfmt::string_view fmt_str, const Args &...a
   microfmt::sink s{&state, [](void *ctx, microfmt::string_view sv) noexcept {
                      auto *st = static_cast<PtrSinkState *>(ctx);
                      for (char c : sv) {
-                       RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
                        *st->ptr++ = c;
-                       RELOCO_END_UNSAFE_BUFFER_USAGE;
                      }
                    }};
 
   microfmt::format_to(s, fmt_str, args...);
   return state.ptr;
 }
-RELOCO_END_UNSAFE_CODE
 
 // ============================================================================
 // fmt::format (Stack-Bounded Return Type)
@@ -188,34 +169,21 @@ template <typename... Args> [[nodiscard]] auto format(microfmt::string_view fmt_
 // fmt::print & fmt::println
 // ============================================================================
 
-RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
-
-// low-level formatting: raw character pointers and integer width conversions bounded by the buffer sizes checked here.
-RELOCO_BEGIN_UNSAFE_CODE
 inline void stdout_writer(void *, microfmt::string_view sv) noexcept { std::fwrite(sv.data(), 1, sv.size(), stdout); }
-RELOCO_END_UNSAFE_CODE
 
-// low-level formatting: raw character pointers and integer width conversions bounded by the buffer sizes checked here.
-RELOCO_BEGIN_UNSAFE_CODE
 inline void stderr_writer(void *, microfmt::string_view sv) noexcept { std::fwrite(sv.data(), 1, sv.size(), stderr); }
-RELOCO_END_UNSAFE_CODE
-
-RELOCO_END_UNSAFE_BUFFER_USAGE
 
 template <typename... Args> void print(microfmt::string_view fmt_str, const Args &...args) noexcept {
   microfmt::sink term{nullptr, stdout_writer};
   microfmt::format_to(term, fmt_str, args...);
 }
 
-// low-level formatting: raw character pointers and integer width conversions bounded by the buffer sizes checked here.
-RELOCO_BEGIN_UNSAFE_CODE
 template <typename... Args> void print(std::FILE *f, microfmt::string_view fmt_str, const Args &...args) noexcept {
   microfmt::sink term{f, [](void *ctx, microfmt::string_view sv) noexcept {
                         std::fwrite(sv.data(), 1, sv.size(), static_cast<std::FILE *>(ctx));
                       }};
   microfmt::format_to(term, fmt_str, args...);
 }
-RELOCO_END_UNSAFE_CODE
 
 template <typename... Args> void println(microfmt::string_view fmt_str, const Args &...args) noexcept {
   microfmt::sink term{nullptr, stdout_writer};
@@ -223,8 +191,6 @@ template <typename... Args> void println(microfmt::string_view fmt_str, const Ar
   term.put('\n');
 }
 
-// low-level formatting: raw character pointers and integer width conversions bounded by the buffer sizes checked here.
-RELOCO_BEGIN_UNSAFE_CODE
 template <typename... Args> void println(std::FILE *f, microfmt::string_view fmt_str, const Args &...args) noexcept {
   microfmt::sink term{f, [](void *ctx, microfmt::string_view sv) noexcept {
                         std::fwrite(sv.data(), 1, sv.size(), static_cast<std::FILE *>(ctx));
@@ -232,14 +198,13 @@ template <typename... Args> void println(std::FILE *f, microfmt::string_view fmt
   microfmt::format_to(term, fmt_str, args...);
   term.put('\n');
 }
-RELOCO_END_UNSAFE_CODE
 
 // ============================================================================
 // Range Adapter Bridge
 // ============================================================================
 
 template <typename Range>
-[[nodiscard]] constexpr auto join(const Range &range, microfmt::string_view delimiter) noexcept {
+[[nodiscard]] constexpr auto join(const Range &range, microfmt::string_view delimiter RELOCO_LIFETIMEBOUND) noexcept {
   return microfmt::join(range, delimiter);
 }
 

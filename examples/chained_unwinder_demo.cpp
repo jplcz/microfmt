@@ -12,8 +12,6 @@
 #include <microfmt/inspector/unwind_hint.hpp>
 #include <microfmt/sinks/stdio.hpp>
 
-RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
-
 struct simulated_space_tag {};
 
 struct simulated_space_context {
@@ -216,5 +214,3 @@ int main() {
   microfmt::println("\n[Test Success]: Full multi-ELF EXIDX and chained fallback executed cleanly.");
   return 0;
 }
-
-RELOCO_END_UNSAFE_BUFFER_USAGE

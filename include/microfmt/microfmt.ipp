@@ -22,8 +22,6 @@
 
 namespace detail {
 
-// low-level formatting: raw character pointers and integer width conversions bounded by the buffer sizes checked here.
-RELOCO_BEGIN_UNSAFE_CODE
 MICROFMT_API void const_char_like::format(const char *val, const sink &out) const noexcept {
   const microfmt::string_view sv = val != nullptr ? microfmt::string_view(val) : microfmt::string_view("(null)", 6);
 #ifndef MICROFMT_DISABLE_DEBUG_FLAG
@@ -34,10 +32,7 @@ MICROFMT_API void const_char_like::format(const char *val, const sink &out) cons
 #endif
   out.write(sv);
 }
-RELOCO_END_UNSAFE_CODE
 
-// low-level formatting: raw character pointers and integer width conversions bounded by the buffer sizes checked here.
-RELOCO_BEGIN_UNSAFE_CODE
 MICROFMT_API_CONSTEXPR void int_formatter_specs::parse(format_parse_context &ctx) noexcept {
   const microfmt::string_view spec = ctx.spec();
   if (spec.empty())
@@ -78,19 +73,16 @@ MICROFMT_API_CONSTEXPR void int_formatter_specs::parse(format_parse_context &ctx
     }
   }
 }
-RELOCO_END_UNSAFE_CODE
 
 } // namespace detail
 
-// low-level formatting: raw character pointers and integer width conversions bounded by the buffer sizes checked here.
-RELOCO_BEGIN_UNSAFE_CODE
+RELOCO_UNSAFE("arg_ptrs[i] points at a live value of the type arg_fns[i] formats, for every i below both sizes")
 MICROFMT_API void vformat_to(const sink &out, const microfmt::string_view fmt, const span<const void *const> arg_ptrs,
                              const span<const format_fn_t> arg_fns,
                              const span<const microfmt::string_view> arg_names) noexcept {
   size_t arg_idx = 0;
   size_t i = 0;
 
-  RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
   while (i < fmt.size()) {
     const char *unsafe_fmt = fmt.unsafe_data();
     // UNSAFE: Bounds check in while loop
@@ -160,9 +152,7 @@ MICROFMT_API void vformat_to(const sink &out, const microfmt::string_view fmt, c
     out.put(c);
     ++i;
   }
-  RELOCO_END_UNSAFE_BUFFER_USAGE;
 }
-RELOCO_END_UNSAFE_CODE
 
 #if defined(MICROFMT_SHARED_BUILD)
 // Out-of-line definitions of the two non-template overloads declared under

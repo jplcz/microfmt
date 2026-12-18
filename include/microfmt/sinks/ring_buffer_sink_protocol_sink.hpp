@@ -42,8 +42,6 @@ public:
 
   [[nodiscard]] log_sink as_sink() noexcept RELOCO_LIFETIMEBOUND { return log_sink(ring_buffer_log_sink_tag{}, *this); }
 
-  // bridges to a C/platform API (FILE*, syslog, android log, raw chunk storage) that takes raw pointers.
-  RELOCO_BEGIN_UNSAFE_CODE
   void log_impl(const log_msg &msg) const noexcept {
     // Enforce limits via truncation
     const std::size_t name_len = std::min<std::size_t>(msg.logger_name.size(), 64);
@@ -65,7 +63,6 @@ public:
     // Write atomically and evict oldest if necessary
     std::ignore = ring_->try_write_frame_evicting(hdr, spans, validator);
   }
-  RELOCO_END_UNSAFE_CODE
 
 private:
   reloco::detail::unowned_ring_base<char> *ring_{};
@@ -98,8 +95,9 @@ class RELOCO_POINTER RELOCO_CONSUMABLE(unconsumed) log_record_tx {
 
   friend class ring_buffer_log_reader;
 
-  log_record_tx(reloco::detail::unowned_ring_base<char> *ring RELOCO_LIFETIMEBOUND, level lvl, split_string_view name,
-                split_string_view payload, std::size_t total_bytes) noexcept RELOCO_RETURN_TYPESTATE(unconsumed)
+  log_record_tx(reloco::detail::unowned_ring_base<char> *ring RELOCO_LIFETIMEBOUND, level lvl,
+                split_string_view name RELOCO_LIFETIMEBOUND, split_string_view payload RELOCO_LIFETIMEBOUND,
+                std::size_t total_bytes) noexcept RELOCO_RETURN_TYPESTATE(unconsumed)
       : ring_(ring), lvl_(lvl), logger_name_(name), payload_(payload), total_bytes_(total_bytes) {}
 
 public:
@@ -202,8 +200,6 @@ public:
     // Read slices exactly up to total_bytes
     auto [p1, p2] = ring_->read_slices(total_bytes);
 
-    RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
-
     // Helper to perfectly slice out split spans using mathematical offsets
     const auto slice_spans = [p1, p2](std::size_t offset, std::size_t len) {
       const std::size_t p1_avail = (offset < p1.size()) ? p1.size() - offset : 0;
@@ -215,8 +211,6 @@ public:
       return split_string_view{reloco::span<const char>(p1.data() + offset, out1_len),
                                reloco::span<const char>(p2.data() + s2_offset, out2_len)};
     };
-
-    RELOCO_END_UNSAFE_BUFFER_USAGE;
 
     return log_record_tx(ring_, static_cast<level>(hdr_opt->lvl), slice_spans(header_elems, hdr_opt->logger_name_len),
                          slice_spans(header_elems + hdr_opt->logger_name_len, hdr_opt->payload_len), total_bytes);

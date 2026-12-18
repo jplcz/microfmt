@@ -8,8 +8,6 @@
 #include <microfmt/formatters/base_views.hpp>
 #include <microfmt/microfmt.hpp>
 
-RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
-
 int main() {
   const uint8_t payload[] = {'M', 'a', 'n'};
   const auto encoded = microfmt::format<32>("base64={}", microfmt::base64(payload));
@@ -18,5 +16,3 @@ int main() {
   std::printf("%.*s\n%.*s\n", static_cast<int>(encoded.size()), encoded.view().data(), static_cast<int>(bits.size()),
               bits.view().data());
 }
-
-RELOCO_END_UNSAFE_BUFFER_USAGE

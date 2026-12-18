@@ -7,8 +7,6 @@
 #include <microfmt/microfmt.hpp>
 #include <string_view>
 
-RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
-
 namespace {
 
 struct volatile_sink {
@@ -176,5 +174,3 @@ __attribute__((noinline)) void probe_libc_snprintf_10_mixed_system_state(uint8_t
 }
 
 } // extern "C"
-
-RELOCO_END_UNSAFE_BUFFER_USAGE

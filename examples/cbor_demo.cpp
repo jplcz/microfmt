@@ -19,8 +19,8 @@ int main() {
     readings.val(24).val(25).val(24);
   }
 
-  const auto bytes =
-      microfmt::span<const uint8_t>(reinterpret_cast<const uint8_t *>(encoded.view().data()), encoded.size());
+  const microfmt::string_view text = encoded.view();
+  const auto bytes = text.as_uint8();
   microfmt::println("=== Synthesized CBOR telemetry ===");
   microfmt::println("{}", microfmt::hexdump(bytes, 0, 16, false));
 }

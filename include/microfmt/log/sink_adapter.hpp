@@ -32,7 +32,7 @@ template <std::size_t Capacity = 256> class sink_log_adapter {
 
 public:
   /** @brief Borrows @p target; the object behind it must outlive this adapter. */
-  explicit sink_log_adapter(sink target) noexcept : target_(target) {}
+  explicit sink_log_adapter(sink target RELOCO_LIFETIMEBOUND) noexcept : target_(target) {}
 
   [[nodiscard]] log_sink as_sink() & noexcept RELOCO_LIFETIMEBOUND {
     return log_sink(sink_log_adapter_tag<Capacity>{}, *this);

@@ -35,7 +35,7 @@ public:
    * @param scratch Storage used to load the pointee.
    * @param ptr_offset Offset from @p ptr_addr to the stored pointer.
    */
-  constexpr remote_unique_ptr_view(uintptr_t ptr_addr, address_space_ref space,
+  constexpr remote_unique_ptr_view(uintptr_t ptr_addr, address_space_ref space RELOCO_LIFETIMEBOUND,
                                    span<std::byte> scratch RELOCO_LIFETIMEBOUND, ptrdiff_t ptr_offset = 0) noexcept
       : ptr_addr_(ptr_addr), space_(space), scratch_(scratch),
         pointer_(make_remote_offset_query<uintptr_t, RemotePtr>(ptr_offset)) {}
@@ -73,13 +73,11 @@ public:
       remote_object_view obj_view(obj_addr, space_, type_tag<T>{}, scratch_);
       formatter<remote_object_view>().format(obj_view, out);
     } else {
-      scratch_allocator allocator(scratch_);
-      T *val_ptr = allocator.allocate<T>();
-      if (!val_ptr)
+      const scratch_allocator allocator(scratch_);
+      const span<T> value = allocator.allocate<T>(); // in scratch, not on the stack
+      if (value.empty() || !space_.read(obj_addr, value[0]))
         return false;
-      if (!space_.read_bytes(obj_addr, val_ptr, sizeof(T)))
-        return false;
-      formatter<T>().format(*val_ptr, out);
+      formatter<T>().format(value[0], out);
     }
     return true;
   }
@@ -118,7 +116,7 @@ public:
    * @param use_count_offset Offset in the control block to the strong count.
    * @param weak_count_offset Offset in the control block to the weak count.
    */
-  constexpr remote_shared_ptr_view(uintptr_t shared_ptr_addr, address_space_ref space,
+  constexpr remote_shared_ptr_view(uintptr_t shared_ptr_addr, address_space_ref space RELOCO_LIFETIMEBOUND,
                                    span<std::byte> scratch RELOCO_LIFETIMEBOUND, ptrdiff_t ptr_offset,
                                    ptrdiff_t control_block_offset, ptrdiff_t use_count_offset,
                                    ptrdiff_t weak_count_offset) noexcept
@@ -181,10 +179,10 @@ public:
       remote_object_view obj_view(obj_addr, space_, type_tag<T>{}, scratch_);
       formatter<remote_object_view>().format(obj_view, out);
     } else {
-      scratch_allocator allocator(scratch_);
-      if (T *val_ptr = allocator.allocate<T>()) {
-        if (space_.read_bytes(obj_addr, val_ptr, sizeof(T))) {
-          formatter<T>().format(*val_ptr, out);
+      const scratch_allocator allocator(scratch_);
+      if (const span<T> value = allocator.allocate<T>(); !value.empty()) { // in scratch, not on the stack
+        if (space_.read(obj_addr, value[0])) {
+          formatter<T>().format(value[0], out);
         } else {
           out.write("<fault>");
         }
@@ -230,7 +228,7 @@ public:
    * @param ptr_offset Offset to the stored pointee pointer.
    * @param ref_count_offset Offset in the pointee to its reference count.
    */
-  constexpr remote_intrusive_ptr_view(uintptr_t intrusive_ptr_addr, address_space_ref space,
+  constexpr remote_intrusive_ptr_view(uintptr_t intrusive_ptr_addr, address_space_ref space RELOCO_LIFETIMEBOUND,
                                       span<std::byte> scratch RELOCO_LIFETIMEBOUND, ptrdiff_t ptr_offset,
                                       ptrdiff_t ref_count_offset) noexcept
       : addr_(intrusive_ptr_addr), space_(space), scratch_(scratch),
@@ -274,10 +272,10 @@ public:
       remote_object_view obj_view(obj_addr, space_, type_tag<T>{}, scratch_);
       formatter<remote_object_view>().format(obj_view, out);
     } else {
-      scratch_allocator allocator(scratch_);
-      if (T *val_ptr = allocator.allocate<T>()) {
-        if (space_.read_bytes(obj_addr, val_ptr, sizeof(T))) {
-          formatter<T>().format(*val_ptr, out);
+      const scratch_allocator allocator(scratch_);
+      if (const span<T> value = allocator.allocate<T>(); !value.empty()) { // in scratch, not on the stack
+        if (space_.read(obj_addr, value[0])) {
+          formatter<T>().format(value[0], out);
         } else {
           out.write("<fault>");
         }
@@ -369,9 +367,6 @@ private:
 // ============================================================================
 
 template <typename T, typename RemotePtr> struct remote_field_traits<remote_unique_ptr<T, RemotePtr>> {
-  // decodes raw bytes of a target address space; casts, pointers and offsets are bounded by the explicit lengths
-  // checked here.
-  RELOCO_BEGIN_UNSAFE_CODE
   static void format(address_space_ref space, const void *field_ptr, span<char> work_buf, const sink &out) noexcept {
     const auto &uptr = *static_cast<const remote_unique_ptr<T, RemotePtr> *>(field_ptr);
     uintptr_t obj_addr = uptr.address();
@@ -384,14 +379,10 @@ template <typename T, typename RemotePtr> struct remote_field_traits<remote_uniq
     remote_unique_ptr_view<T, RemotePtr> view(0, space, scratch_bytes, 0);
     view.format_resolved(obj_addr, out);
   }
-  RELOCO_END_UNSAFE_CODE
 };
 
 template <typename T, typename RemotePtr, typename RemoteRefCount>
 struct remote_field_traits<remote_shared_ptr<T, RemotePtr, RemoteRefCount>> {
-  // decodes raw bytes of a target address space; casts, pointers and offsets are bounded by the explicit lengths
-  // checked here.
-  RELOCO_BEGIN_UNSAFE_CODE
   static void format(address_space_ref space, const void *field_ptr, span<char> work_buf, const sink &out) noexcept {
     const auto &sptr = *static_cast<const remote_shared_ptr<T, RemotePtr, RemoteRefCount> *>(field_ptr);
     if (sptr.is_null()) {
@@ -404,14 +395,10 @@ struct remote_field_traits<remote_shared_ptr<T, RemotePtr, RemoteRefCount>> {
                                                               sizeof(RemoteRefCount));
     view.format_resolved(sptr.address(), sptr.control_block_address(), out);
   }
-  RELOCO_END_UNSAFE_CODE
 };
 
 template <typename T, ptrdiff_t RefCountOffset, typename RemotePtr, typename RemoteRefCount>
 struct remote_field_traits<remote_intrusive_ptr<T, RefCountOffset, RemotePtr, RemoteRefCount>> {
-  // decodes raw bytes of a target address space; casts, pointers and offsets are bounded by the explicit lengths
-  // checked here.
-  RELOCO_BEGIN_UNSAFE_CODE
   static void format(address_space_ref space, const void *field_ptr, span<char> work_buf, const sink &out) noexcept {
     const auto &iptr =
         *static_cast<const remote_intrusive_ptr<T, RefCountOffset, RemotePtr, RemoteRefCount> *>(field_ptr);
@@ -425,7 +412,6 @@ struct remote_field_traits<remote_intrusive_ptr<T, RefCountOffset, RemotePtr, Re
     remote_intrusive_ptr_view<T, RemotePtr, RemoteRefCount> view(0, space, scratch_bytes, 0, RefCountOffset);
     view.format_resolved(iptr.address(), out);
   }
-  RELOCO_END_UNSAFE_CODE
 };
 
 // ============================================================================

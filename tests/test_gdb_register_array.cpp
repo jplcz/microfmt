@@ -25,8 +25,6 @@ struct register_state {
   std::size_t write_count{0};
 };
 
-RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
-
 bool read_register(const void *opaque_state, microfmt::address_space_ref, uint32_t dwarf_index, void *out_value,
                    std::size_t value_size) noexcept {
   const auto &state = *static_cast<const register_state *>(opaque_state);
@@ -50,8 +48,6 @@ bool write_register(void *opaque_state, microfmt::address_space_ref, uint32_t dw
   ++state.write_count;
   return true;
 }
-
-RELOCO_END_UNSAFE_BUFFER_USAGE
 
 microfmt::register_context_ref make_context(register_state &state, microfmt::span<std::byte> scratch = {}) {
   return microfmt::make_register_context_ref<read_register, write_register>(state, {}, scratch);

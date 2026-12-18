@@ -101,12 +101,9 @@ private:
   }
 
 #if !defined(_WIN32)
-  // bridges to the C `write(2)` API, which takes a raw pointer.
-  RELOCO_BEGIN_UNSAFE_CODE
   static std::ptrdiff_t write_to_fd(int fd, string_view data) noexcept {
     return static_cast<std::ptrdiff_t>(::write(fd, data.data(), data.size()));
   }
-  RELOCO_END_UNSAFE_CODE
 #endif
 
   int fd_{-1};

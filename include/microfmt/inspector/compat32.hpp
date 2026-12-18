@@ -116,8 +116,9 @@ template <typename T> struct formatter<compat32_ptr<T>> {
  * @return A @ref remote_string_view bound to the pointer.
  */
 template <size_t N>
-[[nodiscard]] constexpr auto make_remote_string32(compat32_ptr<const char> ptr, address_space_ref space,
-                                                  char (&scratch)[N], size_t max_limit = 4096) noexcept {
+[[nodiscard]] constexpr auto
+make_remote_string32(compat32_ptr<const char> ptr, address_space_ref space RELOCO_LIFETIMEBOUND,
+                     char (&scratch RELOCO_LIFETIMEBOUND)[N], size_t max_limit = 4096) noexcept {
   return remote_string_view(ptr.to_uintptr(), space, scratch, max_limit);
 }
 

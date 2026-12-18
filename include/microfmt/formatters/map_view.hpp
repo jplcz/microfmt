@@ -67,7 +67,7 @@ template <typename T> struct is_dereferenceable<T, std::void_t<decltype(*std::de
 
 /** Default key extractor for pair-like and key-bearing values. */
 struct MICROFMT_API_CLASS default_key_fn {
-  template <typename T> constexpr decltype(auto) operator()(const T &item) const noexcept {
+  template <typename T> constexpr decltype(auto) operator()(const T &item RELOCO_LIFETIMEBOUND) const noexcept {
     if constexpr (detail::has_first_member<T>::value) {
       return (item.first);
     } else if constexpr (detail::has_key_method<T>::value) {
@@ -80,7 +80,7 @@ struct MICROFMT_API_CLASS default_key_fn {
 
 /** Default value extractor for pair-like and value-bearing values. */
 struct MICROFMT_API_CLASS default_val_fn {
-  template <typename T> constexpr decltype(auto) operator()(const T &item) const noexcept {
+  template <typename T> constexpr decltype(auto) operator()(const T &item RELOCO_LIFETIMEBOUND) const noexcept {
     if constexpr (detail::has_second_member<T>::value) {
       return (item.second);
     } else if constexpr (detail::has_value_method<T>::value) {
@@ -92,7 +92,8 @@ struct MICROFMT_API_CLASS default_val_fn {
 };
 
 /** Create a view using pair-like or key/value-member extraction. */
-template <typename MapContainer> [[nodiscard]] constexpr auto map_view(const MapContainer &m) noexcept {
+template <typename MapContainer>
+[[nodiscard]] constexpr auto map_view(const MapContainer &m RELOCO_LIFETIMEBOUND) noexcept {
   return map_range_view<default_key_fn, default_val_fn, decltype(m.begin()), decltype(m.end())>{
       m.begin(), m.end(), default_key_fn{}, default_val_fn{}};
 }
@@ -102,7 +103,7 @@ template <typename MapContainer, std::enable_if_t<!std::is_lvalue_reference_v<Ma
 
 /** Create a view using custom extractors for each range element. */
 template <typename MapContainer, typename KeyFn, typename ValFn>
-[[nodiscard]] constexpr auto map_view(const MapContainer &m, KeyFn &&kfn, ValFn &&vfn) noexcept {
+[[nodiscard]] constexpr auto map_view(const MapContainer &m RELOCO_LIFETIMEBOUND, KeyFn &&kfn, ValFn &&vfn) noexcept {
   return map_range_view<std::decay_t<KeyFn>, std::decay_t<ValFn>, decltype(m.begin()), decltype(m.end())>{
       m.begin(), m.end(), std::forward<KeyFn>(kfn), std::forward<ValFn>(vfn)};
 }
@@ -162,7 +163,6 @@ struct formatter<map_range_view<KeyExtractor, ValExtractor, Iterator, Sentinel>>
     }
 
     size_t idx = 0;
-    RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
 
     for (auto it = view.first; it != view.last; ++it) {
       if (idx++ > 0) {
@@ -192,8 +192,6 @@ struct formatter<map_range_view<KeyExtractor, ValExtractor, Iterator, Sentinel>>
     if (close_c != '\0') {
       out.put(close_c);
     }
-
-    RELOCO_END_UNSAFE_BUFFER_USAGE;
   }
 };
 

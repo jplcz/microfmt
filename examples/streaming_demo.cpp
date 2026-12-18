@@ -135,9 +135,7 @@ int main() {
                         microfmt::report(kept[i], ts.source(), ts.source_base()));
   }
 
-  RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
   std::printf("%.*s", static_cast<int>(out.view().size()), out.view().data());
-  RELOCO_END_UNSAFE_BUFFER_USAGE;
 
   return 0;
 }

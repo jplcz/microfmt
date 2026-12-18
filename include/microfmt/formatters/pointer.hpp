@@ -39,14 +39,11 @@ struct MICROFMT_API_CLASS raw_ptr_view {
 };
 
 /** Create a raw address view from a typed pointer. */
-// low-level formatting: raw character pointers and integer width conversions bounded by the buffer sizes checked here.
-RELOCO_BEGIN_UNSAFE_CODE
 template <typename T>
 /** Create a null raw address view. */
 [[nodiscard]] constexpr raw_ptr_view raw_ptr(const T *ptr, ptr_width_mode mode = ptr_width_mode::native) noexcept {
   return raw_ptr_view{reinterpret_cast<uintptr_t>(ptr), ptr == nullptr, mode};
 }
-RELOCO_END_UNSAFE_CODE
 
 /** Create a raw address view from an integer address. An address of zero is
  *  formatted as null. */
@@ -93,18 +90,18 @@ template <typename T> struct RELOCO_POINTER raw_range_view {
 
 /** Create a value range from begin and one-past-end pointers. Both pointers
  *  must designate positions within the same array. */
-template <typename T> [[nodiscard]] constexpr raw_range_view<T> raw_range(const T *first, const T *last) noexcept {
+template <typename T>
+[[nodiscard]] constexpr raw_range_view<T> raw_range(const T *first RELOCO_LIFETIMEBOUND,
+                                                    const T *last RELOCO_LIFETIMEBOUND) noexcept {
   return raw_range_view<T>{first, last};
 }
 
 /** Create a value range from a pointer and element count. A null pointer
  *  produces an empty range. */
-template <typename T> [[nodiscard]] constexpr raw_range_view<T> raw_range(const T *first, size_t count) noexcept {
-  RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
+template <typename T>
+[[nodiscard]] constexpr raw_range_view<T> raw_range(const T *first RELOCO_LIFETIMEBOUND, size_t count) noexcept {
 
   return raw_range_view<T>{first, first ? first + count : nullptr};
-
-  RELOCO_END_UNSAFE_BUFFER_USAGE;
 }
 
 /** Formatter for @ref raw_ptr_view.
@@ -179,10 +176,8 @@ template <typename T> struct formatter<raw_range_view<T>> {
       if (idx > 0) {
         out.write(range.separator);
       }
-      RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
       RELOCO_DEBUG_ASSERT(range.begin_ptr + idx < range.end_ptr, "Index out of range");
       elem_fmt.format(range.begin_ptr[idx], out);
-      RELOCO_END_UNSAFE_BUFFER_USAGE;
     }
 
     if (close_c != '\0') {

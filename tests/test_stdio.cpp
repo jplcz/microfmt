@@ -45,7 +45,6 @@ TEST(StdioTest, FilePrintlnAppendsNewline) {
 
 #if MICROFMT_HAS_POSIX_FD
 TEST(StdioTest, PosixPipeSink) {
-  RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
 
   int pipefd[2];
   ASSERT_EQ(::pipe(pipefd), 0);
@@ -62,7 +61,5 @@ TEST(StdioTest, PosixPipeSink) {
   ASSERT_GT(bytes_read, 0);
   read_buf[bytes_read] = '\0';
   EXPECT_STREQ(read_buf, "FD Test: val=42\n");
-
-  RELOCO_END_UNSAFE_BUFFER_USAGE;
 }
 #endif

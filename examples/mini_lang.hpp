@@ -112,7 +112,7 @@ public:
   [[nodiscard]] string_view source() const noexcept { return source_; }
 
 private:
-  struct RELOCO_COPYABLE variable {
+  struct variable {
     microfmt::string_id name{}; // interned: comparing two names is comparing two integers
     int64_t value{0};
   };
@@ -567,7 +567,7 @@ private:
     return {};
   }
 
-  struct RELOCO_COPYABLE user_operator {
+  struct user_operator {
     microfmt::string_id name{};
     function_id function{function_id::max};
   };

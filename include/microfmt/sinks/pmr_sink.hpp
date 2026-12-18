@@ -27,12 +27,10 @@ using vector = std::pmr::vector<char>;
 // PMR String Factory
 // ============================================================================
 
-// bridges to a C/platform API (FILE*, syslog, android log, raw chunk storage) that takes raw pointers.
-RELOCO_BEGIN_UNSAFE_CODE
 template <typename... Args>
 [[nodiscard]] std::pmr::string
 // NOLINTNEXTLINE(reloco-noexcept): std container allocation may throw (std-interop contract)
-format(std::pmr::memory_resource *mr, microfmt::string_view fmt_str, const Args &...args) {
+format(std::pmr::memory_resource *mr RELOCO_LIFETIMEBOUND, microfmt::string_view fmt_str, const Args &...args) {
   std::pmr::string result(mr);
 
   auto out_sink = sink{&result, [](void *ctx, microfmt::string_view sv) noexcept {
@@ -43,18 +41,15 @@ format(std::pmr::memory_resource *mr, microfmt::string_view fmt_str, const Args 
   format_to(out_sink, fmt_str, args...);
   return result;
 }
-RELOCO_END_UNSAFE_CODE
 
 // ============================================================================
 // PMR Vector Factory
 // ============================================================================
 
-// bridges to a C/platform API (FILE*, syslog, android log, raw chunk storage) that takes raw pointers.
-RELOCO_BEGIN_UNSAFE_CODE
 template <typename... Args>
 [[nodiscard]] std::pmr::vector<char>
 // NOLINTNEXTLINE(reloco-noexcept): std container allocation may throw (std-interop contract)
-format_vector(std::pmr::memory_resource *mr, microfmt::string_view fmt_str, const Args &...args) {
+format_vector(std::pmr::memory_resource *mr RELOCO_LIFETIMEBOUND, microfmt::string_view fmt_str, const Args &...args) {
   std::pmr::vector<char> result(mr);
 
   auto out_sink = sink{&result, [](void *ctx, microfmt::string_view sv) noexcept {
@@ -65,13 +60,12 @@ format_vector(std::pmr::memory_resource *mr, microfmt::string_view fmt_str, cons
   format_to(out_sink, fmt_str, args...);
   return result;
 }
-RELOCO_END_UNSAFE_CODE
 
 // ============================================================================
 // PMR Monotonic Arena Sink (Direct Stream Allocator)
 // ============================================================================
 
-class MICROFMT_API_CLASS RELOCO_POINTER arena_sink {
+class MICROFMT_API_CLASS RELOCO_OWNER arena_sink {
 public:
   explicit arena_sink(std::pmr::memory_resource *mr RELOCO_LIFETIMEBOUND, std::size_t initial_chunk_size = 128) noexcept
       : mr_(mr) {
@@ -114,9 +108,7 @@ public:
       grow();
     }
     RELOCO_ASSERT(size_ < current_cap_, "Array access out of bounds");
-    RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
     current_chunk_->data[size_++] = c;
-    RELOCO_END_UNSAFE_BUFFER_USAGE;
   }
 
   void write(microfmt::string_view sv) noexcept {
@@ -155,11 +147,9 @@ private:
     chunk *previous_chunk = current_chunk_;
     const std::size_t previous_size = size_;
     allocate_chunk(new_capacity);
-    RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
     for (std::size_t i = 0; i < previous_size; ++i) {
       current_chunk_->data[i] = previous_chunk->data[i];
     }
-    RELOCO_END_UNSAFE_BUFFER_USAGE;
     size_ = previous_size;
   }
 

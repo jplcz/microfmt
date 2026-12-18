@@ -25,7 +25,7 @@
 namespace microfmt {
 
 /** Typed index of a node inside a `node_pool<T, N>`. Four bytes, trivially copyable; `invalid()` means "no node". */
-template <typename T> struct RELOCO_COPYABLE node_id {
+template <typename T> struct node_id {
   static constexpr uint32_t kInvalid = 0xFFFFFFFFu;
 
   uint32_t index{kInvalid};
@@ -38,7 +38,7 @@ template <typename T> struct RELOCO_COPYABLE node_id {
 };
 
 /** The pool size at some moment; `node_pool::rollback` returns to it. */
-struct RELOCO_COPYABLE pool_mark {
+struct pool_mark {
   size_t size{0};
 };
 

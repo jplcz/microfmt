@@ -128,11 +128,11 @@ struct remote_hash_table_traits<detail::hash_table_layout_tag<Key, Value, Remote
         remote_object_view view(key_addr, space, type_tag<Key>{}, scratch);
         formatter<remote_object_view>().format(view, out);
       } else {
-        scratch_allocator allocator(scratch);
-        Key *key = allocator.allocate<Key>();
-        if (!key || !space.read_bytes(key_addr, key, sizeof(Key)))
+        const scratch_allocator allocator(scratch);
+        const span<Key> key = allocator.allocate<Key>(); // in scratch, not on the stack
+        if (key.empty() || !space.read(key_addr, key[0]))
           return false;
-        formatter<Key>().format(*key, out);
+        formatter<Key>().format(key[0], out);
       }
       out.write(opts.kv_separator);
     }
@@ -143,11 +143,11 @@ struct remote_hash_table_traits<detail::hash_table_layout_tag<Key, Value, Remote
         remote_object_view view(value_addr, space, type_tag<Value>{}, scratch);
         formatter<remote_object_view>().format(view, out);
       } else {
-        scratch_allocator allocator(scratch);
-        Value *value = allocator.allocate<Value>();
-        if (!value || !space.read_bytes(value_addr, value, sizeof(Value)))
+        const scratch_allocator allocator(scratch);
+        const span<Value> value = allocator.allocate<Value>(); // in scratch, not on the stack
+        if (value.empty() || !space.read(value_addr, value[0]))
           return false;
-        formatter<Value>().format(*value, out);
+        formatter<Value>().format(value[0], out);
       }
     }
     return true;

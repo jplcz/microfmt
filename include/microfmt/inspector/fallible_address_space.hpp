@@ -128,9 +128,7 @@ template <> struct address_space_traits<fallible_local_space_tag> {
       return false;
     }
 
-    RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
     std::memcpy(dest, reinterpret_cast<const void *>(addr), size);
-    RELOCO_END_UNSAFE_BUFFER_USAGE;
 
     detail::fallible_tls_set(old_ctx);
     return true;
@@ -156,9 +154,7 @@ template <> struct address_space_traits<fallible_local_space_tag> {
       return false;
     }
 
-    RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
     std::memcpy(reinterpret_cast<void *>(addr), src, size);
-    RELOCO_END_UNSAFE_BUFFER_USAGE;
 
     detail::fallible_tls_set(old_ctx);
     return true;
@@ -182,7 +178,6 @@ template <> struct address_space_traits<fallible_local_space_tag> {
       return false;
     }
 
-    RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
     const char *src = reinterpret_cast<const char *>(addr);
     size_t i = 0;
     while (i < max_len) {
@@ -195,7 +190,6 @@ template <> struct address_space_traits<fallible_local_space_tag> {
       }
       ++i;
     }
-    RELOCO_END_UNSAFE_BUFFER_USAGE;
 
     detail::fallible_tls_set(old_ctx);
     out_len = max_len;

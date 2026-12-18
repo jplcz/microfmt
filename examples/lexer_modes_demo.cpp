@@ -98,9 +98,5 @@ int main() {
     }
   }
 
-  RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
-
   std::printf("%.*s\n", static_cast<int>(out.view().size()), out.view().data());
-
-  RELOCO_END_UNSAFE_BUFFER_USAGE;
 }

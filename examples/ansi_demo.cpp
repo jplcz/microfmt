@@ -9,11 +9,8 @@
 #include <string_view>
 
 static void terminal_write(void * /*ctx*/, microfmt::string_view sv) noexcept {
-  RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
 
   std::fwrite(sv.data(), 1, sv.size(), stdout);
-
-  RELOCO_END_UNSAFE_BUFFER_USAGE;
 }
 
 int main() {

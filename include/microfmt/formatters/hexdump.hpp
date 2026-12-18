@@ -49,7 +49,7 @@ struct MICROFMT_API_CLASS RELOCO_POINTER hexdump_view {
 /**
  * @brief Helper for dumping safe, direct in-memory buffers (zero overhead).
  */
-[[nodiscard]] constexpr hexdump_view hexdump(span<const uint8_t> data, uintptr_t base_addr = 0,
+[[nodiscard]] constexpr hexdump_view hexdump(span<const uint8_t> data RELOCO_LIFETIMEBOUND, uintptr_t base_addr = 0,
                                              uint8_t bytes_per_line = 16, bool show_ascii = true) noexcept {
   return hexdump_view{base_addr,  data,        nullptr,
                       nullptr,    data.size(), bytes_per_line == 0 ? static_cast<uint8_t>(16) : bytes_per_line,
@@ -59,16 +59,13 @@ struct MICROFMT_API_CLASS RELOCO_POINTER hexdump_view {
 /**
  * @brief Helper for dumping memory via a fault-checked accessor probe.
  */
-// low-level formatting: raw character pointers and integer width conversions bounded by the buffer sizes checked here.
-RELOCO_BEGIN_UNSAFE_CODE
 [[nodiscard]] constexpr hexdump_view hexdump_checked(uintptr_t base_addr, size_t total_len, memory_reader_fn_t reader,
-                                                     void *ctx = nullptr, uint8_t bytes_per_line = 16,
-                                                     bool show_ascii = true) noexcept {
+                                                     void *ctx RELOCO_LIFETIMEBOUND = nullptr,
+                                                     uint8_t bytes_per_line = 16, bool show_ascii = true) noexcept {
   return hexdump_view{base_addr,  {},        ctx,
                       reader,     total_len, bytes_per_line == 0 ? static_cast<uint8_t>(16) : bytes_per_line,
                       show_ascii, true,      false};
 }
-RELOCO_END_UNSAFE_CODE
 
 // ============================================================================
 // Formatter Specialization for hexdump_view

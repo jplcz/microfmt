@@ -12,10 +12,6 @@ int main() {
   const auto present = microfmt::format<32>("result={}", std::optional<int>{42});
   const auto absent = microfmt::format<32>("result={}", std::optional<int>{});
 
-  RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
-
   std::printf("%.*s\n%.*s\n", static_cast<int>(present.size()), present.view().data(), static_cast<int>(absent.size()),
               absent.view().data());
-
-  RELOCO_END_UNSAFE_BUFFER_USAGE;
 }

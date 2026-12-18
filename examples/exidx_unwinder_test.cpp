@@ -16,8 +16,6 @@
 // buffer)
 // ============================================================================
 
-RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
-
 struct simulated_space_tag {};
 
 struct simulated_space_context {
@@ -210,5 +208,3 @@ int main() {
                     "over simulated address space.");
   return 0;
 }
-
-RELOCO_END_UNSAFE_BUFFER_USAGE

@@ -47,16 +47,10 @@ public:
   }
 
 private:
-  // bridges to a C/platform API (FILE*, syslog, android log, raw chunk storage) that takes raw pointers.
-  RELOCO_BEGIN_UNSAFE_CODE
   static void write_to_syslog(int priority, microfmt::string_view message) noexcept {
-    RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
 
     ::syslog(priority, "%.*s", static_cast<int>(message.size()), message.data());
-
-    RELOCO_END_UNSAFE_BUFFER_USAGE;
   }
-  RELOCO_END_UNSAFE_CODE
 
   static int priority_for(level lvl) noexcept {
     switch (lvl) {

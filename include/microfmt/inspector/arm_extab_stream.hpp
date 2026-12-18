@@ -36,7 +36,7 @@ public:
    * @param space Address space to read from.
    * @param extab_addr Address of the `.ARM.extab` entry.
    */
-  constexpr extab_byte_stream(address_space_ref space, uintptr_t extab_addr) noexcept
+  constexpr extab_byte_stream(address_space_ref space RELOCO_LIFETIMEBOUND, uintptr_t extab_addr) noexcept
       : space_(space), current_word_addr_(extab_addr), bytes_remaining_in_word_(0) {}
 
   /**
@@ -110,12 +110,9 @@ public:
     }
 
     if (bytes_remaining_in_word_ > 0) {
-      RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
 
       RELOCO_DEBUG_ASSERT(buffer_idx_ < std::size(current_word_buffer_), "Index out of range");
       out_byte = current_word_buffer_[buffer_idx_++];
-
-      RELOCO_END_UNSAFE_BUFFER_USAGE;
 
       bytes_remaining_in_word_--;
       return true;

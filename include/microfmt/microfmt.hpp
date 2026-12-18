@@ -11,6 +11,8 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
+#include <limits>
 #include <string_view>
 #include <tuple>
 #include <type_traits>
@@ -58,6 +60,31 @@ using sink = reloco::sink;
 // Concrete Sinks
 // ============================================================================
 
+namespace detail {
+
+// Copies as much of @p sv as fits into @p buf from @p pos on, and moves @p pos past it.
+inline void append_truncated(span<char> buf, std::size_t &pos, microfmt::string_view sv) noexcept {
+  if (pos >= buf.size()) {
+    return;
+  }
+  const std::size_t n = std::min(sv.size(), buf.size() - pos);
+  if (n > 0) {
+    buf.subspan(pos, n).copy_from(sv.substr(0, n).as_span());
+    pos += n;
+  }
+}
+
+// The same, keeping the last byte of @p buf for the '\0' written after the text.
+inline void append_terminated(span<char> buf, std::size_t &pos, microfmt::string_view sv) noexcept {
+  if (buf.empty()) {
+    return;
+  }
+  append_truncated(buf.first(buf.size() - 1), pos, sv);
+  buf[pos] = '\0';
+}
+
+} // namespace detail
+
 /**
  * @brief Output sink that writes formatted characters into a fixed-size
  * contiguous memory buffer.
@@ -89,7 +116,7 @@ public:
   template <std::size_t Extent>
   explicit constexpr span_sink(
       std::span<char, Extent> buf RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept
-      : m_buf(buf.data(), buf.size()), m_pos(0) {}
+      : m_buf(buf), m_pos(0) {}
   // std-interop-end
 #endif
 
@@ -99,19 +126,7 @@ public:
    * @return A lightweight @ref sink struct configured with a callback to append
    * to this buffer.
    */
-  [[nodiscard]] sink as_sink() noexcept RELOCO_LIFETIMEBOUND {
-    return sink{this, [](void *ctx, microfmt::string_view sv) noexcept {
-                  auto *self = static_cast<span_sink *>(ctx);
-                  const size_t avail = (self->m_pos < self->m_buf.size()) ? (self->m_buf.size() - self->m_pos) : 0;
-                  const size_t n = std::min(sv.size(), avail);
-                  if (n > 0) {
-                    RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
-                    std::copy_n(sv.data(), n, self->m_buf.data() + self->m_pos);
-                    RELOCO_END_UNSAFE_BUFFER_USAGE;
-                    self->m_pos += n;
-                  }
-                }};
-  }
+  [[nodiscard]] sink as_sink() & noexcept RELOCO_LIFETIMEBOUND { return sink::to<&span_sink::append>(*this); }
 
   /**
    * @brief Returns a string view over the characters written so far.
@@ -119,7 +134,7 @@ public:
    * @return Non-owning view of the formatted output.
    */
   [[nodiscard]] constexpr microfmt::string_view view() const noexcept RELOCO_LIFETIMEBOUND {
-    return microfmt::string_view(m_buf.data(), m_pos);
+    return microfmt::string_view(span<const char>(m_buf).first(m_pos));
   }
 
   /**
@@ -144,42 +159,11 @@ public:
   RELOCO_REINITIALIZES constexpr void reset() noexcept { m_pos = 0; }
 
 private:
+  void append(microfmt::string_view sv) noexcept { detail::append_truncated(m_buf, m_pos, sv); }
+
   span<char> m_buf;
   size_t m_pos{0};
 };
-
-namespace detail {
-
-struct MICROFMT_API_CLASS RELOCO_POINTER buffer_sink_base {
-  char *m_data{};
-  std::size_t m_capacity{};
-  std::size_t m_pos{};
-
-  constexpr buffer_sink_base(char *ptr RELOCO_LIFETIMEBOUND, std::size_t cap, size_t pos) noexcept
-      : m_data(ptr), m_capacity(cap), m_pos(pos) {}
-
-  // Derived classes **MUST** provide proper overrides
-  buffer_sink_base(const buffer_sink_base &) = delete;
-  buffer_sink_base &operator=(const buffer_sink_base &) = delete;
-  buffer_sink_base(buffer_sink_base &&) = delete;
-  buffer_sink_base &operator=(buffer_sink_base &&) = delete;
-
-  RELOCO_CONSTEXPR20 static void write_thunk(void *ctx, microfmt::string_view sv) noexcept {
-    auto *self = static_cast<buffer_sink_base *>(ctx);
-    const std::size_t avail = (self->m_pos < self->m_capacity) ? (self->m_capacity - self->m_pos) : 0;
-    const std::size_t n = std::min(sv.size(), avail);
-    if (n > 0) {
-      RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
-      std::copy_n(sv.data(), n, self->m_data + self->m_pos);
-      RELOCO_END_UNSAFE_BUFFER_USAGE;
-      self->m_pos += n;
-    }
-  }
-
-  RELOCO_REINITIALIZES void reset() noexcept { m_pos = 0; }
-};
-
-} // namespace detail
 
 /**
  * @brief Output sink that stores formatted characters in an internal fixed-size
@@ -191,50 +175,12 @@ struct MICROFMT_API_CLASS RELOCO_POINTER buffer_sink_base {
  *
  * @tparam N The capacity of the internal storage buffer in bytes.
  */
-template <std::size_t N> class buffer_sink : detail::buffer_sink_base {
+template <std::size_t N> class buffer_sink {
 public:
   /**
    * @brief Constructs an empty buffer sink.
    */
-  constexpr buffer_sink() noexcept : detail::buffer_sink_base{m_storage, N, 0} {}
-  ~buffer_sink() = default;
-
-  RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
-  constexpr buffer_sink(const buffer_sink &other) noexcept : detail::buffer_sink_base{m_storage, N, other.m_pos} {
-    // Physically copy the written bytes
-    for (std::size_t i = 0; i < other.m_pos; ++i) {
-      m_storage[i] = other.m_storage[i];
-    }
-  }
-
-  constexpr buffer_sink(buffer_sink &&other) noexcept : detail::buffer_sink_base{m_storage, N, other.m_pos} {
-    for (std::size_t i = 0; i < other.m_pos; ++i) {
-      m_storage[i] = other.m_storage[i];
-    }
-    other.reset(); // Leave moved-from object safely empty
-  }
-
-  constexpr buffer_sink &operator=(const buffer_sink &other) noexcept {
-    if (this != &other) {
-      this->m_pos = other.m_pos;
-      for (std::size_t i = 0; i < other.m_pos; ++i) {
-        m_storage[i] = other.m_storage[i];
-      }
-    }
-    return *this;
-  }
-
-  constexpr buffer_sink &operator=(buffer_sink &&other) noexcept {
-    if (this != &other) {
-      this->m_pos = other.m_pos;
-      for (std::size_t i = 0; i < other.m_pos; ++i) {
-        m_storage[i] = other.m_storage[i];
-      }
-      other.reset();
-    }
-    return *this;
-  }
-  RELOCO_END_UNSAFE_BUFFER_USAGE
+  constexpr buffer_sink() noexcept = default;
 
   /**
    * @brief Creates a type-erased @ref sink adapter pointing to this instance.
@@ -242,9 +188,7 @@ public:
    * @return A lightweight @ref sink struct configured with a callback to append
    * to this buffer.
    */
-  [[nodiscard]] RELOCO_CONSTEXPR20 sink as_sink() & noexcept RELOCO_LIFETIMEBOUND {
-    return sink{this, &detail::buffer_sink_base::write_thunk};
-  }
+  [[nodiscard]] sink as_sink() & noexcept RELOCO_LIFETIMEBOUND { return sink::to<&buffer_sink::append>(*this); }
 
   /**
    * @brief Returns a string view over the characters written so far.
@@ -252,7 +196,7 @@ public:
    * @return Non-owning view of the formatted output.
    */
   [[nodiscard]] constexpr microfmt::string_view view() const & noexcept RELOCO_LIFETIMEBOUND {
-    return microfmt::string_view(m_data, m_pos);
+    return microfmt::string_view(as_span());
   }
 
   [[nodiscard]] constexpr microfmt::string_view view() const && = delete;
@@ -285,11 +229,7 @@ public:
    * @return Span containing the written characters.
    */
   [[nodiscard]] constexpr span<const char> as_span() const & noexcept RELOCO_LIFETIMEBOUND {
-    RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
-
-    return span<const char>(m_data, m_pos);
-
-    RELOCO_END_UNSAFE_BUFFER_USAGE;
+    return span<const char>(m_storage).first(m_pos);
   }
 
   [[nodiscard]] constexpr span<const char> as_span() const && = delete;
@@ -304,11 +244,8 @@ public:
    * @return Standard span containing the written characters.
    */
   [[nodiscard]] constexpr std::span<const char> as_std_span() const & noexcept RELOCO_LIFETIMEBOUND {
-    RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
-
-    return std::span<const char>(m_data, m_pos);
-
-    RELOCO_END_UNSAFE_BUFFER_USAGE;
+    const span<const char> written = as_span();
+    return std::span<const char>(written);
   }
 
   [[nodiscard]] constexpr std::span<const char> as_std_span() const && = delete;
@@ -321,8 +258,10 @@ public:
   RELOCO_REINITIALIZES constexpr void reset() noexcept { m_pos = 0; }
 
 private:
-  // NOLINTNEXTLINE(reloco-no-c-array): raw backing storage handed to the type-erased sink base as a pointer
-  char m_storage[N]{};
+  void append(microfmt::string_view sv) noexcept { detail::append_truncated(m_storage, m_pos, sv); }
+
+  array<char, N> m_storage{};
+  std::size_t m_pos{0};
 };
 
 /**
@@ -349,29 +288,7 @@ public:
    * @return A lightweight @ref sink struct configured with a callback to
    * forward writes.
    */
-  // low-level formatting: raw character pointers and integer width conversions bounded by the buffer sizes checked
-  // here.
-  RELOCO_BEGIN_UNSAFE_CODE
-  [[nodiscard]] sink as_sink() & noexcept RELOCO_LIFETIMEBOUND {
-    return sink{this, [](void *ctx, microfmt::string_view sv) noexcept {
-                  auto *self = static_cast<iterator_sink<OutputIt> *>(ctx);
-// Guard against std::terminate in the noexcept callback
-#if defined(__cpp_exceptions) || defined(__EXCEPTIONS) || defined(_CPPUNWIND)
-                  try {
-                    self->m_it = std::copy(sv.begin(), sv.end(), self->m_it);
-                  } catch (...) { // std-interop-ok: swallow any exception thrown by the user-supplied OutputIt to
-                                  // preserve the noexcept guarantee
-                    // Swallow the exception to maintain noexcept guarantees.
-                    // The output will simply be truncated from the point of failure.
-                  }
-#else
-                  // In -fno-exceptions environments, standard containers will 
-                  // typically invoke abort() directly on allocation failure.
-                  self->m_it = std::copy(sv.begin(), sv.end(), self->m_it);
-#endif
-                }};
-  }
-  RELOCO_END_UNSAFE_CODE
+  [[nodiscard]] sink as_sink() & noexcept RELOCO_LIFETIMEBOUND { return sink::to<&iterator_sink::append>(*this); }
 
   /**
    * @brief Returns the current state of the output iterator.
@@ -381,6 +298,21 @@ public:
   [[nodiscard]] constexpr OutputIt current() const noexcept { return m_it; }
 
 private:
+  void append(microfmt::string_view sv) noexcept {
+// Guard against std::terminate in the noexcept callback
+#if defined(__cpp_exceptions) || defined(__EXCEPTIONS) || defined(_CPPUNWIND)
+    try {
+      m_it = std::copy(sv.begin(), sv.end(), m_it);
+    } catch (...) { // std-interop-ok: swallow any exception thrown by the user-supplied OutputIt to
+                    // preserve the noexcept guarantee; the output is truncated from the point of failure.
+    }
+#else
+    // In -fno-exceptions environments, standard containers will
+    // typically invoke abort() directly on allocation failure.
+    m_it = std::copy(sv.begin(), sv.end(), m_it);
+#endif
+  }
+
   OutputIt m_it;
 };
 
@@ -404,16 +336,7 @@ public:
    * @return A lightweight @ref sink struct configured to increment the internal
    * counter.
    */
-  // low-level formatting: raw character pointers and integer width conversions bounded by the buffer sizes checked
-  // here.
-  RELOCO_BEGIN_UNSAFE_CODE
-  [[nodiscard]] sink as_sink() & noexcept RELOCO_LIFETIMEBOUND {
-    return sink{this, [](void *ctx, microfmt::string_view sv) noexcept {
-                  auto *self = static_cast<counting_sink *>(ctx);
-                  self->m_count += sv.size();
-                }};
-  }
-  RELOCO_END_UNSAFE_CODE
+  [[nodiscard]] sink as_sink() & noexcept RELOCO_LIFETIMEBOUND { return sink::to<&counting_sink::append>(*this); }
 
   /**
    * @brief Returns the total number of bytes written to the sink.
@@ -428,6 +351,8 @@ public:
   RELOCO_REINITIALIZES constexpr void reset() noexcept { m_count = 0; }
 
 private:
+  void append(microfmt::string_view sv) noexcept { m_count += sv.size(); }
+
   std::size_t m_count{0};
 };
 
@@ -443,46 +368,10 @@ public:
    * @brief Returns a shared, stateless type-erased @ref sink instance that
    * drops writes.
    *
-   * @return A @ref sink struct with a no-op write callback.
+   * @return A @ref sink with no write callback, which drops what it is given.
    */
-  [[nodiscard]] static constexpr sink as_sink() noexcept {
-    return sink{nullptr, [](void *, microfmt::string_view) noexcept {}};
-  } // namespace microfmt
+  [[nodiscard]] static constexpr sink as_sink() noexcept { return sink{}; }
 };
-
-namespace detail {
-
-struct MICROFMT_API_CLASS RELOCO_POINTER c_string_sink_base {
-  char *m_data{};
-  std::size_t m_max_payload{}; // N - 1
-  std::size_t m_pos{};
-
-  constexpr c_string_sink_base(char *ptr RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS, size_t max,
-                               size_t pos) noexcept
-      : m_data(ptr), m_max_payload(max), m_pos(pos) {}
-
-  // Derived classes **MUST** provide proper overrides
-  c_string_sink_base(const c_string_sink_base &) = delete;
-  c_string_sink_base &operator=(const c_string_sink_base &) = delete;
-  c_string_sink_base(c_string_sink_base &&) = delete;
-  c_string_sink_base &operator=(c_string_sink_base &&) = delete;
-
-  RELOCO_CONSTEXPR20 static void write_thunk(void *ctx, microfmt::string_view sv) noexcept {
-    auto *self = static_cast<c_string_sink_base *>(ctx);
-    const std::size_t avail = (self->m_pos < self->m_max_payload) ? (self->m_max_payload - self->m_pos) : 0;
-    const std::size_t n = std::min(sv.size(), avail);
-
-    if (n > 0) {
-      RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
-      std::copy_n(sv.data(), n, self->m_data + self->m_pos);
-      self->m_pos += n;
-      self->m_data[self->m_pos] = '\0';
-      RELOCO_END_UNSAFE_BUFFER_USAGE;
-    }
-  }
-};
-
-} // namespace detail
 
 /**
  * @brief Output sink that guarantees a null-terminated string within a
@@ -493,56 +382,14 @@ struct MICROFMT_API_CLASS RELOCO_POINTER c_string_sink_base {
  *
  * @tparam N Total buffer size including the null terminator (must be >= 1).
  */
-template <std::size_t N> class c_string_sink : detail::c_string_sink_base {
+template <std::size_t N> class c_string_sink {
   static_assert(N > 0, "c_string_sink buffer size must be at least 1 byte");
 
 public:
   /**
    * @brief Constructs an empty, null-terminated string sink.
    */
-  constexpr c_string_sink() noexcept : detail::c_string_sink_base{m_storage, N - 1, 0} { m_storage[0] = '\0'; }
-  ~c_string_sink() = default;
-
-  RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
-  constexpr c_string_sink(const c_string_sink &other) noexcept : detail::c_string_sink_base{m_storage, N, other.m_pos} {
-    // Physically copy the written bytes
-    for (std::size_t i = 0; i < other.m_pos; ++i) {
-      m_storage[i] = other.m_storage[i];
-    }
-    m_storage[other.m_pos] = '\0';
-  }
-
-  constexpr c_string_sink(c_string_sink &&other) noexcept : detail::c_string_sink_base{m_storage, N, other.m_pos} {
-    for (std::size_t i = 0; i < other.m_pos; ++i) {
-      m_storage[i] = other.m_storage[i];
-    }
-    m_storage[other.m_pos] = '\0';
-    other.reset(); // Leave moved-from object safely empty
-  }
-
-  constexpr c_string_sink &operator=(const c_string_sink &other) noexcept {
-    if (this != &other) {
-      this->m_pos = other.m_pos;
-      for (std::size_t i = 0; i < other.m_pos; ++i) {
-        m_storage[i] = other.m_storage[i];
-      }
-      m_storage[other.m_pos] = '\0';
-    }
-    return *this;
-  }
-
-  constexpr c_string_sink &operator=(c_string_sink &&other) noexcept {
-    if (this != &other) {
-      this->m_pos = other.m_pos;
-      for (std::size_t i = 0; i < other.m_pos; ++i) {
-        m_storage[i] = other.m_storage[i];
-      }
-      m_storage[other.m_pos] = '\0';
-      other.reset();
-    }
-    return *this;
-  }
-  RELOCO_END_UNSAFE_BUFFER_USAGE
+  constexpr c_string_sink() noexcept = default;
 
   /**
    * @brief Creates a type-erased @ref sink adapter pointing to this instance.
@@ -550,20 +397,14 @@ public:
    * @return A lightweight @ref sink struct configured to append and
    * null-terminate.
    */
-  [[nodiscard]] sink as_sink() & noexcept RELOCO_LIFETIMEBOUND {
-    return sink{this, &detail::c_string_sink_base::write_thunk};
-  }
+  [[nodiscard]] sink as_sink() & noexcept RELOCO_LIFETIMEBOUND { return sink::to<&c_string_sink::append>(*this); }
 
   /**
    * @brief Returns a null-terminated C string pointer.
    *
    * @return Pointer to the underlying null-terminated buffer.
    */
-  // low-level formatting: raw character pointers and integer width conversions bounded by the buffer sizes checked
-  // here.
-  RELOCO_BEGIN_UNSAFE_CODE
-  [[nodiscard]] constexpr const char *c_str() const & noexcept RELOCO_LIFETIMEBOUND { return m_data; }
-  RELOCO_END_UNSAFE_CODE
+  [[nodiscard]] constexpr const char *c_str() const & noexcept RELOCO_LIFETIMEBOUND { return m_storage.data(); }
 
   [[nodiscard]] constexpr const char *c_str() const && = delete;
 
@@ -574,7 +415,7 @@ public:
    * @return Non-owning view of formatted text.
    */
   [[nodiscard]] constexpr microfmt::string_view view() const & noexcept RELOCO_LIFETIMEBOUND {
-    return microfmt::string_view(m_data, m_pos);
+    return microfmt::string_view(span<const char>(m_storage).first(m_pos));
   }
 
   [[nodiscard]] constexpr microfmt::string_view view() const && = delete;
@@ -600,20 +441,21 @@ public:
    */
   RELOCO_REINITIALIZES constexpr void reset() noexcept {
     m_pos = 0;
-    m_data[0] = '\0';
+    m_storage[0] = '\0';
   }
 
 private:
-  // NOLINTNEXTLINE(reloco-no-c-array): raw backing storage handed to the type-erased sink base as a pointer
-  char m_storage[N]{};
+  void append(microfmt::string_view sv) noexcept { detail::append_terminated(m_storage, m_pos, sv); }
+
+  array<char, N> m_storage{}; // zero-filled: an empty string to begin with
+  std::size_t m_pos{0};
 };
 
 /**
  * @brief Output sink that adapts any callable object (lambda, functor) to a
  * @ref sink.
  *
- * @tparam Callable A callable accepting `(microfmt::string_view)` or `(const char*,
- * std::size_t)`.
+ * @tparam Callable A callable accepting `(microfmt::string_view)`.
  */
 template <typename Callable> class RELOCO_POINTER callback_sink {
 public:
@@ -623,7 +465,7 @@ public:
    * @param fn Reference to the target callable.
    */
   explicit constexpr callback_sink(Callable &fn RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept
-      : m_fn(&fn) {}
+      : m_fn(fn) {}
 
   /**
    * @brief Creates a type-erased @ref sink adapter pointing to the wrapped
@@ -631,15 +473,14 @@ public:
    *
    * @return A lightweight @ref sink struct forwarding writes to the callable.
    */
-  [[nodiscard]] sink as_sink() noexcept RELOCO_LIFETIMEBOUND {
-    return sink{m_fn.get(), [](void *ctx, microfmt::string_view sv) noexcept {
-                  auto *fn = static_cast<Callable *>(ctx);
-                  (*fn)(sv);
-                }};
+  [[nodiscard]] sink as_sink() const noexcept RELOCO_LIFETIMEBOUND {
+    return sink::to<&callback_sink::call>(m_fn.get());
   }
 
 private:
-  value_ptr<Callable> m_fn;
+  static void call(Callable &fn, microfmt::string_view sv) noexcept { fn(sv); }
+
+  std::reference_wrapper<Callable> m_fn;
 };
 
 /**
@@ -664,12 +505,10 @@ namespace detail {
 // 2-digit lookup table for values 00-99
 inline constexpr auto digits_lut = []() {
   array<char, 200> arr{};
-  RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
   for (int i = 0; i < 100; ++i) {
-    arr.unsafe_at(2 * static_cast<size_t>(i)) = static_cast<char>('0' + (i / 10));
-    arr.unsafe_at(2 * static_cast<size_t>(i) + 1) = static_cast<char>('0' + (i % 10));
+    arr[2 * static_cast<size_t>(i)] = static_cast<char>('0' + (i / 10));
+    arr[2 * static_cast<size_t>(i) + 1] = static_cast<char>('0' + (i % 10));
   }
-  RELOCO_END_UNSAFE_BUFFER_USAGE;
   return arr;
 }();
 
@@ -689,8 +528,6 @@ inline constexpr reloco::array<char, 16> hex_digits_upper = {'0', '1', '2', '3',
  */
 enum class radix : uint32_t { binary = 2, decimal = 10, hex = 16 };
 
-// low-level formatting: raw character pointers and integer width conversions bounded by the buffer sizes checked here.
-RELOCO_BEGIN_UNSAFE_CODE
 template <detail::radix Radix>
 RELOCO_ALWAYS_INLINE inline void format_integer_core(const sink &out, uint64_t val, bool is_negative, bool uppercase,
                                                      int min_width) noexcept {
@@ -756,7 +593,6 @@ RELOCO_ALWAYS_INLINE inline void format_integer_core(const sink &out, uint64_t v
 
   out.write(microfmt::string_view(&buf[idx], digits_len));
 }
-RELOCO_END_UNSAFE_CODE
 
 // Dedicated fast path for base-2 formatting. Unlike format_integer_core, this
 // avoids runtime division/modulo (radix is a compile-time power of two here,
@@ -793,8 +629,6 @@ RELOCO_ALWAYS_INLINE inline void format_unsigned(const sink &out, uint64_t val, 
   }
 }
 
-// low-level formatting: raw character pointers and integer width conversions bounded by the buffer sizes checked here.
-RELOCO_BEGIN_UNSAFE_CODE
 RELOCO_ALWAYS_INLINE
 inline void format_signed(const sink &out, int64_t val, int min_width = 0) noexcept {
   if (val < 0) {
@@ -805,7 +639,6 @@ inline void format_signed(const sink &out, int64_t val, int min_width = 0) noexc
     format_integer_core<radix::decimal>(out, static_cast<uint64_t>(val), false, false, min_width);
   }
 }
-RELOCO_END_UNSAFE_CODE
 
 // ============================================================================
 // Shared Debug-Escaping Helper (Rust `{:?}` Debug Flag / `escaped_view`)
@@ -915,20 +748,16 @@ public:
   // --- Element Access ---
   [[nodiscard]] constexpr char front() const noexcept { return m_spec.empty() ? '\0' : m_spec.front(); }
   [[nodiscard]] constexpr char back() const noexcept { return m_spec.empty() ? '\0' : m_spec.back(); }
-  [[nodiscard]] RELOCO_CHECKED constexpr char operator[](size_type idx) const noexcept {
+  [[nodiscard]] constexpr char operator[](size_type idx) const noexcept {
     return idx < m_spec.size() ? m_spec[idx] : '\0';
   }
 
   // --- Parsing & Cursor Advancing Utilities ---
-  // low-level formatting: raw character pointers and integer width conversions bounded by the buffer sizes checked
-  // here.
-  RELOCO_BEGIN_UNSAFE_CODE
   constexpr void advance_to(const_iterator it) noexcept {
     if (it >= m_spec.begin() && it <= m_spec.end()) {
       m_spec.remove_prefix(static_cast<size_type>(it - m_spec.begin()));
     }
   }
-  RELOCO_END_UNSAFE_CODE
 
   constexpr void remove_prefix(size_type n) noexcept { m_spec.remove_prefix(n < m_spec.size() ? n : m_spec.size()); }
 
@@ -1006,7 +835,7 @@ template <typename T, typename Enable = void> struct MICROFMT_DETAIL_TEMPLATE_EX
  */
 template <typename T> class RELOCO_POINTER named_arg {
 public:
-  constexpr named_arg(microfmt::string_view name, const T &value RELOCO_LIFETIMEBOUND) noexcept
+  constexpr named_arg(microfmt::string_view name RELOCO_LIFETIMEBOUND, const T &value RELOCO_LIFETIMEBOUND) noexcept
       : name_(name), value_(value) {}
 
   [[nodiscard]] constexpr microfmt::string_view name() const noexcept { return name_; }
@@ -1021,7 +850,8 @@ private:
 
 /** @brief Labels @p value with @p name for use as `{name}` in a format string. */
 template <typename T>
-[[nodiscard]] constexpr named_arg<T> arg(microfmt::string_view name, const T &value RELOCO_LIFETIMEBOUND) noexcept {
+[[nodiscard]] constexpr named_arg<T> arg(microfmt::string_view name RELOCO_LIFETIMEBOUND,
+                                         const T &value RELOCO_LIFETIMEBOUND) noexcept {
   return named_arg<T>(name, value);
 }
 
@@ -1129,56 +959,72 @@ namespace detail {
 // Fast Backward Decimal Formatting
 // =============================================================================
 
-template <typename UInt>
-RELOCO_ALWAYS_INLINE RELOCO_UNSAFE_BUFFER_USAGE RELOCO_CONSTEXPR20 inline char *
-format_dec_backward(char *ptr, UInt value) noexcept {
-  // Process 2 digits at a time using the lookup table
-  while (value >= 100) {
-    const auto rem = static_cast<unsigned>(value % 100);
-    value /= 100;
-    ptr -= 2;
-    ptr[0] = digits_lut[(unsigned)(rem * 2)];
-    ptr[1] = digits_lut[(unsigned)(rem * 2 + 1)];
+// Writes @p value's decimal digits so that they end at the end of @p buf, and returns the index of the first. N
+// holds every UInt (static_assert), so the loop needs no checks.
+template <std::size_t N, typename UInt>
+RELOCO_ALWAYS_INLINE inline std::size_t format_dec_backward(array<char, N> &buf, UInt value) noexcept {
+  static_assert(N >= static_cast<std::size_t>(std::numeric_limits<UInt>::digits10) + 1,
+                "format_dec_backward: the buffer must hold every decimal UInt");
+  std::size_t i = N;
+  RELOCO_UNSAFE("a UInt has at most digits10 + 1 decimal digits and N holds them (static_assert), so i stays in "
+                "buf; the table indexes are below 200, the table's size") {
+    // Process 2 digits at a time using the lookup table
+    while (value >= 100) {
+      const auto rem = static_cast<unsigned>(value % 100);
+      value /= 100;
+      i -= 2;
+      buf.unsafe_at(i) = digits_lut.unsafe_at(rem * 2);
+      buf.unsafe_at(i + 1) = digits_lut.unsafe_at(rem * 2 + 1);
+    }
+    // Handle remaining 1 or 2 digits
+    if (value < 10) {
+      buf.unsafe_at(--i) = static_cast<char>('0' + value);
+    } else {
+      i -= 2;
+      buf.unsafe_at(i) = digits_lut.unsafe_at(static_cast<unsigned>(value * 2));
+      buf.unsafe_at(i + 1) = digits_lut.unsafe_at(static_cast<unsigned>(value * 2 + 1));
+    }
   }
-
-  // Handle remaining 1 or 2 digits
-  if (value < 10) {
-    *--ptr = static_cast<char>('0' + value);
-  } else {
-    ptr -= 2;
-    ptr[0] = digits_lut[(unsigned)(value * 2)];
-    ptr[1] = digits_lut[(unsigned)(value * 2 + 1)];
-  }
-  return ptr;
+  return i;
 }
 
-// =============================================================================
-// Fast Backward Hexadecimal Formatting
-// =============================================================================
-
-template <typename UInt>
-RELOCO_UNSAFE_BUFFER_USAGE RELOCO_ALWAYS_INLINE RELOCO_CONSTEXPR20 inline char *
-format_hex_backward(char *ptr, UInt value, bool uppercase) noexcept {
+// Writes @p value's hexadecimal digits so that they end at the end of @p buf, and returns the index of the first.
+template <std::size_t N, typename UInt>
+RELOCO_ALWAYS_INLINE inline std::size_t format_hex_backward(array<char, N> &buf, UInt value, bool uppercase) noexcept {
+  static_assert(N >= sizeof(UInt) * 2, "format_hex_backward: the buffer must hold every hexadecimal UInt");
   const auto &lut = uppercase ? hex_digits_upper : hex_digits_lower;
-  if (value == 0) {
-    *--ptr = '0';
-    return ptr;
+  std::size_t i = N;
+  RELOCO_UNSAFE("a UInt has at most sizeof(UInt) * 2 hexadecimal digits and N holds them (static_assert), so i "
+                "stays in buf; a nibble indexes the 16-entry table") {
+    do {
+      buf.unsafe_at(--i) = lut.unsafe_at(static_cast<std::size_t>(value & 0xF));
+      value = static_cast<UInt>(value >> 4);
+    } while (value > 0);
   }
-  while (value > 0) {
-    *--ptr = lut[value & 0xF];
-    value >>= 4;
+  return i;
+}
+
+// Writes @p value's binary digits so that they end at the end of @p buf, and returns the index of the first.
+template <std::size_t N, typename UInt>
+RELOCO_ALWAYS_INLINE inline std::size_t format_bin_backward(array<char, N> &buf, UInt value) noexcept {
+  static_assert(N >= sizeof(UInt) * 8, "format_bin_backward: the buffer must hold every binary UInt");
+  std::size_t i = N;
+  RELOCO_UNSAFE("a UInt has at most sizeof(UInt) * 8 binary digits and N holds them (static_assert), so i stays in "
+                "buf") {
+    do {
+      buf.unsafe_at(--i) = static_cast<char>('0' + (value & 1U));
+      value = static_cast<UInt>(value >> 1);
+    } while (value != 0);
   }
-  return ptr;
+  return i;
 }
 
 // Low-overhead emission routine with zero-padding and width handling
-// low-level formatting: raw character pointers and integer width conversions bounded by the buffer sizes checked here.
-RELOCO_BEGIN_UNSAFE_CODE
 RELOCO_ALWAYS_INLINE
-inline void emit_formatted_int(const sink &out, const char *digits, size_t digits_len, bool is_negative,
+inline void emit_formatted_int(const sink &out, microfmt::string_view digits, bool is_negative,
                                microfmt::string_view prefix, uint16_t width, bool zero_pad) noexcept {
   const size_t prefix_len = prefix.size();
-  const size_t total_content_len = digits_len + prefix_len + (is_negative ? size_t{1} : size_t{0});
+  const size_t total_content_len = digits.size() + prefix_len + (is_negative ? size_t{1} : size_t{0});
   const size_t pad_len = (width > total_content_len) ? (width - total_content_len) : 0;
 
   if (zero_pad) {
@@ -1205,9 +1051,8 @@ inline void emit_formatted_int(const sink &out, const char *digits, size_t digit
     }
   }
 
-  out.write(microfmt::string_view(digits, digits_len));
+  out.write(digits);
 }
-RELOCO_END_UNSAFE_CODE
 
 // Integers (Signed & Unsigned)
 // Not MICROFMT_API_CLASS: its out-of-line members are exported one by one, and Windows rejects a
@@ -1263,17 +1108,12 @@ struct int_formatter_specs {
   // overload resolution) and also for any other T -- e.g. a >64-bit integer
   // via the wide-integer fallback branch below -- which keeps instantiating
   // normally from this in-header definition exactly as before.
-  // low-level formatting: raw character pointers and integer width conversions bounded by the buffer sizes checked
-  // here.
-  RELOCO_BEGIN_UNSAFE_CODE
   template <typename T> void format_int_impl(T val, const sink &out) const noexcept {
-    RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
     constexpr size_t DEC_BUF_SIZE = (sizeof(T) <= 4) ? 12 : (sizeof(T) <= 8) ? 24 : 48;
     constexpr size_t BUF_SIZE =
         DEC_BUF_SIZE > sizeof(T) * 8 ? DEC_BUF_SIZE : sizeof(T) * 8; // binary needs one slot per bit
-    char buffer[BUF_SIZE];
-    char *end = buffer + BUF_SIZE;
-    char *start = end;
+    array<char, BUF_SIZE> buffer{};
+    std::size_t start = BUF_SIZE;
 
     using unsigned_t = std::make_unsigned_t<T>;
     unsigned_t uval;
@@ -1292,27 +1132,22 @@ struct int_formatter_specs {
 
     microfmt::string_view prefix{};
     if (flags.is_bin != 0) {
-      do {
-        *--start = static_cast<char>('0' + (uval & 1U));
-        uval = static_cast<unsigned_t>(uval >> 1);
-      } while (uval != 0);
+      start = detail::format_bin_backward(buffer, uval);
       if (flags.alt_form != 0) {
         prefix = microfmt::string_view("0b");
       }
     } else if (flags.is_hex != 0) {
-      start = detail::format_hex_backward(end, uval, flags.uppercase);
+      start = detail::format_hex_backward(buffer, uval, flags.uppercase != 0);
       if (flags.alt_form != 0) {
         prefix = flags.uppercase != 0 ? microfmt::string_view("0X") : microfmt::string_view("0x");
       }
     } else {
-      start = detail::format_dec_backward(end, uval);
+      start = detail::format_dec_backward(buffer, uval);
     }
 
-    const size_t digits_len = static_cast<size_t>(end - start);
-    detail::emit_formatted_int(out, start, digits_len, is_negative, prefix, width, flags.zero_pad != 0);
-    RELOCO_END_UNSAFE_BUFFER_USAGE;
+    const span<const char> digits = span<const char>(buffer).subspan(start);
+    detail::emit_formatted_int(out, microfmt::string_view(digits), is_negative, prefix, width, flags.zero_pad != 0);
   }
-  RELOCO_END_UNSAFE_CODE
 };
 
 } // namespace detail
@@ -1385,14 +1220,10 @@ struct MICROFMT_API_CLASS raw_ptr_format {
     }
   }
 
-  // low-level formatting: raw character pointers and integer width conversions bounded by the buffer sizes checked
-  // here.
-  RELOCO_BEGIN_UNSAFE_CODE
   void do_format(const void *ptr, const sink &out) const noexcept {
     out.write("0x");
     detail::format_unsigned<detail::radix::hex>(out, reinterpret_cast<uintptr_t>(ptr), false, width);
   }
-  RELOCO_END_UNSAFE_CODE
 };
 
 } // namespace detail
@@ -1430,8 +1261,6 @@ template <typename T> struct has_formatter<T, std::void_t<decltype(sizeof(format
 
 template <typename T> inline constexpr bool has_formatter_v = has_formatter<T>::value;
 
-// low-level formatting: raw character pointers and integer width conversions bounded by the buffer sizes checked here.
-RELOCO_BEGIN_UNSAFE_CODE
 template <typename T>
 inline void format_type_thunk(const void *val_ptr, microfmt::string_view spec, const sink &out) noexcept {
   // std::decay_t converts char[N] -> const char*, float[] -> float*, etc.
@@ -1442,11 +1271,14 @@ inline void format_type_thunk(const void *val_ptr, microfmt::string_view spec, c
   // decayed pointer to its first element; for anything else, the
   // dereferenced `DecayedT` object itself.
   auto with_value = [&val_ptr](auto &&handle) {
-    if constexpr (std::is_array_v<std::remove_reference_t<T>>) {
-      const auto *decayed_val = static_cast<const std::remove_all_extents_t<std::remove_reference_t<T>> *>(val_ptr);
-      handle(decayed_val);
-    } else {
-      handle(*static_cast<const DecayedT *>(val_ptr));
+    RELOCO_UNSAFE("vformat_to, an unsafe function, calls this thunk only with the address of a T, which its callers "
+                  "pair with it") {
+      if constexpr (std::is_array_v<std::remove_reference_t<T>>) {
+        const auto *decayed_val = static_cast<const std::remove_all_extents_t<std::remove_reference_t<T>> *>(val_ptr);
+        handle(decayed_val);
+      } else {
+        handle(*static_cast<const DecayedT *>(val_ptr));
+      }
     }
   };
 
@@ -1477,7 +1309,6 @@ inline void format_type_thunk(const void *val_ptr, microfmt::string_view spec, c
     with_value([&f, &out](const auto &value) { f.format(value, out); });
   }
 }
-RELOCO_END_UNSAFE_CODE
 
 /**
  * @brief Drop-in replacement for a `formatter<T> underlying_formatter;`
@@ -1627,8 +1458,6 @@ template <> struct format_type_table<> {
   static inline constexpr span<const format_fn_t> dynamic_span{};
 };
 
-// low-level formatting: raw character pointers and integer width conversions bounded by the buffer sizes checked here.
-RELOCO_BEGIN_UNSAFE_CODE
 constexpr bool parse_positional_index(microfmt::string_view text, size_t &index) noexcept {
   if (text.empty()) {
     return false;
@@ -1652,7 +1481,6 @@ constexpr bool parse_positional_index(microfmt::string_view text, size_t &index)
   index = value;
   return true;
 }
-RELOCO_END_UNSAFE_CODE
 
 // A field name: a letter or underscore followed by letters, digits or underscores.
 constexpr bool is_identifier(microfmt::string_view text) noexcept {
@@ -1748,8 +1576,6 @@ constexpr compiled_format<MaxPieces> compile_format_string(microfmt::string_view
 }
 
 // Helper to extract the N-th argument from a parameter pack
-// low-level formatting: raw character pointers and integer width conversions bounded by the buffer sizes checked here.
-RELOCO_BEGIN_UNSAFE_CODE
 template <size_t TargetIdx, size_t CurIdx, typename T, typename... Rest>
 RELOCO_ALWAYS_INLINE inline const void *get_arg_by_index(const T &first, const Rest &...rest) noexcept {
   if constexpr (TargetIdx == CurIdx) {
@@ -1758,7 +1584,6 @@ RELOCO_ALWAYS_INLINE inline const void *get_arg_by_index(const T &first, const R
     return get_arg_by_index<TargetIdx, CurIdx + 1>(rest...);
   }
 }
-RELOCO_END_UNSAFE_CODE
 
 template <typename StrProvider> struct compiled_string_storage {
   static constexpr auto source = StrProvider::get();
@@ -1880,6 +1705,9 @@ template <typename T> struct formatter<detail::debug_view<T>> {
 // Declared here (decorated with MICROFMT_API, see detail/compat.hpp) so
 // every microfmt header sees a consistent signature regardless of build
 // mode; the body itself lives in microfmt.ipp, included below.
+// Unsafe: the pointers and the thunks that read them are paired by index, which nothing here can check. Safe code
+// calls format_to, or vformat_args_to with a format_args, which pair them by construction.
+RELOCO_UNSAFE("arg_ptrs[i] points at a live value of the type arg_fns[i] formats, for every i below both sizes")
 MICROFMT_API void vformat_to(const sink &out, const microfmt::string_view fmt, const span<const void *const> arg_ptrs,
                              const span<const format_fn_t> arg_fns,
                              const span<const microfmt::string_view> arg_names = {}) noexcept;
@@ -1895,19 +1723,20 @@ MICROFMT_API void vformat_to(const sink &out, const microfmt::string_view fmt, c
 template <typename... Args>
 RELOCO_CONSTEXPR20 inline void format_to(const sink &out, microfmt::string_view fmt, const Args &...args) noexcept {
   if constexpr (sizeof...(Args) == 0) {
-    vformat_to(out, fmt, {}, {});
+    RELOCO_UNSAFE("there are no arguments to pair") { vformat_to(out, fmt, {}, {}); }
   } else {
-    // NOLINTNEXTLINE(reloco-no-c-array): fixed-size buffer/table for span APIs
-    const void *const arg_ptrs[] = {static_cast<const void *>(&args)...};
+    const array<const void *, sizeof...(Args)> arg_ptrs{{static_cast<const void *>(std::addressof(args))...}};
     constexpr auto thunks = detail::format_type_table<detail::fix_type_t<Args>...>::dynamic_span;
 
     if constexpr (detail::any_named_arg_v<Args...>) {
-      // NOLINTNEXTLINE(reloco-no-c-array): fixed-size name table for span APIs
-      const microfmt::string_view names[] = {detail::arg_label(args)...};
-      vformat_to(out, fmt, span<const void *const>(arg_ptrs, sizeof...(Args)), thunks,
-                 span<const microfmt::string_view>(names, sizeof...(Args)));
+      const array<microfmt::string_view, sizeof...(Args)> names{{detail::arg_label(args)...}};
+      RELOCO_UNSAFE("arg_ptrs and thunks are built from the same pack, in order, and args outlive the call") {
+        vformat_to(out, fmt, arg_ptrs, thunks, names);
+      }
     } else {
-      vformat_to(out, fmt, span<const void *const>(arg_ptrs, sizeof...(Args)), thunks);
+      RELOCO_UNSAFE("arg_ptrs and thunks are built from the same pack, in order, and args outlive the call") {
+        vformat_to(out, fmt, arg_ptrs, thunks);
+      }
     }
   }
 }
@@ -2040,16 +1869,44 @@ format_as(compile_string_holder<StrProvider> fmt, const Args &...args) {
   return result;
 }
 
+namespace detail {
+template <typename... Args> struct format_args_store;
+} // namespace detail
+template <size_t Capacity> class dynamic_format_args;
+class format_args;
+inline void vformat_args_to(const sink &out, microfmt::string_view fmt, format_args args) noexcept;
+
 /**
  * @brief Type-erased, non-owning view of formatting arguments.
  *
  * Can be passed cheaply by value into lambdas or non-template functions,
  * avoiding variadic template bloat and deep stack copies.
+ *
+ * Only the argument builders make one (`make_format_args`, `dynamic_format_args`), which pair each pointer with
+ * the thunk that reads its type; that pairing is what lets `vformat_args_to` be safe.
  */
-struct MICROFMT_API_CLASS RELOCO_POINTER format_args {
-  span<const void *const> ptrs;
-  span<const format_fn_t> fns;
-  span<const microfmt::string_view> names{}; ///< Empty, or one label per argument (empty label = positional only).
+class MICROFMT_API_CLASS RELOCO_POINTER format_args {
+public:
+  /// No arguments.
+  constexpr format_args() noexcept = default;
+
+  /// The number of arguments.
+  [[nodiscard]] constexpr size_t size() const noexcept { return ptrs_.size(); }
+  [[nodiscard]] constexpr bool empty() const noexcept { return ptrs_.empty(); }
+
+private:
+  template <typename... Args> friend struct detail::format_args_store;
+  template <size_t Capacity> friend class dynamic_format_args;
+  friend void vformat_args_to(const sink &out, microfmt::string_view fmt, format_args args) noexcept;
+
+  constexpr format_args(span<const void *const> ptrs RELOCO_LIFETIMEBOUND,
+                        span<const format_fn_t> fns RELOCO_LIFETIMEBOUND,
+                        span<const microfmt::string_view> names RELOCO_LIFETIMEBOUND = {}) noexcept
+      : ptrs_(ptrs), fns_(fns), names_(names) {}
+
+  span<const void *const> ptrs_;
+  span<const format_fn_t> fns_;
+  span<const microfmt::string_view> names_{}; ///< Empty, or one label per argument (empty label = positional only).
 };
 
 namespace detail {
@@ -2078,22 +1935,17 @@ template <size_t N> struct names_holder<true, N> {
 
 template <typename... Args>
 struct RELOCO_POINTER format_args_store : names_holder<any_named_arg_v<Args...>, sizeof...(Args)> {
-  // Use size 1 for empty packs to avoid zero-length array compiler errors
-  // NOLINTNEXTLINE(reloco-no-c-array): pack-sized fixed table; reloco::array is not available in this core header
-  const void *const ptrs[sizeof...(Args) == 0 ? 1 : sizeof...(Args)];
+  // The arguments' addresses, in pack order: the order of the thunk table view() pairs them with.
+  array<const void *, sizeof...(Args)> ptrs;
 
   // Captures pointers to `args`; the constructed object (and thus any
   // temporaries bound to `args`) must outlive its use, hence RELOCO_LIFETIMEBOUND.
   RELOCO_CONSTEXPR20 explicit format_args_store(const Args &...args RELOCO_LIFETIMEBOUND) noexcept
-      : names_holder<any_named_arg_v<Args...>, sizeof...(Args)>(args...), ptrs{static_cast<const void *>(&args)...} {}
+      : names_holder<any_named_arg_v<Args...>, sizeof...(Args)>(args...),
+        ptrs{{static_cast<const void *>(std::addressof(args))...}} {}
 
   [[nodiscard]] RELOCO_CONSTEXPR20 format_args view() const noexcept RELOCO_LIFETIMEBOUND {
-    if constexpr (sizeof...(Args) == 0) {
-      return {span<const void *const>{}, span<const format_fn_t>{}, span<const microfmt::string_view>{}};
-    } else {
-      return {span<const void *const>(ptrs, sizeof...(Args)),
-              detail::format_type_table<detail::fix_type_t<Args>...>::dynamic_span, this->names()};
-    }
+    return format_args(ptrs, detail::format_type_table<detail::fix_type_t<Args>...>::dynamic_span, this->names());
   }
 
   // Implicit conversion makes passing to vformat_to seamless
@@ -2102,12 +1954,10 @@ struct RELOCO_POINTER format_args_store : names_holder<any_named_arg_v<Args...>,
 };
 
 // Zero-argument specialization
-template <> struct RELOCO_POINTER format_args_store<> {
+template <> struct format_args_store<> {
   RELOCO_CONSTEXPR20 explicit format_args_store() noexcept = default;
 
-  [[nodiscard]] RELOCO_CONSTEXPR20 format_args view() const noexcept {
-    return {span<const void *const>{}, span<const format_fn_t>{}};
-  }
+  [[nodiscard]] RELOCO_CONSTEXPR20 format_args view() const noexcept { return format_args(); }
 
   // NOLINTNEXTLINE(reloco-explicit-conversion): implicit by design so the store passes straight to vformat_to
   RELOCO_CONSTEXPR20 operator format_args() const noexcept { return view(); }
@@ -2145,7 +1995,7 @@ public:
     if (count_ >= Capacity) {
       return false;
     }
-    ptrs_[count_] = static_cast<const void *>(&value);
+    ptrs_[count_] = static_cast<const void *>(std::addressof(value));
     fns_[count_] = &detail::format_type_thunk<detail::microfmt_remove_cvref_t<detail::fix_type_t<T>>>;
     names_[count_] = name;
     ++count_;
@@ -2165,8 +2015,8 @@ public:
 
   /** @brief Type-erased view for `vformat_args_to`; valid while this object and the pushed values live. */
   [[nodiscard]] format_args view() const & noexcept RELOCO_LIFETIMEBOUND {
-    return {span<const void *const>(ptrs_.data(), count_), span<const format_fn_t>(fns_.data(), count_),
-            span<const microfmt::string_view>(names_.data(), count_)};
+    return format_args(span<const void *const>(ptrs_).first(count_), span<const format_fn_t>(fns_).first(count_),
+                       span<const microfmt::string_view>(names_).first(count_));
   }
   [[nodiscard]] format_args view() const && = delete;
 
@@ -2193,7 +2043,10 @@ private:
  */
 inline void vformat_args_to(const sink &out, microfmt::string_view fmt, format_args args) noexcept {
   // Delegate to the internal core implementation that handles the unsafe buffer parsing
-  vformat_to(out, fmt, args.ptrs, args.fns, args.names);
+  RELOCO_UNSAFE("a format_args is made only by the argument builders, which pair each pointer with the thunk for "
+                "its type; the values outlive the builder, which outlives args") {
+    vformat_to(out, fmt, args.ptrs_, args.fns_, args.names_);
+  }
 }
 
 /**

@@ -32,7 +32,8 @@ struct MICROFMT_API_CLASS RELOCO_POINTER semver {
 
 // Explicit components
 [[nodiscard]] constexpr semver version(uint16_t major, uint16_t minor, uint16_t patch,
-                                       microfmt::string_view prerelease = "", microfmt::string_view build = "",
+                                       microfmt::string_view prerelease RELOCO_LIFETIMEBOUND = "",
+                                       microfmt::string_view build RELOCO_LIFETIMEBOUND = "",
                                        bool show_v = false) noexcept {
   return semver{major, minor, patch, prerelease, build, show_v};
 }

@@ -18,8 +18,6 @@ struct scanner_classifier_context {
   size_t region_count;
 };
 
-RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
-
 template <> struct microfmt::memory_classifier_traits<scanner_classifier_tag> {
   using context_type = scanner_classifier_context;
 
@@ -34,8 +32,6 @@ template <> struct microfmt::memory_classifier_traits<scanner_classifier_tag> {
     return false;
   }
 };
-
-RELOCO_END_UNSAFE_BUFFER_USAGE
 
 struct scanner_symbol_context {
   uintptr_t data_address;
@@ -83,11 +79,8 @@ bool read_demo_register(const void *opaque_state, microfmt::address_space_ref, u
     value = &registers.x1;
   if (!value)
     return false;
-  RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
 
   std::memcpy(output, value, size);
-
-  RELOCO_END_UNSAFE_BUFFER_USAGE;
 
   return true;
 }

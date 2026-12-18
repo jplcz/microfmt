@@ -10,11 +10,8 @@
 
 // Hardware callback example: streams output directly to stdout/UART
 static void terminal_write(void * /*ctx*/, microfmt::string_view sv) noexcept {
-  RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
 
   std::fwrite(sv.data(), 1, sv.size(), stdout);
-
-  RELOCO_END_UNSAFE_BUFFER_USAGE;
 }
 
 // ============================================================================
@@ -97,11 +94,7 @@ int main() {
   microfmt::format_to(term, "\n=== 3. Format into Fixed Stack Buffer ===\n");
   auto log_entry = microfmt::format<128>("ISR Snapshot: {}", isr_active);
 
-  RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
-
   std::fwrite(log_entry.view().data(), 1, log_entry.size(), stdout);
-
-  RELOCO_END_UNSAFE_BUFFER_USAGE;
 
   microfmt::format_to(term, "\n");
 

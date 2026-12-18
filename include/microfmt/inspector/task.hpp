@@ -92,7 +92,7 @@ struct MICROFMT_API_CLASS RELOCO_POINTER task_info {
    * @brief Exposes a unified metadata_map view for classic task data and extended metadata.
    */
   [[nodiscard]] constexpr metadata_map
-  make_metadata_view(metadata_state &the_state) const & noexcept RELOCO_LIFETIMEBOUND {
+  make_metadata_view(metadata_state &the_state RELOCO_LIFETIMEBOUND) const & noexcept RELOCO_LIFETIMEBOUND {
     the_state.task = this;
     the_state.step = 0;
     the_state.in_extended = false;

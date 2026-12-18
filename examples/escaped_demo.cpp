@@ -7,8 +7,6 @@
 #include <microfmt/formatters/escaped.hpp>
 #include <microfmt/microfmt.hpp>
 
-RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
-
 static void terminal_write(void * /*ctx*/, microfmt::string_view sv) noexcept {
   std::fwrite(sv.data(), 1, sv.size(), stdout);
 }
@@ -70,5 +68,3 @@ int main() {
 
   return 0;
 }
-
-RELOCO_END_UNSAFE_BUFFER_USAGE

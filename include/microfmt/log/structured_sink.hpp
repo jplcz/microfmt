@@ -85,7 +85,8 @@ void write_log_record(W &w, const log_msg &msg, const log_meta *meta, microfmt::
 }
 
 /** @brief The first @p n bytes of @p s or fewer, ending on a UTF-8 character boundary. */
-[[nodiscard]] inline microfmt::string_view utf8_prefix(microfmt::string_view s, std::size_t n) noexcept {
+[[nodiscard]] inline microfmt::string_view utf8_prefix(microfmt::string_view s RELOCO_LIFETIMEBOUND,
+                                                       std::size_t n) noexcept {
   while (n > 0 && n < s.size() && (static_cast<unsigned char>(s[n]) & 0xC0U) == 0x80U) {
     --n;
   }
@@ -163,7 +164,7 @@ template <std::size_t Capacity = 512> class json_lines_log_sink {
   static_assert(Capacity >= 64, "Capacity must hold a record's fixed fields");
 
 public:
-  explicit json_lines_log_sink(sink target) noexcept : target_(target) {}
+  explicit json_lines_log_sink(sink target RELOCO_LIFETIMEBOUND) noexcept : target_(target) {}
 
   [[nodiscard]] log_sink as_sink(level lvl = level::trace) & noexcept RELOCO_LIFETIMEBOUND {
     return log_sink(json_lines_log_sink_tag<Capacity>{}, *this, lvl);
@@ -190,7 +191,7 @@ template <std::size_t Capacity = 512> class cbor_log_sink {
   static_assert(Capacity >= 64, "Capacity must hold a record's fixed fields");
 
 public:
-  explicit cbor_log_sink(sink target) noexcept : target_(target) {}
+  explicit cbor_log_sink(sink target RELOCO_LIFETIMEBOUND) noexcept : target_(target) {}
 
   [[nodiscard]] log_sink as_sink(level lvl = level::trace) & noexcept RELOCO_LIFETIMEBOUND {
     return log_sink(cbor_log_sink_tag<Capacity>{}, *this, lvl);

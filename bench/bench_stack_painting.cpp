@@ -9,8 +9,6 @@
 #include "microfmt/microfmt.hpp"
 #include "microfmt/sinks/stdio.hpp"
 
-RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
-
 namespace bench::stack {
 
 inline constexpr uint8_t STACK_CANARY_BYTE = 0xA5;
@@ -223,5 +221,3 @@ int main() {
   microfmt::println(MICROFMT_STRING("==================================================================="));
   return 0;
 }
-
-RELOCO_END_UNSAFE_BUFFER_USAGE

@@ -319,11 +319,12 @@ namespace {
 constexpr string_view kPostfixOps[] = {"+", "-", "#", "["};
 
 // Evaluates with postfix `#` (adds 100) and `[` index `]` (operand * 10 + index).
-calc_result calc_post(string_view text, uint8_t hash_precedence) {
+// The operator tables are static: the result may refer to them (parse_expression's tables are lifetimebound).
+template <uint8_t HashPrecedence> calc_result calc_post(string_view text) {
   lexer_rules rules;
   rules.operators = kPostfixOps;
   token_stream ts{text, rules};
-  const microfmt::postfix_op postfix[] = {{"#", hash_precedence}, {"[", 60}};
+  static constexpr microfmt::postfix_op postfix[] = {{"#", HashPrecedence}, {"[", 60}};
   auto primary = [](token_stream &s) -> calc_result {
     if (!s.check(token_kind::integer)) {
       return reloco::unexpected<parse_error>(s.error_here("expected a number"));
@@ -345,27 +346,27 @@ calc_result calc_post(string_view text, uint8_t hash_precedence) {
     }
     return v * 10 + microfmt::parse<int64_t>(index.value().text).value();
   };
-  constexpr binary_op plus[] = {{"+", 10}};
-  constexpr prefix_op minus[] = {{"-", 30}};
+  static constexpr binary_op plus[] = {{"+", 10}};
+  static constexpr prefix_op minus[] = {{"-", 30}};
   return microfmt::parse_expression<int64_t>(ts, plus, minus, postfix, primary, binary, prefix, make_postfix);
 }
 
 } // namespace
 
 TEST(Expression, PostfixOperatorsRespectPrecedence) {
-  EXPECT_EQ(calc_post("3#", 50).value(), 103);
-  EXPECT_EQ(calc_post("-3#", 50).value(), -103); // # binds tighter than prefix -: -(3#)
-  EXPECT_EQ(calc_post("-3#", 10).value(), 97);   // # looser than prefix -: (-3)#
-  EXPECT_EQ(calc_post("1 + 2#", 50).value(), 103);
-  EXPECT_EQ(calc_post("5[2]", 50).value(), 52); // callback consumes the index and ']'
-  EXPECT_EQ(calc_post("5[2][3]", 50).value(), 523);
+  EXPECT_EQ(calc_post<50>("3#").value(), 103);
+  EXPECT_EQ(calc_post<50>("-3#").value(), -103); // # binds tighter than prefix -: -(3#)
+  EXPECT_EQ(calc_post<10>("-3#").value(), 97);   // # looser than prefix -: (-3)#
+  EXPECT_EQ(calc_post<50>("1 + 2#").value(), 103);
+  EXPECT_EQ(calc_post<50>("5[2]").value(), 52); // callback consumes the index and ']'
+  EXPECT_EQ(calc_post<50>("5[2][3]").value(), 523);
 }
 
 TEST(Expression, PostfixCallbackErrorsPropagate) {
-  auto r = calc_post("5[x]", 50);
+  auto r = calc_post<50>("5[x]");
   ASSERT_FALSE(r.has_value());
   EXPECT_EQ(r.error().message, "expected an index");
-  auto unclosed = calc_post("5[2", 50);
+  auto unclosed = calc_post<50>("5[2");
   ASSERT_FALSE(unclosed.has_value());
   EXPECT_EQ(unclosed.error().message, "expected ']'");
 }
@@ -1465,7 +1466,7 @@ calc_result calc_ternary(string_view input) {
   auto ternary = [](const microfmt::ternary_op &, int64_t c, int64_t t, int64_t e) -> calc_result {
     return c != 0 ? t : e;
   };
-  constexpr binary_op plus[] = {{"+", 10}};
+  static constexpr binary_op plus[] = {{"+", 10}};
   return microfmt::parse_expression<int64_t>(ts, plus, span_none<prefix_op>(), span_none<microfmt::postfix_op>(),
                                              microfmt::ternary_op{}, primary, binary, prefix, postfix, ternary);
 }

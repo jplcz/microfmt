@@ -113,11 +113,11 @@ struct remote_forward_list_traits<detail::forward_list_layout_tag<T, RemotePtr>>
       remote_object_view obj_view(elem_addr, space, type_tag<T>{}, scratch);
       formatter<remote_object_view>().format(obj_view, out);
     } else {
-      scratch_allocator allocator(scratch);
-      T *value = allocator.allocate<T>();
-      if (!value || !space.read_bytes(elem_addr, value, sizeof(T)))
+      const scratch_allocator allocator(scratch);
+      const span<T> value = allocator.allocate<T>(); // in scratch, not on the stack
+      if (value.empty() || !space.read(elem_addr, value[0]))
         return false;
-      formatter<T>().format(*value, out);
+      formatter<T>().format(value[0], out);
     }
     return true;
   }

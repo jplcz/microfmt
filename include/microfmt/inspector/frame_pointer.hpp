@@ -220,18 +220,15 @@ public:
    * @p reg_ctx only needs to reflect the real register values of the frame
    * being unwound.
    */
-  constexpr frame_pointer_iterator(frame_unwinder_ref unwinder, register_context_ref reg_ctx, uintptr_t initial_fp,
+  constexpr frame_pointer_iterator(frame_unwinder_ref unwinder RELOCO_LIFETIMEBOUND,
+                                   register_context_ref reg_ctx RELOCO_LIFETIMEBOUND, uintptr_t initial_fp,
                                    uintptr_t initial_pc) noexcept
       : unwinder_(unwinder), reg_ctx_(reg_ctx), frame_{0, initial_fp, initial_pc},
         is_valid_(initial_fp != 0 && initial_pc != 0) {}
 
-  [[nodiscard]] RELOCO_CHECKED constexpr const stack_frame &operator*() const & noexcept RELOCO_LIFETIMEBOUND {
-    return frame_;
-  }
+  [[nodiscard]] constexpr const stack_frame &operator*() const & noexcept RELOCO_LIFETIMEBOUND { return frame_; }
   const stack_frame &operator*() const && = delete;
-  [[nodiscard]] RELOCO_CHECKED constexpr const stack_frame *operator->() const & noexcept RELOCO_LIFETIMEBOUND {
-    return &frame_;
-  }
+  [[nodiscard]] constexpr const stack_frame *operator->() const & noexcept RELOCO_LIFETIMEBOUND { return &frame_; }
   const stack_frame *operator->() const && = delete;
 
   [[nodiscard]] constexpr bool has_value() const noexcept { return is_valid_; }
@@ -296,7 +293,8 @@ public:
    * @param symbol_context Caller-owned symbol-resolution scratch and state.
    * @param max_depth Maximum number of frames to render.
    */
-  constexpr remote_backtrace_view(frame_pointer_iterator iter, symbol_resolver_ref resolver,
+  constexpr remote_backtrace_view(frame_pointer_iterator iter RELOCO_LIFETIMEBOUND,
+                                  symbol_resolver_ref resolver RELOCO_LIFETIMEBOUND,
                                   symbol_resolution_context &symbol_context RELOCO_LIFETIMEBOUND,
                                   uint32_t max_depth = 16) noexcept
       : iter_(iter), resolver_(resolver), symbol_context_(&symbol_context), max_depth_(max_depth) {}

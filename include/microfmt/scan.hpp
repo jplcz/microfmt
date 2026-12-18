@@ -235,7 +235,7 @@ struct is_scan_target
     : std::bool_constant<(std::is_lvalue_reference_v<Arg> && !std::is_const_v<std::remove_reference_t<Arg>>) ||
                          is_scan_wrapper<std::remove_reference_t<Arg>>::value> {};
 
-template <typename U> [[nodiscard]] scan_arg make_scan_arg(U &value) noexcept {
+template <typename U> [[nodiscard]] scan_arg make_scan_arg(U &value RELOCO_LIFETIMEBOUND) noexcept {
   return scan_arg{static_cast<void *>(&value), &scan_thunk<std::remove_cv_t<U>>};
 }
 

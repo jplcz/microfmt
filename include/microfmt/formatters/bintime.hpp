@@ -180,8 +180,6 @@ template <typename T> struct formatter<T, std::enable_if_t<is_bintime_v<T>>> {
    * @param bt The value to format (read-only via @p sec/@p frac members).
    * @param out Destination sink.
    */
-  // time-field arithmetic converts between C/POSIX integer widths whose ranges are bounded by the format.
-  RELOCO_BEGIN_UNSAFE_CODE
   void format(const T &bt, const sink &out) const noexcept {
     int64_t sec = static_cast<int64_t>(bt.sec);
     uint64_t frac = static_cast<uint64_t>(bt.frac);
@@ -203,7 +201,6 @@ template <typename T> struct formatter<T, std::enable_if_t<is_bintime_v<T>>> {
       out.put('s');
     }
   }
-  RELOCO_END_UNSAFE_CODE
 };
 
 // ============================================================================

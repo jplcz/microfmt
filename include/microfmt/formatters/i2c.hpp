@@ -35,12 +35,9 @@ enum class RELOCO_FLAG_ENUM i2c_flags : uint8_t {
   stop = 1 << 2     // Issue STOP condition after this message
 };
 
-// low-level formatting: raw character pointers and integer width conversions bounded by the buffer sizes checked here.
-RELOCO_BEGIN_UNSAFE_CODE
 [[nodiscard]] constexpr i2c_flags operator|(i2c_flags a, i2c_flags b) noexcept {
   return static_cast<i2c_flags>(static_cast<uint8_t>(a) | static_cast<uint8_t>(b));
 }
-RELOCO_END_UNSAFE_CODE
 
 [[nodiscard]] constexpr bool operator&(i2c_flags a, i2c_flags b) noexcept {
   return (static_cast<uint8_t>(a) & static_cast<uint8_t>(b)) != 0;
@@ -65,13 +62,13 @@ struct MICROFMT_API_CLASS RELOCO_POINTER i2c_msg_view {
 
 // Standard 7-bit I2C write transaction
 /** @brief Creates a 7-bit I2C write transaction view. */
-[[nodiscard]] constexpr i2c_msg_view i2c_write(uint8_t addr_7bit, span<const uint8_t> data,
+[[nodiscard]] constexpr i2c_msg_view i2c_write(uint8_t addr_7bit, span<const uint8_t> data RELOCO_LIFETIMEBOUND,
                                                i2c_status status = i2c_status::ok) noexcept {
   return {static_cast<uint16_t>(addr_7bit & 0x7F), i2c_dir::write, data, status, i2c_flags::none};
 }
 
 template <size_t N>
-[[nodiscard]] constexpr i2c_msg_view i2c_write(uint8_t addr_7bit, const uint8_t (&arr)[N],
+[[nodiscard]] constexpr i2c_msg_view i2c_write(uint8_t addr_7bit, const uint8_t (&arr RELOCO_LIFETIMEBOUND)[N],
                                                i2c_status status = i2c_status::ok) noexcept {
   return {static_cast<uint16_t>(addr_7bit & 0x7F), i2c_dir::write, span<const uint8_t>(arr, N), status,
           i2c_flags::none};
@@ -79,20 +76,21 @@ template <size_t N>
 
 // Standard 7-bit I2C read transaction
 /** @brief Creates a 7-bit I2C read transaction view. */
-[[nodiscard]] constexpr i2c_msg_view i2c_read(uint8_t addr_7bit, span<const uint8_t> data,
+[[nodiscard]] constexpr i2c_msg_view i2c_read(uint8_t addr_7bit, span<const uint8_t> data RELOCO_LIFETIMEBOUND,
                                               i2c_status status = i2c_status::ok) noexcept {
   return {static_cast<uint16_t>(addr_7bit & 0x7F), i2c_dir::read, data, status, i2c_flags::none};
 }
 
 template <size_t N>
-[[nodiscard]] constexpr i2c_msg_view i2c_read(uint8_t addr_7bit, const uint8_t (&arr)[N],
+[[nodiscard]] constexpr i2c_msg_view i2c_read(uint8_t addr_7bit, const uint8_t (&arr RELOCO_LIFETIMEBOUND)[N],
                                               i2c_status status = i2c_status::ok) noexcept {
   return {static_cast<uint16_t>(addr_7bit & 0x7F), i2c_dir::read, span<const uint8_t>(arr, N), status, i2c_flags::none};
 }
 
 // 10-bit Extended address message
 /** @brief Creates a 10-bit I2C read or write transaction view. */
-[[nodiscard]] constexpr i2c_msg_view i2c_10bit(uint16_t addr_10bit, i2c_dir dir, span<const uint8_t> data,
+[[nodiscard]] constexpr i2c_msg_view i2c_10bit(uint16_t addr_10bit, i2c_dir dir,
+                                               span<const uint8_t> data RELOCO_LIFETIMEBOUND,
                                                i2c_status status = i2c_status::ok) noexcept {
   return {static_cast<uint16_t>(addr_10bit & 0x3FF), dir, data, status, i2c_flags::ten_bit};
 }
@@ -147,10 +145,8 @@ template <> struct formatter<i2c_msg_view> {
         if (i > 0)
           out.put(' ');
         const uint8_t b = msg.payload[i];
-        RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
         out.put(hex_digits[(b >> 4) & 0x0F]);
         out.put(hex_digits[b & 0x0F]);
-        RELOCO_END_UNSAFE_BUFFER_USAGE;
       }
       out.put(']');
 

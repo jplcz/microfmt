@@ -9,9 +9,7 @@
 
 namespace detail {
 
-template <typename U> inline std::uint64_t printf_load(const void *p) noexcept {
-  return *static_cast<const U *>(p);
-}
+template <typename U> inline std::uint64_t printf_load(const void *p) noexcept { return *static_cast<const U *>(p); }
 
 MICROFMT_API void printf_ops_common::read_int(const printf_arg &a, printf_int_value &v) noexcept {
   v.bits = a.ops->int_bits;
@@ -36,11 +34,9 @@ MICROFMT_API microfmt::string_view printf_ops_common::char_array_text(const prin
   const char *begin = static_cast<const char *>(a.ptr);
   std::size_t n = 0;
   // The array need not be NUL-terminated; never read past its extent.
-  RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
   while (n < a.extent && begin[n] != '\0') {
     ++n;
   }
-  RELOCO_END_UNSAFE_BUFFER_USAGE
   return microfmt::string_view(begin, n);
 }
 
@@ -60,8 +56,6 @@ inline const char *printf_digits(bool upper) noexcept { return upper ? "01234567
 
 // The engine below works with fixed stack buffers and `string_view`s over them; every index is bounds-checked by
 // construction (digit counts are bounded by the buffer size, copies by the written length).
-RELOCO_BEGIN_UNSAFE_CODE
-RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
 
 inline void printf_pad(const sink &out, char ch, std::size_t n) noexcept {
   while (n > 0) {
@@ -220,13 +214,10 @@ inline void printf_emit_float(const sink &out, const printf_spec &spec, const pr
   printf_emit_field(out, spec, {}, 0, microfmt::string_view(capture.data.data(), capture.size));
 }
 
-RELOCO_END_UNSAFE_BUFFER_USAGE
-RELOCO_END_UNSAFE_CODE
-
 } // namespace detail
 
 MICROFMT_API printf_result vprintf_to(const sink &out, microfmt::string_view fmt,
-                                              reloco::span<const detail::printf_arg> args) noexcept {
+                                      reloco::span<const detail::printf_arg> args) noexcept {
   detail::printf_counter counter{&out, 0};
   const sink counted{&counter, [](void *ctx, microfmt::string_view sv) noexcept {
                        auto *c = static_cast<detail::printf_counter *>(ctx);
@@ -295,7 +286,7 @@ MICROFMT_API printf_result vprintf_to(const sink &out, microfmt::string_view fmt
     };
     auto clamp = [](std::int64_t v) noexcept {
       return v > static_cast<std::int64_t>(detail::printf_syntax::max_field) ? detail::printf_syntax::max_field
-                                                                     : static_cast<std::size_t>(v);
+                                                                             : static_cast<std::size_t>(v);
     };
 
     if (spec.width_star) {
@@ -377,7 +368,6 @@ MICROFMT_API printf_result vprintf_to(const sink &out, microfmt::string_view fmt
   }
   return printf_result{counter.count, printf_errc::ok, 0};
 }
-
 
 MICROFMT_API printf_result vsnprintf(reloco::span<char> buf, microfmt::string_view fmt,
                                      reloco::span<const detail::printf_arg> args) noexcept {

@@ -22,9 +22,11 @@ struct MICROFMT_API_CLASS RELOCO_POINTER base64_view {
   span<const uint8_t> data;
 };
 
-[[nodiscard]] constexpr base64_view base64(span<const uint8_t> bytes) noexcept { return base64_view{bytes}; }
+[[nodiscard]] constexpr base64_view base64(span<const uint8_t> bytes RELOCO_LIFETIMEBOUND) noexcept {
+  return base64_view{bytes};
+}
 
-template <size_t N> [[nodiscard]] constexpr base64_view base64(const uint8_t (&arr)[N]) noexcept {
+template <size_t N> [[nodiscard]] constexpr base64_view base64(const uint8_t (&arr RELOCO_LIFETIMEBOUND)[N]) noexcept {
   return base64_view{span<const uint8_t>(arr, N)};
 }
 
@@ -46,13 +48,15 @@ struct MICROFMT_API_CLASS RELOCO_POINTER base32_view {
 };
 
 /** @brief Base32 (RFC 4648 section 6), as used by TOTP secrets and DNS-safe names: `"foobar"` -> `MZXW6YTBOI======`. */
-[[nodiscard]] constexpr base32_view base32(span<const uint8_t> bytes, bool padding = true) noexcept {
+[[nodiscard]] constexpr base32_view base32(span<const uint8_t> bytes RELOCO_LIFETIMEBOUND,
+                                           bool padding = true) noexcept {
   return base32_view{bytes, false, padding};
 }
 
 /** @brief Base32 with the "extended hex" alphabet (RFC 4648 section 7, DNSSEC NSEC3): `"foobar"` -> `CPNMUOJ1E8======`.
  */
-[[nodiscard]] constexpr base32_view base32hex(span<const uint8_t> bytes, bool padding = true) noexcept {
+[[nodiscard]] constexpr base32_view base32hex(span<const uint8_t> bytes RELOCO_LIFETIMEBOUND,
+                                              bool padding = true) noexcept {
   return base32_view{bytes, true, padding};
 }
 

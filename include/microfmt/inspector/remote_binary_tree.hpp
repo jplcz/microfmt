@@ -29,9 +29,6 @@ template <typename Tag> struct remote_binary_tree_dispatch {
   using traits_type = remote_binary_tree_traits<Tag>;
   using context_type = typename traits_type::context_type;
 
-  // decodes raw bytes of a target address space; casts, pointers and offsets are bounded by the explicit lengths
-  // checked here.
-  RELOCO_BEGIN_UNSAFE_CODE
   static bool format(value_ref<const context_type> context, uintptr_t container_addr, const container_options &opts,
                      address_space_ref space, span<std::byte> scratch, const sink &out) noexcept {
     out.write(opts.open_bracket);
@@ -44,15 +41,14 @@ template <typename Tag> struct remote_binary_tree_dispatch {
     constexpr size_t max_tree_stack_depth = 64;
     const size_t available_elements = scratch.size() / sizeof(uintptr_t);
     const size_t stack_capacity = std::min(available_elements / 2, max_tree_stack_depth);
-    scratch_allocator allocator(scratch);
-    uintptr_t *node_stack = allocator.allocate<uintptr_t>(stack_capacity);
-    if (node_stack == nullptr) {
+    const scratch_allocator allocator(scratch);
+    const span<uintptr_t> node_stack = allocator.allocate<uintptr_t>(stack_capacity);
+    if (node_stack.empty()) {
       out.write("<fault>");
       out.write(opts.close_bracket);
       return true;
     }
-    // NOLINTNEXTLINE(reloco-borrow-check): bump allocator; remaining_span() is disjoint from node_stack
-    span<std::byte> element_scratch = allocator.remaining_span();
+    const span<std::byte> element_scratch = allocator.allocate_rest();
 
     uintptr_t root_node = 0;
     if (!traits_type::get_root_node(context, container_addr, space, element_scratch, root_node) || root_node == 0) {
@@ -67,9 +63,7 @@ template <typename Tag> struct remote_binary_tree_dispatch {
       while (current != 0) {
         if (stack_top >= stack_capacity)
           break;
-        RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
         node_stack[stack_top++] = current;
-        RELOCO_END_UNSAFE_BUFFER_USAGE;
 
         uintptr_t left = 0;
         if (!traits_type::get_left_node(context, space, element_scratch, current, left))
@@ -79,9 +73,7 @@ template <typename Tag> struct remote_binary_tree_dispatch {
       if (stack_top == 0)
         break;
 
-      RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
       current = node_stack[--stack_top];
-      RELOCO_END_UNSAFE_BUFFER_USAGE;
 
       if (print_count >= opts.max_print) {
         if (print_count > 0)
@@ -104,7 +96,6 @@ template <typename Tag> struct remote_binary_tree_dispatch {
     out.write(opts.close_bracket);
     return true;
   }
-  RELOCO_END_UNSAFE_CODE
 };
 
 template <typename Key, typename Value, typename RemotePtr> struct binary_tree_layout_tag {};
@@ -156,11 +147,11 @@ struct remote_binary_tree_traits<detail::binary_tree_layout_tag<Key, Value, Remo
         remote_object_view view(key_addr, space, type_tag<Key>{}, scratch);
         formatter<remote_object_view>().format(view, out);
       } else {
-        scratch_allocator allocator(scratch);
-        Key *key = allocator.allocate<Key>();
-        if (!key || !space.read_bytes(key_addr, key, sizeof(Key)))
+        const scratch_allocator allocator(scratch);
+        const span<Key> key = allocator.allocate<Key>(); // in scratch, not on the stack
+        if (key.empty() || !space.read(key_addr, key[0]))
           return false;
-        formatter<Key>().format(*key, out);
+        formatter<Key>().format(key[0], out);
       }
       out.write(opts.kv_separator);
     }
@@ -171,11 +162,11 @@ struct remote_binary_tree_traits<detail::binary_tree_layout_tag<Key, Value, Remo
         remote_object_view view(value_addr, space, type_tag<Value>{}, scratch);
         formatter<remote_object_view>().format(view, out);
       } else {
-        scratch_allocator allocator(scratch);
-        Value *value = allocator.allocate<Value>();
-        if (!value || !space.read_bytes(value_addr, value, sizeof(Value)))
+        const scratch_allocator allocator(scratch);
+        const span<Value> value = allocator.allocate<Value>(); // in scratch, not on the stack
+        if (value.empty() || !space.read(value_addr, value[0]))
           return false;
-        formatter<Value>().format(*value, out);
+        formatter<Value>().format(value[0], out);
       }
     }
     return true;

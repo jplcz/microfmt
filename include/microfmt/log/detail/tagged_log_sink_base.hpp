@@ -42,15 +42,12 @@ public:
    * name, truncating to fit if necessary.
    */
   void set_tag(microfmt::string_view tag) noexcept {
-    RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
 
     tag_size_ = tag.size() < TagCapacity - 1 ? tag.size() : TagCapacity - 1;
     for (std::size_t i = 0; i < tag_size_; ++i) {
       tag_[i] = tag[i];
     }
     tag_[tag_size_] = '\0';
-
-    RELOCO_END_UNSAFE_BUFFER_USAGE;
   }
 
 protected:
@@ -62,13 +59,12 @@ protected:
    * named @p logger_name: that name (truncated into @p scratch) if
    * non-empty, otherwise this sink's configured default tag.
    */
-  [[nodiscard]] microfmt::string_view resolve_tag(microfmt::string_view logger_name,
-                                                  char (&scratch)[TagCapacity]) const & noexcept RELOCO_LIFETIMEBOUND {
+  [[nodiscard]] microfmt::string_view
+  resolve_tag(microfmt::string_view logger_name,
+              char (&scratch RELOCO_LIFETIMEBOUND)[TagCapacity]) const & noexcept RELOCO_LIFETIMEBOUND {
     if (logger_name.empty()) {
       return microfmt::string_view(tag_, tag_size_);
     }
-
-    RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
 
     // The index bound is spelled out in the loop condition (not only via a
     // precomputed n) so GCC on riscv64 -O3 can prove i < TagCapacity - 1 and
@@ -80,7 +76,6 @@ protected:
     }
     scratch[n] = '\0';
 
-    RELOCO_END_UNSAFE_BUFFER_USAGE;
     return microfmt::string_view(scratch, n);
   }
 

@@ -24,8 +24,9 @@ template <typename Location> struct basic_source_loc_view {
 // (reloco::call_location_ref is freestanding-only)
 using std_source_loc_view = basic_source_loc_view<std::source_location>;
 
-[[nodiscard]] constexpr std_source_loc_view source_loc(std::source_location loc = std::source_location::current(),
-                                                       bool show_fn = true, bool basename_only = true) noexcept {
+[[nodiscard]] constexpr std_source_loc_view
+source_loc(std::source_location loc RELOCO_LIFETIMEBOUND = std::source_location::current(), bool show_fn = true,
+           bool basename_only = true) noexcept {
   return std_source_loc_view{loc, show_fn, basename_only};
 }
 #endif
@@ -34,8 +35,8 @@ using std_source_loc_view = basic_source_loc_view<std::source_location>;
 #if MICROFMT_HAS_BOOST_SOURCE_LOCATION
 using boost_source_loc_view = basic_source_loc_view<boost::source_location>;
 
-[[nodiscard]] constexpr boost_source_loc_view source_loc(boost::source_location loc, bool show_fn = true,
-                                                         bool basename_only = true) noexcept {
+[[nodiscard]] constexpr boost_source_loc_view source_loc(boost::source_location loc RELOCO_LIFETIMEBOUND,
+                                                         bool show_fn = true, bool basename_only = true) noexcept {
   return boost_source_loc_view{loc, show_fn, basename_only};
 }
 #endif

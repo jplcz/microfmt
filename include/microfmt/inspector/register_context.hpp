@@ -40,50 +40,34 @@ template <typename State> struct register_context_traits<empty_register_context_
 template <typename State, auto Read> struct register_context_traits<read_only_register_context_tag<State, Read>> {
   using context_type = State;
 
-  // decodes raw bytes of a target address space; casts, pointers and offsets are bounded by the explicit lengths
-  // checked here.
-  RELOCO_BEGIN_UNSAFE_CODE
   static bool read_register(value_ref<const context_type> context, address_space_ref space, uint32_t index,
                             void *destination, size_t size) noexcept {
     return Read(context.get(), space, index, destination, size);
   }
-  RELOCO_END_UNSAFE_CODE
 };
 
 template <typename State, auto Write> struct register_context_traits<write_only_register_context_tag<State, Write>> {
   using context_type = State;
 
-  // decodes raw bytes of a target address space; casts, pointers and offsets are bounded by the explicit lengths
-  // checked here.
-  RELOCO_BEGIN_UNSAFE_CODE
   static bool write_register(value_ref<context_type> context, address_space_ref space, uint32_t index,
                              const void *source, size_t size) noexcept {
     return Write(context.get(), space, index, source, size);
   }
-  RELOCO_END_UNSAFE_CODE
 };
 
 template <typename State, auto Read, auto Write>
 struct register_context_traits<read_write_register_context_tag<State, Read, Write>> {
   using context_type = State;
 
-  // decodes raw bytes of a target address space; casts, pointers and offsets are bounded by the explicit lengths
-  // checked here.
-  RELOCO_BEGIN_UNSAFE_CODE
   static bool read_register(value_ref<const context_type> context, address_space_ref space, uint32_t index,
                             void *destination, size_t size) noexcept {
     return Read(context.get(), space, index, destination, size);
   }
-  RELOCO_END_UNSAFE_CODE
 
-  // decodes raw bytes of a target address space; casts, pointers and offsets are bounded by the explicit lengths
-  // checked here.
-  RELOCO_BEGIN_UNSAFE_CODE
   static bool write_register(value_ref<context_type> context, address_space_ref space, uint32_t index,
                              const void *source, size_t size) noexcept {
     return Write(context.get(), space, index, source, size);
   }
-  RELOCO_END_UNSAFE_CODE
 };
 
 namespace detail {
@@ -122,14 +106,14 @@ public:
   template <typename Tag, typename State, typename Traits = register_context_traits<Tag>,
             std::enable_if_t<std::is_convertible_v<State *, typename Traits::context_type *>, int> = 0>
   constexpr register_context_ref(Tag, State &state RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS,
-                                 address_space_ref space,
+                                 address_space_ref space RELOCO_LIFETIMEBOUND,
                                  span<std::byte> scratch RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept
       : state_(&state), mutable_state_(&state), vtable_(&s_vtable<Tag>), space_(space), scratch_(scratch) {}
 
   template <typename Tag, typename State, typename Traits = register_context_traits<Tag>,
             std::enable_if_t<std::is_convertible_v<const State *, const typename Traits::context_type *>, int> = 0>
   constexpr register_context_ref(Tag, const State &state RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS,
-                                 address_space_ref space,
+                                 address_space_ref space RELOCO_LIFETIMEBOUND,
                                  span<std::byte> scratch RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept
       : state_(&state), vtable_(&s_vtable<Tag>), space_(space), scratch_(scratch) {}
 
@@ -228,7 +212,7 @@ private:
 
 template <auto Read, typename State>
 [[nodiscard]] constexpr register_context_ref
-make_read_only_register_context_ref(State &state RELOCO_LIFETIMEBOUND, address_space_ref space,
+make_read_only_register_context_ref(State &state RELOCO_LIFETIMEBOUND, address_space_ref space RELOCO_LIFETIMEBOUND,
                                     span<std::byte> scratch RELOCO_LIFETIMEBOUND) noexcept {
   using state_type = std::remove_const_t<State>;
   using tag = read_only_register_context_tag<state_type, Read>;
@@ -237,7 +221,7 @@ make_read_only_register_context_ref(State &state RELOCO_LIFETIMEBOUND, address_s
 
 template <auto Read, auto Write, typename State>
 [[nodiscard]] constexpr register_context_ref
-make_register_context_ref(State &state RELOCO_LIFETIMEBOUND, address_space_ref space,
+make_register_context_ref(State &state RELOCO_LIFETIMEBOUND, address_space_ref space RELOCO_LIFETIMEBOUND,
                           span<std::byte> scratch RELOCO_LIFETIMEBOUND) noexcept {
   using state_type = std::remove_const_t<State>;
   using tag = read_write_register_context_tag<state_type, Read, Write>;
@@ -252,7 +236,7 @@ public:
   using traits_type = register_context_traits<Tag>;
   using context_type = typename traits_type::context_type;
 
-  constexpr register_context(context_type context, address_space_ref space,
+  constexpr register_context(context_type context, address_space_ref space RELOCO_LIFETIMEBOUND,
                              span<std::byte> scratch RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept
       : context_(std::move(context)), space_(space), scratch_(scratch) {}
 
@@ -379,11 +363,12 @@ template <typename State, typename Value, typename Selector, uint32_t... Registe
 
   [[nodiscard]] static constexpr bool matches(uint32_t index) noexcept { return ((index == Registers) || ...); }
 
-  [[nodiscard]] static constexpr const value_type *get(const state_type &state, uint32_t index) noexcept {
+  [[nodiscard]] static constexpr const value_type *get(const state_type &state RELOCO_LIFETIMEBOUND,
+                                                       uint32_t index) noexcept {
     return Selector{}(state, index);
   }
 
-  [[nodiscard]] static constexpr auto get(state_type &state, uint32_t index) noexcept
+  [[nodiscard]] static constexpr auto get(state_type &state RELOCO_LIFETIMEBOUND, uint32_t index) noexcept
       -> decltype(Selector{}(state, index)) {
     return Selector{}(state, index);
   }
@@ -463,15 +448,15 @@ public:
                 "register field values must be trivially copyable");
 
   constexpr register_context_ref_with(State &state RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS,
-                                      address_space_ref space,
+                                      address_space_ref space RELOCO_LIFETIMEBOUND,
                                       span<std::byte> scratch RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS,
-                                      register_context_ref fallback = {}) noexcept
+                                      register_context_ref fallback RELOCO_LIFETIMEBOUND = {}) noexcept
       : state_(state), mutable_state_(&state), space_(space), scratch_(scratch), fallback_(fallback) {}
 
   constexpr register_context_ref_with(const State &state RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS,
-                                      address_space_ref space,
+                                      address_space_ref space RELOCO_LIFETIMEBOUND,
                                       span<std::byte> scratch RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS,
-                                      register_context_ref fallback = {}) noexcept
+                                      register_context_ref fallback RELOCO_LIFETIMEBOUND = {}) noexcept
       : state_(state), space_(space), scratch_(scratch), fallback_(fallback) {}
 
   register_context_ref_with(State &&, address_space_ref, span<std::byte>, register_context_ref = {}) = delete;
@@ -494,9 +479,6 @@ public:
   operator register_context_ref() && = delete;
 
 private:
-  // decodes raw bytes of a target address space; casts, pointers and offsets are bounded by the explicit lengths
-  // checked here.
-  RELOCO_BEGIN_UNSAFE_CODE
   template <typename Field>
   [[nodiscard]] bool try_read(uint32_t index, void *destination, size_t size, bool &handled) const noexcept {
     if (handled || !Field::matches(index))
@@ -510,25 +492,17 @@ private:
       typename Field::value_type value{};
       if (!Field::read(*state_, space_, index, value))
         return false;
-      RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
       std::memcpy(destination, &value, sizeof(value));
-      RELOCO_END_UNSAFE_BUFFER_USAGE;
       return true;
     } else {
       const auto *value = Field::get(*state_, index);
       if (!value)
         return false;
-      RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
       std::memcpy(destination, value, sizeof(*value));
-      RELOCO_END_UNSAFE_BUFFER_USAGE;
       return true;
     }
   }
-  RELOCO_END_UNSAFE_CODE
 
-  // decodes raw bytes of a target address space; casts, pointers and offsets are bounded by the explicit lengths
-  // checked here.
-  RELOCO_BEGIN_UNSAFE_CODE
   template <typename Field>
   [[nodiscard]] bool try_write(uint32_t index, const void *source, size_t size, bool &handled) noexcept {
     if (handled || !Field::matches(index))
@@ -540,23 +514,18 @@ private:
 
     if constexpr (detail::has_register_field_write<Field, State>::value) {
       typename Field::value_type value{};
-      RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
       std::memcpy(&value, source, sizeof(value));
-      RELOCO_END_UNSAFE_BUFFER_USAGE;
       return Field::write(*mutable_state_, space_, index, value);
     } else if constexpr (detail::has_mutable_register_field_get<Field, State>::value) {
       auto *value = Field::get(*mutable_state_, index);
       if (!value)
         return false;
-      RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
       std::memcpy(value, source, sizeof(*value));
-      RELOCO_END_UNSAFE_BUFFER_USAGE;
       return true;
     } else {
       return false;
     }
   }
-  RELOCO_END_UNSAFE_CODE
 
   [[nodiscard]] bool read(uint32_t index, void *destination, size_t size) const noexcept {
     bool handled = false;
@@ -592,23 +561,15 @@ template <typename State, typename... FieldTraits>
 struct register_context_traits<detail::mapped_register_context_tag<State, FieldTraits...>> {
   using context_type = register_context_ref_with<State, FieldTraits...>;
 
-  // decodes raw bytes of a target address space; casts, pointers and offsets are bounded by the explicit lengths
-  // checked here.
-  RELOCO_BEGIN_UNSAFE_CODE
   static bool read_register(value_ref<const context_type> context, address_space_ref, uint32_t index, void *destination,
                             size_t size) noexcept {
     return context->read(index, destination, size);
   }
-  RELOCO_END_UNSAFE_CODE
 
-  // decodes raw bytes of a target address space; casts, pointers and offsets are bounded by the explicit lengths
-  // checked here.
-  RELOCO_BEGIN_UNSAFE_CODE
   static bool write_register(value_ref<context_type> context, address_space_ref, uint32_t index, const void *source,
                              size_t size) noexcept {
     return context->write(index, source, size);
   }
-  RELOCO_END_UNSAFE_CODE
 };
 
 } // namespace microfmt

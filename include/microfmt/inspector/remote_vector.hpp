@@ -69,11 +69,11 @@ bool format_remote_vector_element(address_space_ref space, span<std::byte> scrat
     remote_object_view view(element_addr, space, type_tag<T>{}, scratch);
     formatter<remote_object_view>().format(view, out);
   } else {
-    scratch_allocator allocator(scratch);
-    T *value = allocator.allocate<T>();
-    if (!value || !space.read_bytes(element_addr, value, sizeof(T)))
+    const scratch_allocator allocator(scratch);
+    const span<T> value = allocator.allocate<T>(); // in scratch, not on the stack
+    if (value.empty() || !space.read(element_addr, value[0]))
       return false;
-    formatter<T>().format(*value, out);
+    formatter<T>().format(value[0], out);
   }
   return true;
 }

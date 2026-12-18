@@ -212,8 +212,9 @@ struct MICROFMT_API_CLASS RELOCO_POINTER linear_memory_scanner_context {
   /** @brief Caller-provided chunk buffer used for the sliding window. */
   span<std::byte> scratch;
 
-  constexpr linear_memory_scanner_context(address_space_ref space_ref, span<std::byte> scratch_buf RELOCO_LIFETIMEBOUND
-                                                                           RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept
+  constexpr linear_memory_scanner_context(address_space_ref space_ref RELOCO_LIFETIMEBOUND,
+                                          span<std::byte> scratch_buf RELOCO_LIFETIMEBOUND
+                                              RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept
       : space(space_ref), scratch(scratch_buf) {}
 };
 

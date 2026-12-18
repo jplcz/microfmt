@@ -33,8 +33,9 @@ struct MICROFMT_API_CLASS RELOCO_POINTER bitfield_view {
 };
 
 // Convenience helper to construct a bitfield_view
-[[nodiscard]] constexpr bitfield_view bits(uint32_t raw_val, span<const bit_field> fields, bool show_raw_hex = true,
-                                           microfmt::string_view sep = " | ") noexcept {
+[[nodiscard]] constexpr bitfield_view bits(uint32_t raw_val, span<const bit_field> fields RELOCO_LIFETIMEBOUND,
+                                           bool show_raw_hex = true,
+                                           microfmt::string_view sep RELOCO_LIFETIMEBOUND = " | ") noexcept {
   return bitfield_view{raw_val, fields, sep, show_raw_hex};
 }
 

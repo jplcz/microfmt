@@ -48,12 +48,9 @@ enum class attribute : uint8_t {
   reverse = 1 << 5
 };
 
-// low-level formatting: raw character pointers and integer width conversions bounded by the buffer sizes checked here.
-RELOCO_BEGIN_UNSAFE_CODE
 [[nodiscard]] constexpr attribute operator|(attribute a, attribute b) noexcept {
   return static_cast<attribute>(static_cast<uint8_t>(a) | static_cast<uint8_t>(b));
 }
-RELOCO_END_UNSAFE_CODE
 
 [[nodiscard]] constexpr bool operator&(attribute a, attribute b) noexcept {
   return (static_cast<uint8_t>(a) & static_cast<uint8_t>(b)) != 0;
@@ -63,7 +60,7 @@ RELOCO_END_UNSAFE_CODE
 // Style Descriptor
 // ============================================================================
 
-struct MICROFMT_API_CLASS RELOCO_COPYABLE style {
+struct MICROFMT_API_CLASS style {
   color fg{color::none};
   color bg{color::none};
   attribute attr{attribute::none};
@@ -147,23 +144,24 @@ template <typename T> struct RELOCO_POINTER styled_view {
   style st;
 };
 
-template <typename T> [[nodiscard]] constexpr styled_view<T> styled(const T &val, style st) noexcept {
+template <typename T>
+[[nodiscard]] constexpr styled_view<T> styled(const T &val RELOCO_LIFETIMEBOUND, style st) noexcept {
   return styled_view<T>{val, st};
 }
 
-template <typename T> [[nodiscard]] constexpr styled_view<T> red(const T &val) noexcept {
+template <typename T> [[nodiscard]] constexpr styled_view<T> red(const T &val RELOCO_LIFETIMEBOUND) noexcept {
   return styled_view<T>{val, fg_red};
 }
 
-template <typename T> [[nodiscard]] constexpr styled_view<T> green(const T &val) noexcept {
+template <typename T> [[nodiscard]] constexpr styled_view<T> green(const T &val RELOCO_LIFETIMEBOUND) noexcept {
   return styled_view<T>{val, fg_green};
 }
 
-template <typename T> [[nodiscard]] constexpr styled_view<T> yellow(const T &val) noexcept {
+template <typename T> [[nodiscard]] constexpr styled_view<T> yellow(const T &val RELOCO_LIFETIMEBOUND) noexcept {
   return styled_view<T>{val, fg_yellow};
 }
 
-template <typename T> [[nodiscard]] constexpr styled_view<T> blue(const T &val) noexcept {
+template <typename T> [[nodiscard]] constexpr styled_view<T> blue(const T &val RELOCO_LIFETIMEBOUND) noexcept {
   return styled_view<T>{val, fg_blue};
 }
 
@@ -171,7 +169,7 @@ template <typename T> [[nodiscard]] constexpr styled_view<T> magenta(const T &va
   return styled_view<T>{val, fg_magenta};
 }
 
-template <typename T> [[nodiscard]] constexpr styled_view<T> cyan(const T &val) noexcept {
+template <typename T> [[nodiscard]] constexpr styled_view<T> cyan(const T &val RELOCO_LIFETIMEBOUND) noexcept {
   return styled_view<T>{val, fg_cyan};
 }
 
@@ -179,7 +177,7 @@ template <typename T> [[nodiscard]] constexpr styled_view<T> white(const T &val)
   return styled_view<T>{val, fg_white};
 }
 
-template <typename T> [[nodiscard]] constexpr styled_view<T> gray(const T &val) noexcept {
+template <typename T> [[nodiscard]] constexpr styled_view<T> gray(const T &val RELOCO_LIFETIMEBOUND) noexcept {
   return styled_view<T>{val, fg_gray};
 }
 

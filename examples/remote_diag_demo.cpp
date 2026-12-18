@@ -8,8 +8,6 @@
 #include <microfmt/inspector/symbol_resolver.hpp>
 #include <microfmt/sinks/stdio.hpp>
 
-RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
-
 #if UINTPTR_MAX < UINT64_MAX
 
 int main() { return 0; }
@@ -180,5 +178,3 @@ int main() {
 }
 
 #endif
-
-RELOCO_END_UNSAFE_BUFFER_USAGE

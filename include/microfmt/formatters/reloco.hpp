@@ -167,7 +167,7 @@ template <typename T> struct formatter<reloco::collection_view<T>> {
  */
 template <typename Container,
           std::enable_if_t<reloco::detail::has_collection_view_traits<std::remove_const_t<Container>>::value, int> = 0>
-constexpr auto as_collection_view(Container &c) noexcept {
+constexpr auto as_collection_view(Container &c RELOCO_LIFETIMEBOUND) noexcept {
   using traits = reloco::collection_view_traits<std::remove_const_t<Container>>;
   using element_type = typename traits::element_type;
 
@@ -1192,9 +1192,6 @@ template <> struct formatter<reloco::duration> {
 template <> struct formatter<reloco::instant> {
   constexpr void parse(format_parse_context &) noexcept {}
 
-  // low-level formatting: raw character pointers and integer width conversions bounded by the buffer sizes checked
-  // here.
-  RELOCO_BEGIN_UNSAFE_CODE
   void format(const reloco::instant &value, const sink &out) const noexcept {
     const reloco::duration since_epoch = value.duration_since(reloco::instant());
 
@@ -1211,7 +1208,6 @@ template <> struct formatter<reloco::instant> {
     out.put('.');
     detail::format_unsigned<detail::radix::decimal>(out, since_epoch.subsec_millis(), false, 3);
   }
-  RELOCO_END_UNSAFE_CODE
 };
 
 /**
@@ -1254,9 +1250,6 @@ template <> struct formatter<reloco::ordering> {
 template <> struct formatter<reloco::type_id> {
   constexpr void parse(format_parse_context &) noexcept {}
 
-  // low-level formatting: raw character pointers and integer width conversions bounded by the buffer sizes checked
-  // here.
-  RELOCO_BEGIN_UNSAFE_CODE
   void format(reloco::type_id value, const sink &out) const noexcept {
     if (!value) {
       out.write("<no type>");
@@ -1269,7 +1262,6 @@ template <> struct formatter<reloco::type_id> {
     }
     out.write(name);
   }
-  RELOCO_END_UNSAFE_CODE
 };
 
 /**
@@ -1444,9 +1436,6 @@ template <typename T> struct formatter<reloco::packed_bits<T>> {
 template <typename T, typename AuthPolicy> struct formatter<reloco::masked_pointer<T, AuthPolicy>> {
   constexpr void parse(format_parse_context &) noexcept {}
 
-  // low-level formatting: raw character pointers and integer width conversions bounded by the buffer sizes checked
-  // here.
-  RELOCO_BEGIN_UNSAFE_CODE
   void format(const reloco::masked_pointer<T, AuthPolicy> &ptr, const sink &out) const noexcept {
     const void *raw = static_cast<const void *>(ptr.get());
     if (raw == nullptr) {
@@ -1455,7 +1444,6 @@ template <typename T, typename AuthPolicy> struct formatter<reloco::masked_point
     }
     microfmt::format_to(out, "{}", raw);
   }
-  RELOCO_END_UNSAFE_CODE
 };
 
 /**
@@ -1483,38 +1471,34 @@ struct formatter<reloco::fixed_point<Rep, FracBits>, std::enable_if_t<std::is_ar
  */
 template <std::size_t N, bool Signed>
 struct formatter<reloco::detail::wide_int<N, Signed>> : detail::int_formatter_specs {
-  // low-level formatting: raw character pointers and integer width conversions bounded by the buffer sizes checked
-  // here.
-  RELOCO_BEGIN_UNSAFE_CODE
   void format(const reloco::detail::wide_int<N, Signed> &val, const sink &out) const noexcept {
-    RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
     constexpr std::size_t limb_count = N / 32;
     // Enough for N/4 hex digits or ceil(N * log10(2)) decimal digits.
     constexpr std::size_t buf_size = N / 3 + 2;
 
-    std::uint32_t mag[limb_count];
+    microfmt::array<std::uint32_t, limb_count> mag{};
     const bool negative = val.is_negative();
     const reloco::detail::wide_int<N, Signed> abs_val = negative ? -val : val;
     for (std::size_t i = 0; i < limb_count; ++i) {
       mag[i] = abs_val.limb(i);
     }
 
-    char buffer[buf_size];
-    char *end = buffer + buf_size;
-    char *start = end;
+    // Digits are written backwards from the end: the text is buffer[start, buf_size).
+    microfmt::array<char, buf_size> buffer{};
+    std::size_t start = buf_size;
 
     microfmt::string_view prefix{};
     if (flags.is_hex) {
-      const char *lut = flags.uppercase ? "0123456789ABCDEF" : "0123456789abcdef";
+      const microfmt::string_view lut = flags.uppercase ? "0123456789ABCDEF" : "0123456789abcdef";
       for (std::size_t i = 0; i < limb_count; ++i) {
         std::uint32_t limb = mag[i];
         for (int nibble = 0; nibble < 8; ++nibble) {
-          *--start = lut[limb & 0xFU];
+          buffer[--start] = lut[limb & 0xFU];
           limb >>= 4;
         }
       }
       // Drop leading zeros, keeping at least one digit.
-      while (start < end - 1 && *start == '0') {
+      while (start < buf_size - 1 && buffer[start] == '0') {
         ++start;
       }
       if (flags.alt_form) {
@@ -1535,17 +1519,15 @@ struct formatter<reloco::detail::wide_int<N, Signed>> : detail::int_formatter_sp
         }
         auto chunk = static_cast<std::uint32_t>(rem);
         for (int digit = 0; digit < 9 && (used > 0 || chunk != 0 || digit == 0); ++digit) {
-          *--start = static_cast<char>('0' + chunk % 10U);
+          buffer[--start] = static_cast<char>('0' + chunk % 10U);
           chunk /= 10U;
         }
       } while (used > 0);
     }
 
-    detail::emit_formatted_int(out, start, static_cast<std::size_t>(end - start), negative, prefix, width,
+    detail::emit_formatted_int(out, microfmt::string_view(buffer.as_span()).substr(start), negative, prefix, width,
                                flags.zero_pad);
-    RELOCO_END_UNSAFE_BUFFER_USAGE;
   }
-  RELOCO_END_UNSAFE_CODE
 };
 
 // ============================================================================
@@ -1691,12 +1673,12 @@ template <typename T> struct formatter<reloco::once_cell<T>> {
   constexpr void parse(format_parse_context &ctx) noexcept { underlying_formatter.parse(ctx); }
 
   void format(const reloco::once_cell<T> &cell, const sink &out) const noexcept {
-    const T *value = cell.get();
-    if (value == nullptr) {
+    const auto value = cell.try_get();
+    if (!value) {
       out.write("(uninit)");
       return;
     }
-    underlying_formatter.format(*value, out);
+    underlying_formatter.format(value->get(), out);
   }
 };
 
@@ -1707,12 +1689,12 @@ template <typename T, typename F> struct formatter<reloco::lazy_cell<T, F>> {
   constexpr void parse(format_parse_context &ctx) noexcept { underlying_formatter.parse(ctx); }
 
   void format(const reloco::lazy_cell<T, F> &cell, const sink &out) const noexcept {
-    const T *value = cell.get_if_initialized();
-    if (value == nullptr) {
+    const auto value = cell.try_get_if_initialized();
+    if (!value) {
       out.write("(uninit)");
       return;
     }
-    underlying_formatter.format(*value, out);
+    underlying_formatter.format(value->get(), out);
   }
 };
 

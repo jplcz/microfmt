@@ -34,11 +34,8 @@ template <typename CharT, typename Traits, typename Alloc> struct formatter<std:
    * @param out Destination sink.
    */
   void format(const std::basic_string<CharT, Traits, Alloc> &val, const sink &out) const noexcept {
-    RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
 
     out.write(std::basic_string_view<CharT, Traits>(val.data(), val.size()));
-
-    RELOCO_END_UNSAFE_BUFFER_USAGE;
   }
 };
 
@@ -81,8 +78,6 @@ struct MICROFMT_API_CLASS parsed_string_spec {
  * @param spec Raw specifier text.
  * @return Parsed @ref parsed_string_spec.
  */
-// low-level formatting: raw character pointers and integer width conversions bounded by the buffer sizes checked here.
-RELOCO_BEGIN_UNSAFE_CODE
 inline constexpr parsed_string_spec parse_advanced_string_spec(microfmt::string_view spec) noexcept {
   parsed_string_spec res{};
   if (spec.empty()) {
@@ -141,7 +136,6 @@ inline constexpr parsed_string_spec parse_advanced_string_spec(microfmt::string_
 
   return res;
 }
-RELOCO_END_UNSAFE_CODE
 
 /**
  * @brief Writes @p count copies of @p fill to the sink in bounded chunks.
@@ -243,7 +237,7 @@ public:
    * @brief Constructs the view over a string_view.
    * @param str Text to format.
    */
-  constexpr explicit as_string_view(microfmt::string_view str) noexcept : str_(str) {}
+  constexpr explicit as_string_view(microfmt::string_view str RELOCO_LIFETIMEBOUND) noexcept : str_(str) {}
 
   /**
    * @brief Returns the underlying string view.
@@ -267,7 +261,9 @@ private:
  * @param sv Text to format.
  * @return An @ref as_string_view.
  */
-[[nodiscard]] constexpr as_string_view as_string(microfmt::string_view sv) noexcept { return as_string_view{sv}; }
+[[nodiscard]] constexpr as_string_view as_string(microfmt::string_view sv RELOCO_LIFETIMEBOUND) noexcept {
+  return as_string_view{sv};
+}
 
 /**
  * @brief Wraps a `std::basic_string` for advanced string formatting.
@@ -278,7 +274,8 @@ private:
  * @return An @ref as_string_view over the string's contents.
  */
 template <typename CharT, typename Traits, typename Alloc>
-[[nodiscard]] as_string_view as_string(const std::basic_string<CharT, Traits, Alloc> &str) noexcept {
+[[nodiscard]] as_string_view
+as_string(const std::basic_string<CharT, Traits, Alloc> &str RELOCO_LIFETIMEBOUND) noexcept {
   return as_string_view{microfmt::string_view(str.data(), str.size())};
 }
 
@@ -290,12 +287,9 @@ template <typename CharT, typename Traits, typename Alloc>
  * @param str String to format, or `nullptr` (rendered as `(null)`).
  * @return An @ref as_string_view.
  */
-// low-level formatting: raw character pointers and integer width conversions bounded by the buffer sizes checked here.
-RELOCO_BEGIN_UNSAFE_CODE
-[[nodiscard]] constexpr as_string_view as_string(const char *str) noexcept {
+[[nodiscard]] constexpr as_string_view as_string(const char *str RELOCO_LIFETIMEBOUND) noexcept {
   return as_string_view{str != nullptr ? microfmt::string_view(str) : microfmt::string_view("(null)")};
 }
-RELOCO_END_UNSAFE_CODE
 
 // ============================================================================
 // Formatter for as_string_view

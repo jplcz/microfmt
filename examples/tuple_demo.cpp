@@ -12,13 +12,10 @@
 
 namespace {
 
-RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
-
 void stdout_write(void * /*context*/, microfmt::string_view text) noexcept {
   std::fwrite(text.data(), 1, text.size(), stdout);
 }
 
-RELOCO_END_UNSAFE_BUFFER_USAGE
 } // namespace
 
 int main() {

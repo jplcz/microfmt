@@ -31,8 +31,6 @@ namespace detail {
 void write_errno_string(const sink &out, int value) noexcept;
 #else
 // User-space / Host mode: Implemented using system_error or strerror_r
-// low-level formatting: raw character pointers and integer width conversions bounded by the buffer sizes checked here.
-RELOCO_BEGIN_UNSAFE_CODE
 inline void write_errno_string(const sink &out, int value) noexcept {
 #if MICROFMT_USE_SYSTEM_ERROR
   std::error_code ec(value, std::system_category());
@@ -55,9 +53,7 @@ inline void write_errno_string(const sink &out, int value) noexcept {
     std::strncpy(buf, "Unknown error", sizeof(buf));
   }
 #elif defined(_GNU_SOURCE) || defined(__GLIBC__)
-  RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
   const char *err_msg = strerror_r(value, buf, sizeof(buf));
-  RELOCO_END_UNSAFE_BUFFER_USAGE;
   if (err_msg != nullptr) {
     out.write(err_msg);
     return;
@@ -76,7 +72,6 @@ inline void write_errno_string(const sink &out, int value) noexcept {
   }
 #endif
 }
-RELOCO_END_UNSAFE_CODE
 #endif
 
 } // namespace detail

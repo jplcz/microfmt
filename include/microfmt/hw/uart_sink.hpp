@@ -34,7 +34,7 @@ public:
   using put_byte_fn_t = void (*)(void *ctx, std::uint8_t byte) noexcept;
 
   // NOLINTNEXTLINE(reloco-no-raw-pointer): opaque callback context, same contract as microfmt::sink
-  uart_sink(void *ctx, tx_ready_fn_t tx_ready, put_byte_fn_t put_byte, bool translate_crlf = true,
+  uart_sink(void *ctx RELOCO_LIFETIMEBOUND, tx_ready_fn_t tx_ready, put_byte_fn_t put_byte, bool translate_crlf = true,
             std::uint32_t max_spins = 100000) noexcept
       : ctx_(ctx), tx_ready_(tx_ready), put_byte_(put_byte), translate_crlf_(translate_crlf), max_spins_(max_spins) {}
 

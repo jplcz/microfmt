@@ -43,11 +43,7 @@ public:
       throw std::runtime_error("TX buffer overflow");
     }
 
-    RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
-
     std::cout << " -> " << std::string_view(framed_packet.data(), framed_packet.size()) << "\n";
-
-    RELOCO_END_UNSAFE_BUFFER_USAGE;
 
     // Send over TCP
     boost::asio::write(m_socket, boost::asio::buffer(framed_packet.data(), framed_packet.size()));
@@ -58,13 +54,12 @@ public:
    */
   void receive_response(microfmt::scratch_allocator &scratch) {
     scratch.reset();
-    const std::size_t payload_capacity = scratch.available();
-    char *payload_buffer = scratch.allocate<char>(payload_capacity);
-    if (payload_buffer == nullptr) {
+    const microfmt::span<char> payload_buffer = scratch.allocate<char>(scratch.available());
+    if (payload_buffer.empty()) {
       throw std::runtime_error("RX scratch buffer is empty");
     }
 
-    microfmt::gdb::gdb_streaming_decoder decoder(microfmt::span<char>(payload_buffer, payload_capacity));
+    microfmt::gdb::gdb_streaming_decoder decoder(payload_buffer);
 
     char c;
     bool in_packet = false; // Track if we are inside a $...# frame
@@ -94,11 +89,8 @@ public:
         in_packet = false; // Packet complete
 
         microfmt::string_view raw_payload = decoder.payload();
-        RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
 
         std::cout << " <- $" << std::string_view(raw_payload.data(), raw_payload.size()) << "#XX\n";
-
-        RELOCO_END_UNSAFE_BUFFER_USAGE;
 
         // Parse the response into a structured view
         microfmt::gdb::server_response_view resp_view;
@@ -145,20 +137,14 @@ private:
     case microfmt::gdb::server_response_type::stop_signal:
       std::cout << "Target Stopped. Signal: " << static_cast<int>(view.status_code) << "\n";
       if (!view.stop_reason_extra.empty()) {
-        RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
 
         std::cout << "              Extra: "
                   << std::string_view(view.stop_reason_extra.data(), view.stop_reason_extra.size()) << "\n";
-
-        RELOCO_END_UNSAFE_BUFFER_USAGE;
       }
       break;
     case microfmt::gdb::server_response_type::raw_string:
-      RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
 
       std::cout << "Data: " << std::string_view(view.text.data(), view.text.size()) << "\n";
-
-      RELOCO_END_UNSAFE_BUFFER_USAGE;
 
       break;
     default:

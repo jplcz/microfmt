@@ -347,9 +347,6 @@ struct linear_dependent_value_scanner_tag {};
 template <typename T> struct value_range_scanner_traits<linear_value_range_scanner_tag<T>, T> {
   using context_type = linear_memory_scanner_context;
 
-  // decodes raw bytes of a target address space; casts, pointers and offsets are bounded by the explicit lengths
-  // checked here.
-  RELOCO_BEGIN_UNSAFE_CODE
   static expected<memory_scan_result, address_space_error> scan(value_ref<const context_type> ctx, uintptr_t start_addr,
                                                                 size_t search_length, const T &min_val,
                                                                 const T &max_val, size_t stride) noexcept {
@@ -373,9 +370,7 @@ template <typename T> struct value_range_scanner_traits<linear_value_range_scann
       size_t search_limit = to_read - window_size;
       for (size_t offset = 0; offset <= search_limit; offset += stride) {
         T val;
-        RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
         std::memcpy(&val, ctx->scratch.data() + offset, sizeof(T));
-        RELOCO_END_UNSAFE_BUFFER_USAGE;
         if (val >= min_val && val <= max_val) {
           if (current_addr > std::numeric_limits<uintptr_t>::max() - offset) {
             return reloco::unexpected(address_space_error::invalid_address);
@@ -393,16 +388,12 @@ template <typename T> struct value_range_scanner_traits<linear_value_range_scann
     }
     return memory_scan_result{false, 0};
   }
-  RELOCO_END_UNSAFE_CODE
 };
 
 // Dependent Scanner Traits
 template <> struct dependent_value_scanner_traits<linear_dependent_value_scanner_tag> {
   using context_type = linear_memory_scanner_context;
 
-  // decodes raw bytes of a target address space; casts, pointers and offsets are bounded by the explicit lengths
-  // checked here.
-  RELOCO_BEGIN_UNSAFE_CODE
   static expected<memory_scan_result, address_space_error> scan(value_ref<const context_type> ctx, uintptr_t start_addr,
                                                                 size_t search_length, size_t window_size, size_t stride,
                                                                 dependent_predicate_fn predicate,
@@ -429,9 +420,7 @@ template <> struct dependent_value_scanner_traits<linear_dependent_value_scanner
 
       const size_t search_limit = to_read - window_size;
       for (size_t offset = 0; offset <= search_limit; offset += stride) {
-        RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
         const void *window = ctx->scratch.data() + offset;
-        RELOCO_END_UNSAFE_BUFFER_USAGE;
         if (predicate(window, user_context)) {
           if (current_addr > std::numeric_limits<uintptr_t>::max() - offset) {
             return reloco::unexpected(address_space_error::invalid_address);
@@ -449,7 +438,6 @@ template <> struct dependent_value_scanner_traits<linear_dependent_value_scanner
     }
     return memory_scan_result{false, 0};
   }
-  RELOCO_END_UNSAFE_CODE
 };
 
 } // namespace microfmt

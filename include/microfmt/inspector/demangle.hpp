@@ -25,7 +25,8 @@ public:
    * @brief Constructs a demangler over an Itanium-mangled symbol.
    * @param mangled Source symbol (must start with `_Z`).
    */
-  constexpr explicit itanium_demangler(microfmt::string_view mangled) noexcept : src_(mangled), pos_(0) {}
+  constexpr explicit itanium_demangler(microfmt::string_view mangled RELOCO_LIFETIMEBOUND) noexcept
+      : src_(mangled), pos_(0) {}
 
   /**
    * @brief Demangles the symbol into the sink.
@@ -158,9 +159,6 @@ private:
   /**
    * @brief Parses a base-10 number into @p val.
    */
-  // decodes raw bytes of a target address space; casts, pointers and offsets are bounded by the explicit lengths
-  // checked here.
-  RELOCO_BEGIN_UNSAFE_CODE
   bool parse_number(size_t &val) noexcept {
     if (eof() || peek() < '0' || peek() > '9')
       return false;
@@ -170,7 +168,6 @@ private:
     }
     return true;
   }
-  RELOCO_END_UNSAFE_CODE
 
   /**
    * @brief Parses `<encoding>`: name plus optional bare-function-type.
@@ -627,7 +624,9 @@ struct MICROFMT_API_CLASS RELOCO_POINTER demangle_view {
  * @param sym Mangled symbol.
  * @return A @ref demangle_view over the symbol.
  */
-[[nodiscard]] constexpr auto as_demangled(microfmt::string_view sym) noexcept { return demangle_view{sym}; }
+[[nodiscard]] constexpr auto as_demangled(microfmt::string_view sym RELOCO_LIFETIMEBOUND) noexcept {
+  return demangle_view{sym};
+}
 
 /**
  * @brief Formatter for @ref demangle_view.

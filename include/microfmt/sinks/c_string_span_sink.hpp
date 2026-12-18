@@ -12,7 +12,7 @@ namespace microfmt {
  * Reserves 1 byte for the trailing `\0`. Output is clamped to the buffer's
  * capacity minus 1, and is guaranteed to be null-terminated after every write.
  */
-class MICROFMT_API_CLASS RELOCO_POINTER c_string_span_sink : private detail::c_string_sink_base {
+class MICROFMT_API_CLASS RELOCO_POINTER c_string_span_sink {
 public:
   /**
    * @brief Constructs a null-terminated string sink over a @ref microfmt::span.
@@ -21,10 +21,8 @@ public:
    * all writes safely.
    */
   explicit constexpr c_string_span_sink(span<char> buf RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept
-      : detail::c_string_sink_base{buf.empty() ? nullptr : buf.data(), buf.empty() ? 0 : buf.size() - 1, 0} {
-    if (m_data != nullptr) {
-      m_data[0] = '\0';
-    }
+      : m_buf(buf) {
+    reset();
   }
 
 #if RELOCO_HAS_STD_SPAN
@@ -37,10 +35,8 @@ public:
   template <std::size_t Extent>
   explicit constexpr c_string_span_sink(
       std::span<char, Extent> buf RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept
-      : detail::c_string_sink_base{buf.empty() ? nullptr : buf.data(), buf.empty() ? 0 : buf.size() - 1, 0} {
-    if (m_data != nullptr) {
-      m_data[0] = '\0';
-    }
+      : m_buf(buf) {
+    reset();
   }
 #endif
 
@@ -50,9 +46,7 @@ public:
    * @return A lightweight @ref sink struct configured to append and
    * null-terminate.
    */
-  [[nodiscard]] sink as_sink() noexcept RELOCO_LIFETIMEBOUND {
-    return sink{this, &detail::c_string_sink_base::write_thunk};
-  }
+  [[nodiscard]] sink as_sink() & noexcept RELOCO_LIFETIMEBOUND { return sink::to<&c_string_span_sink::append>(*this); }
 
   /**
    * @brief Returns a null-terminated C string pointer.
@@ -61,7 +55,7 @@ public:
    * static string if the initial span was empty.
    */
   [[nodiscard]] constexpr const char *c_str() const noexcept RELOCO_LIFETIMEBOUND {
-    return m_data != nullptr ? m_data : "";
+    return m_buf.empty() ? "" : m_buf.data();
   }
 
   /**
@@ -71,7 +65,7 @@ public:
    * @return Non-owning view of formatted text.
    */
   [[nodiscard]] constexpr microfmt::string_view view() const noexcept RELOCO_LIFETIMEBOUND {
-    return microfmt::string_view(m_data, m_pos);
+    return microfmt::string_view(span<const char>(m_buf).first(m_pos));
   }
 
   /**
@@ -88,17 +82,23 @@ public:
    *
    * @return Maximum payload capacity (@c buf.size() - 1).
    */
-  [[nodiscard]] constexpr std::size_t max_size() const noexcept { return m_max_payload; }
+  [[nodiscard]] constexpr std::size_t max_size() const noexcept { return m_buf.empty() ? 0 : m_buf.size() - 1; }
 
   /**
    * @brief Resets the sink to an empty, null-terminated state.
    */
   RELOCO_REINITIALIZES constexpr void reset() noexcept {
     m_pos = 0;
-    if (m_data != nullptr) {
-      m_data[0] = '\0';
+    if (!m_buf.empty()) {
+      m_buf[0] = '\0';
     }
   }
+
+private:
+  void append(microfmt::string_view sv) noexcept { detail::append_terminated(m_buf, m_pos, sv); }
+
+  span<char> m_buf;
+  std::size_t m_pos{0};
 };
 
 } // namespace microfmt

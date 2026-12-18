@@ -7,8 +7,6 @@
 #include <microfmt/microfmt.hpp>
 #include <microfmt/sinks/tee_sink.hpp>
 
-RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
-
 int main() {
   microfmt::buffer_sink<32> serial;
   microfmt::buffer_sink<32> trace;
@@ -18,5 +16,3 @@ int main() {
   std::printf("serial: %.*s\ntrace:  %.*s\n", static_cast<int>(serial.size()), serial.view().data(),
               static_cast<int>(trace.size()), trace.view().data());
 }
-
-RELOCO_END_UNSAFE_BUFFER_USAGE

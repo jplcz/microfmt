@@ -41,23 +41,27 @@ struct MICROFMT_API_CLASS RELOCO_POINTER mac_view {
 // ============================================================================
 
 // From raw byte span / pointer + length
-[[nodiscard]] constexpr mac_view mac(span<const uint8_t> bytes, char separator = ':', bool uppercase = false) noexcept {
+[[nodiscard]] constexpr mac_view mac(span<const uint8_t> bytes RELOCO_LIFETIMEBOUND, char separator = ':',
+                                     bool uppercase = false) noexcept {
   return mac_view{bytes, separator, uppercase};
 }
 
 // From 6-byte C-array
-[[nodiscard]] constexpr mac_view mac(const uint8_t (&arr)[6], char separator = ':', bool uppercase = false) noexcept {
+[[nodiscard]] constexpr mac_view mac(const uint8_t (&arr RELOCO_LIFETIMEBOUND)[6], char separator = ':',
+                                     bool uppercase = false) noexcept {
   return mac_view{span<const uint8_t>(arr, 6), separator, uppercase};
 }
 
 // From 8-byte EUI-64 C-array
-[[nodiscard]] constexpr mac_view mac(const uint8_t (&arr)[8], char separator = ':', bool uppercase = false) noexcept {
+[[nodiscard]] constexpr mac_view mac(const uint8_t (&arr RELOCO_LIFETIMEBOUND)[8], char separator = ':',
+                                     bool uppercase = false) noexcept {
   return mac_view{span<const uint8_t>(arr, 8), separator, uppercase};
 }
 
 // From reloco::array or container with .data() and .size()
 template <typename ContainerT, std::enable_if_t<detail::is_mac_container<ContainerT>::value, int> = 0>
-[[nodiscard]] constexpr mac_view mac(const ContainerT &c, char separator = ':', bool uppercase = false) noexcept {
+[[nodiscard]] constexpr mac_view mac(const ContainerT &c RELOCO_LIFETIMEBOUND, char separator = ':',
+                                     bool uppercase = false) noexcept {
   return mac_view{span<const uint8_t>(c.data(), c.size()), separator, uppercase};
 }
 

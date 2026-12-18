@@ -22,7 +22,7 @@
 namespace microfmt {
 
 /** Index of a string inside a `string_pool`. Four bytes, trivially copyable; `invalid()` means "no string". */
-struct RELOCO_COPYABLE string_id {
+struct string_id {
   static constexpr uint32_t kInvalid = 0xFFFFFFFFu;
 
   uint32_t index{kInvalid};
@@ -50,7 +50,8 @@ struct RELOCO_POINTER pool_result {
  */
 class RELOCO_POINTER string_sink {
 public:
-  explicit string_sink(reloco::function_ref<void(microfmt::string_view)> append) noexcept : append_(append) {}
+  explicit string_sink(reloco::function_ref<void(microfmt::string_view)> append RELOCO_LIFETIMEBOUND) noexcept
+      : append_(append) {}
 
   void append(microfmt::string_view piece) noexcept {
     if (failure_.empty()) {
@@ -60,9 +61,9 @@ public:
   void push_back(char c) noexcept { append(microfmt::string_view(&c, 1)); }
 
   /** Rejects the literal. `message` must have static storage. The first failure wins. */
-  void fail(microfmt::string_view message) noexcept {
+  void fail(const char *RELOCO_STATIC_STR message) noexcept {
     if (failure_.empty()) {
-      failure_ = message;
+      failure_ = microfmt::string_view(message);
     }
   }
 
@@ -84,14 +85,18 @@ public:
   using decode_fn = reloco::function_ref<pool_result(microfmt::string_view, string_decoder)>;
   using view_fn = reloco::function_ref<microfmt::string_view(string_id)>;
 
-  string_pool_ref(intern_fn intern, decode_fn decode, view_fn view) noexcept
+  string_pool_ref(intern_fn intern RELOCO_LIFETIMEBOUND, decode_fn decode RELOCO_LIFETIMEBOUND,
+                  view_fn view RELOCO_LIFETIMEBOUND) noexcept
       : intern_(intern), decode_(decode), view_(view) {}
 
   /** The id of `text`, adding it when new. */
-  [[nodiscard]] pool_result intern(microfmt::string_view text) const noexcept { return intern_(text); }
+  [[nodiscard]] pool_result intern(microfmt::string_view text RELOCO_LIFETIMEBOUND) const noexcept {
+    return intern_(text);
+  }
 
   /** Runs `decoder` over `raw` and interns what it wrote. A failed decode leaves nothing in the pool. */
-  [[nodiscard]] pool_result decode(microfmt::string_view raw, string_decoder decoder) const noexcept {
+  [[nodiscard]] pool_result decode(microfmt::string_view raw RELOCO_LIFETIMEBOUND,
+                                   string_decoder decoder RELOCO_LIFETIMEBOUND) const noexcept {
     return decode_(raw, decoder);
   }
 

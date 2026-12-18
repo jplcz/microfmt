@@ -30,7 +30,7 @@
 namespace microfmt {
 
 /** The pool contents at some moment; `string_pool::rollback` returns to it. */
-struct RELOCO_COPYABLE string_pool_mark {
+struct string_pool_mark {
   size_t strings{0};
   size_t bytes{0};
 };

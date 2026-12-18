@@ -39,13 +39,14 @@ namespace microfmt::coro {
  */
 template <typename Stream, std::size_t StackSize = 256, typename... Args>
 // NOLINTNEXTLINE(reloco-noexcept): coroutine returning an awaitable; failures propagate via asio exceptions
-[[nodiscard]] boost::asio::awaitable<std::size_t> async_format_to(Stream &stream, string_view fmt, Args &&...args) {
+[[nodiscard]] boost::asio::awaitable<std::size_t>
+async_format_to(Stream &stream RELOCO_LIFETIMEBOUND, string_view fmt RELOCO_LIFETIMEBOUND, Args &&...args) {
   // Allocate a temporary buffer entirely on the coroutine frame / stack.
-  char stack_buffer[StackSize];
+  microfmt::array<char, StackSize> stack_buffer{};
 
   // Wrap it in our zero-allocation Boost.Asio mutable buffer sink; the sink
   // only borrows stack_buffer, so it must not outlive this coroutine frame.
-  asio_mutable_buffer_sink sink(boost::asio::buffer(stack_buffer));
+  asio_mutable_buffer_sink sink(boost::asio::buffer(stack_buffer.data(), stack_buffer.size()));
 
   // Perform zero-heap formatting directly into the stack buffer.
   microfmt::format_to(sink.as_sink(), fmt, std::forward<Args>(args)...);

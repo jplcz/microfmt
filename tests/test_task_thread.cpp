@@ -44,9 +44,7 @@ bool next_thread(void *ctx, microfmt::thread_info &out) noexcept {
     return false;
   }
 
-  RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
   out = sequence.threads[sequence.index++];
-  RELOCO_END_UNSAFE_BUFFER_USAGE;
 
   return true;
 }

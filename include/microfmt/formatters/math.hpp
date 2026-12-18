@@ -27,7 +27,7 @@ template <typename T> struct vec3_view {
   T values[3];
 };
 
-template <typename T, size_t N> [[nodiscard]] constexpr auto vec(const T (&arr)[N]) noexcept {
+template <typename T, size_t N> [[nodiscard]] constexpr auto vec(const T (&arr RELOCO_LIFETIMEBOUND)[N]) noexcept {
   return vec_view<T, N>{span<const T>(arr, N)};
 }
 
@@ -69,9 +69,7 @@ template <typename T> struct formatter<vec3_view<T>> {
     for (size_t i = 0; i < 3; ++i) {
       if (i > 0)
         out.write(", ");
-      RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
       elem_fmt.format(v.values[i], out);
-      RELOCO_END_UNSAFE_BUFFER_USAGE;
     }
     out.put('>');
   }
@@ -85,7 +83,8 @@ template <typename T, size_t Rows, size_t Cols> struct matrix_view {
   span<const T> data; // Contiguous row-major storage (Rows * Cols)
 };
 
-template <typename T, size_t Rows, size_t Cols> [[nodiscard]] constexpr auto mat(const T (&arr)[Rows * Cols]) noexcept {
+template <typename T, size_t Rows, size_t Cols>
+[[nodiscard]] constexpr auto mat(const T (&arr RELOCO_LIFETIMEBOUND)[Rows * Cols]) noexcept {
   return matrix_view<T, Rows, Cols>{span<const T>(arr, Rows * Cols)};
 }
 

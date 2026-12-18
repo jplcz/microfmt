@@ -41,7 +41,7 @@ public:
    * @param scratch Reusable chunk-read buffer.
    * @param max_limit Maximum characters to render.
    */
-  constexpr foreign_string_view(uintptr_t addr, address_space_ref space,
+  constexpr foreign_string_view(uintptr_t addr, address_space_ref space RELOCO_LIFETIMEBOUND,
                                 span<char> scratch RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS,
                                 size_t max_limit = 4096) noexcept
       : addr_(addr), space_(space), scratch_(scratch), max_limit_(max_limit) {}

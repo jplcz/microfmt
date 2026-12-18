@@ -25,7 +25,6 @@ inline void format_boost_address_v6(const boost::asio::ip::address_v6 &address, 
   const auto bytes = address.to_bytes();
   // NOLINTNEXTLINE(reloco-no-c-array): fixed-size buffer/table for span APIs
   uint16_t words[8]{};
-  RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
   for (std::size_t index = 0; index < 8; ++index) {
     // NOLINTNEXTLINE(reloco-checked-operator): std::array indices below 16 by loop bound
     const unsigned high = bytes[index * 2];
@@ -64,7 +63,6 @@ inline void format_boost_address_v6(const boost::asio::ip::address_v6 &address, 
     detail::format_unsigned<detail::radix::hex>(out, words[index], false, 0);
     ++index;
   }
-  RELOCO_END_UNSAFE_BUFFER_USAGE;
 
   if (address.scope_id() != 0) {
     out.put('%');

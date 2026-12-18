@@ -29,23 +29,19 @@ namespace detail {
 /** Views a vector's elements; unlike `data()`, this is valid while the vector is empty. */
 template <class T, class Vector>
 [[nodiscard]] reloco::span<const T> view_of(const Vector &v RELOCO_LIFETIMEBOUND) noexcept {
-  RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
   return reloco::span<const T>(v.unsafe_data(), v.size());
-  RELOCO_END_UNSAFE_BUFFER_USAGE;
 }
 
 /** Views a character vector as text; valid while the vector is empty. */
 template <class Vector>
 [[nodiscard]] microfmt::string_view string_view_of(const Vector &chars RELOCO_LIFETIMEBOUND) noexcept {
-  RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
   return microfmt::string_view(chars.unsafe_data(), chars.size());
-  RELOCO_END_UNSAFE_BUFFER_USAGE;
 }
 
 } // namespace detail
 
 /** A precedence level of one `operator_table`. Levels are ordered; the numbers behind them are not public. */
-struct RELOCO_COPYABLE level {
+struct level {
   static constexpr uint16_t kInvalid = 0xFFFFu;
 
   uint16_t id{kInvalid};
@@ -238,21 +234,21 @@ private:
 
   enum class op_category : uint8_t { binary, prefix, postfix, mixfix };
 
-  struct RELOCO_COPYABLE span_ref {
+  struct span_ref {
     uint32_t offset{0};
     uint32_t length{0};
   };
-  struct RELOCO_COPYABLE entry {
+  struct entry {
     span_ref text{};
     op_category category{op_category::binary};
     uint16_t level_id{0};
     assoc associativity{assoc::left};
   };
-  struct RELOCO_COPYABLE level_info {
+  struct level_info {
     bool numeric{false};
     uint8_t number{0};
   };
-  struct RELOCO_COPYABLE ternary_slot {
+  struct ternary_slot {
     bool enabled{false};
     span_ref question{};
     span_ref colon{};

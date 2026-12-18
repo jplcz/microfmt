@@ -81,7 +81,6 @@ TEST(PointerTest, FormatsTypedPointersAndAllNullRepresentations) {
 }
 
 TEST(PointerTest, FormatsPointerRangesFromBeginEndAndCount) {
-  RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
 
   microfmt::buffer_sink<128> output;
   const std::array<int, 3> values{{7, 42, -1}};
@@ -92,11 +91,9 @@ TEST(PointerTest, FormatsPointerRangesFromBeginEndAndCount) {
   output.reset();
   microfmt::format_to(output.as_sink(), "{}", microfmt::raw_range(values.data() + 1, size_t{2}));
   EXPECT_EQ(output.view(), "[42, -1]");
-  RELOCO_END_UNSAFE_BUFFER_USAGE;
 }
 
 TEST(PointerTest, FormatsEmptyAndNullPointerRanges) {
-  RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
 
   microfmt::buffer_sink<64> output;
   const int values[] = {1, 2};
@@ -117,8 +114,6 @@ TEST(PointerTest, FormatsEmptyAndNullPointerRanges) {
   EXPECT_EQ(reversed.size(), 0U);
   microfmt::format_to(output.as_sink(), "{}", reversed);
   EXPECT_EQ(output.view(), "[]");
-
-  RELOCO_END_UNSAFE_BUFFER_USAGE;
 }
 
 TEST(PointerTest, ForwardsRangeSpecifiersAndSelectsDelimiters) {

@@ -304,9 +304,7 @@ template <> struct sink_provider_traits<span_sink_provider_tag> {
     const size_t avail = (ctx->pos < ctx->buffer.size()) ? (ctx->buffer.size() - ctx->pos) : 0;
     const size_t n = std::min(sv.size(), avail);
     if (n > 0) {
-      RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
       std::copy_n(sv.data(), n, ctx->buffer.data() + ctx->pos);
-      RELOCO_END_UNSAFE_BUFFER_USAGE;
       ctx->pos += n;
     }
   }

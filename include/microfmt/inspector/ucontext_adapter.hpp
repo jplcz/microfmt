@@ -462,11 +462,8 @@ inline bool ucontext_read_register(const void *ctx, address_space_ref, uint32_t 
 
   if (!found)
     return false;
-  RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
 
   std::memcpy(out_value, &value, value_size);
-
-  RELOCO_END_UNSAFE_BUFFER_USAGE;
 
   return true;
 }
@@ -490,12 +487,9 @@ inline bool ucontext_write_register(void *ctx, address_space_ref, uint32_t dwarf
     return false;
 
   uint64_t value = 0;
-  RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
 
   std::memcpy(&value, in_value, value_size);
   auto &uc = *static_cast<ucontext_t *>(ctx);
-
-  RELOCO_END_UNSAFE_BUFFER_USAGE;
 
   bool found = false;
 
@@ -920,7 +914,8 @@ namespace microfmt {
  * @param scratch Reusable scratch buffer forwarded to the returned ref.
  */
 [[nodiscard]] inline register_context_ref
-make_ucontext_register_context_ref(const ucontext_t &uctx RELOCO_LIFETIMEBOUND, address_space_ref space,
+make_ucontext_register_context_ref(const ucontext_t &uctx RELOCO_LIFETIMEBOUND,
+                                   address_space_ref space RELOCO_LIFETIMEBOUND,
                                    span<std::byte> scratch RELOCO_LIFETIMEBOUND) noexcept {
   return make_read_only_register_context_ref<&detail::ucontext_read_register>(uctx, space, scratch);
 }
@@ -942,7 +937,8 @@ make_ucontext_register_context_ref(const ucontext_t &uctx RELOCO_LIFETIMEBOUND, 
  * @param scratch Reusable scratch buffer forwarded to the returned ref.
  */
 [[nodiscard]] inline register_context_ref
-make_mutable_ucontext_register_context_ref(ucontext_t &uctx RELOCO_LIFETIMEBOUND, address_space_ref space,
+make_mutable_ucontext_register_context_ref(ucontext_t &uctx RELOCO_LIFETIMEBOUND,
+                                           address_space_ref space RELOCO_LIFETIMEBOUND,
                                            span<std::byte> scratch RELOCO_LIFETIMEBOUND) noexcept {
   return make_register_context_ref<&detail::ucontext_read_register, &detail::ucontext_write_register>(uctx, space,
                                                                                                       scratch);

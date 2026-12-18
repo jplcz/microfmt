@@ -95,13 +95,15 @@ template <> struct scanner<reloco::string> {
 };
 
 /** @brief Scan target that reads a `T` through `reloco::from_str<T>`; create it with `via_from_str`. */
-template <typename T> struct from_str_ref : scan_wrapper {
+template <typename T> struct RELOCO_POINTER from_str_ref : scan_wrapper {
   T *target;
-  explicit from_str_ref(T &value) noexcept : target(&value) {}
+  explicit from_str_ref(T &value RELOCO_LIFETIMEBOUND) noexcept : target(&value) {}
 };
 
 /** @brief Wraps @p value so `scan(text, "{}", via_from_str(value))` parses it with `reloco::from_str<T>`. */
-template <typename T> [[nodiscard]] from_str_ref<T> via_from_str(T &value) noexcept { return from_str_ref<T>(value); }
+template <typename T> [[nodiscard]] from_str_ref<T> via_from_str(T &value RELOCO_LIFETIMEBOUND) noexcept {
+  return from_str_ref<T>(value);
+}
 
 template <typename T> struct scanner<from_str_ref<T>> {
   constexpr void parse(format_parse_context &) noexcept {}

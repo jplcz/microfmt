@@ -20,7 +20,6 @@ template <> struct microfmt::memory_classifier_traits<demo_classifier_tag> {
 
   static bool classify_address(microfmt::value_ref<const context_type> context, uintptr_t virtual_address,
                                microfmt::memory_region_info &info) noexcept {
-    RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
 
     for (size_t i = 0; i < context->region_count; ++i) {
       if (context->regions[i].contains(virtual_address)) {
@@ -28,7 +27,6 @@ template <> struct microfmt::memory_classifier_traits<demo_classifier_tag> {
         return true;
       }
     }
-    RELOCO_END_UNSAFE_BUFFER_USAGE;
     return false;
   }
 };

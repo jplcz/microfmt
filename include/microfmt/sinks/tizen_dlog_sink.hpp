@@ -31,7 +31,6 @@ enum log_priority {
   DLOG_FATAL,
   DLOG_SILENT
 };
-RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
 // NOLINTBEGIN(reloco-noexcept, reloco-narrowing-flow, reloco-no-c-array): host stub mirroring the C variadic dlog API
 inline int dlog_print(log_priority prio, const char *tag, const char *fmt, ...) noexcept {
   std::fprintf(stdout, "[%d] %s: ", static_cast<int>(prio), tag);
@@ -43,7 +42,6 @@ inline int dlog_print(log_priority prio, const char *tag, const char *fmt, ...) 
   return result;
 }
 // NOLINTEND(reloco-noexcept, reloco-narrowing-flow, reloco-no-c-array)
-RELOCO_END_UNSAFE_BUFFER_USAGE
 #endif
 
 namespace microfmt::log {

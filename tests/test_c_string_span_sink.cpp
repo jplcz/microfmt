@@ -6,8 +6,6 @@
 namespace microfmt {
 namespace testing {
 
-RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
-
 TEST(CStringSpanSinkTest, BasicWrite) {
   char buffer[16];
   c_string_span_sink sink{reloco::span<char>(buffer)};
@@ -121,8 +119,6 @@ TEST(CStringSpanSinkTest, StdSpanConstructor) {
   EXPECT_STREQ(sink.c_str(), "std");
 }
 #endif
-
-RELOCO_END_UNSAFE_BUFFER_USAGE
 
 } // namespace testing
 } // namespace microfmt

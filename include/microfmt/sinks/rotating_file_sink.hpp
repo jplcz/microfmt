@@ -57,7 +57,6 @@ struct rotating_file_ops {
 #if !defined(_WIN32)
 namespace detail {
 // bridges to the POSIX C APIs, which take raw pointers.
-RELOCO_BEGIN_UNSAFE_CODE
 inline int rotating_posix_open(const char *path) noexcept {
   return ::open(path, O_WRONLY | O_APPEND | O_CREAT | O_CLOEXEC, 0644);
 }
@@ -70,7 +69,6 @@ inline std::size_t rotating_posix_size(int fd) noexcept {
 inline std::ptrdiff_t rotating_posix_write(int fd, string_view data) noexcept {
   return static_cast<std::ptrdiff_t>(::write(fd, data.data(), data.size()));
 }
-RELOCO_END_UNSAFE_CODE
 } // namespace detail
 
 /** @brief The real POSIX file operations. */

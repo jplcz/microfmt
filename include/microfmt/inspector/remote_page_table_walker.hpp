@@ -39,7 +39,7 @@ enum class remote_page_table_entry_kind : uint8_t {
 /**
  * @brief Architecture callback output for one decoded entry.
  */
-struct MICROFMT_API_CLASS RELOCO_COPYABLE remote_page_table_decoded_entry {
+struct MICROFMT_API_CLASS remote_page_table_decoded_entry {
   remote_page_table_entry_kind kind{remote_page_table_entry_kind::invalid};
   uintptr_t output_address{0};
   size_t page_size{0};
@@ -103,7 +103,7 @@ private:
 /**
  * @brief One recorded level from a remote page-table walk.
  */
-struct MICROFMT_API_CLASS RELOCO_COPYABLE remote_page_table_walk_step {
+struct MICROFMT_API_CLASS remote_page_table_walk_step {
   size_t level{0};
   uintptr_t table_address{0};
   uintptr_t entry_address{0};
@@ -116,7 +116,8 @@ struct MICROFMT_API_CLASS RELOCO_COPYABLE remote_page_table_walk_step {
  */
 class MICROFMT_API_CLASS RELOCO_POINTER remote_page_table_walk_trace {
 public:
-  constexpr explicit remote_page_table_walk_trace(span<remote_page_table_walk_step> storage) noexcept
+  constexpr explicit remote_page_table_walk_trace(
+      span<remote_page_table_walk_step> storage RELOCO_LIFETIMEBOUND) noexcept
       : storage_(storage) {}
 
   template <size_t N>
@@ -186,7 +187,8 @@ struct MICROFMT_API_CLASS remote_page_table_walk_result {
  */
 class MICROFMT_API_CLASS remote_page_table_walker {
 public:
-  constexpr remote_page_table_walker(address_space_ref physical_space, remote_page_table_layout_ref layout) noexcept
+  constexpr remote_page_table_walker(address_space_ref physical_space RELOCO_LIFETIMEBOUND,
+                                     remote_page_table_layout_ref layout RELOCO_LIFETIMEBOUND) noexcept
       : physical_space_(physical_space), layout_(layout) {}
 
   /**

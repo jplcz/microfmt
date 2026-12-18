@@ -40,9 +40,7 @@ template <typename Range> constexpr auto join_bounds(const Range &range) noexcep
     using Deref = std::remove_cv_t<std::remove_reference_t<decltype(*begin(range))>>;
     if constexpr (std::is_same_v<Elem, Deref>) {
       const Elem *first = std::data(range);
-      RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
       const Elem *last = first + std::size(range);
-      RELOCO_END_UNSAFE_BUFFER_USAGE;
       return std::pair<const Elem *, const Elem *>{first, last};
     } else {
       return std::pair{begin(range), end(range)};
@@ -69,8 +67,6 @@ template <size_t N> struct fixed_string {
   char buf[N + 1]{};
   size_t size{N};
 
-  RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
-
   // Implicit on purpose: a string literal must convert to the class-type NTTP (`join_as<", ">(r)`).
   constexpr fixed_string(const char (&str)[N + 1]) noexcept { // NOLINT(reloco-explicit-conversion)
     for (size_t i = 0; i < N; ++i) {
@@ -78,8 +74,6 @@ template <size_t N> struct fixed_string {
     }
     buf[N] = '\0';
   }
-
-  RELOCO_END_UNSAFE_BUFFER_USAGE
 
   [[nodiscard]] constexpr microfmt::string_view view() const & noexcept RELOCO_LIFETIMEBOUND {
     return microfmt::string_view(buf, N);
@@ -123,13 +117,15 @@ struct join_as_view {
 // Standard join view
 template <typename It, typename Sentinel,
           std::enable_if_t<!std::is_convertible_v<Sentinel, microfmt::string_view>, int> = 0>
-[[nodiscard]] constexpr auto join(It first, Sentinel last, microfmt::string_view delimiter = ", ") noexcept {
+[[nodiscard]] constexpr auto join(It first, Sentinel last,
+                                  microfmt::string_view delimiter RELOCO_LIFETIMEBOUND = ", ") noexcept {
   const auto [b, e] = detail::join_bounds(first, last);
   return join_view<std::remove_cv_t<decltype(b)>, std::remove_cv_t<decltype(e)>>{b, e, delimiter};
 }
 
 template <typename Range, std::enable_if_t<detail::is_range<Range>::value, int> = 0>
-[[nodiscard]] constexpr auto join(const Range &range, microfmt::string_view delimiter = ", ") noexcept {
+[[nodiscard]] constexpr auto join(const Range &range,
+                                  microfmt::string_view delimiter RELOCO_LIFETIMEBOUND = ", ") noexcept {
   const auto [b, e] = detail::join_bounds(range);
   return join_view<std::remove_cv_t<decltype(b)>, std::remove_cv_t<decltype(e)>>{b, e, delimiter};
 }
@@ -178,7 +174,6 @@ template <typename It, typename Sentinel> struct formatter<join_view<It, Sentine
     element_fmt.parse(elem_ctx);
 
     bool is_first = true;
-    RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
 
     for (auto it = jv.first; it != jv.last; ++it) {
       if (!is_first) {
@@ -187,7 +182,6 @@ template <typename It, typename Sentinel> struct formatter<join_view<It, Sentine
       is_first = false;
       element_fmt.format(*it, out);
     }
-    RELOCO_END_UNSAFE_BUFFER_USAGE;
   }
 };
 
@@ -213,7 +207,6 @@ struct formatter<join_as_view<It, Sentinel, Delim, ElemSpec>> {
     element_fmt.parse(elem_ctx);
 
     bool is_first = true;
-    RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
 
     for (auto it = jv.first; it != jv.last; ++it) {
       if (!is_first) {
@@ -222,8 +215,6 @@ struct formatter<join_as_view<It, Sentinel, Delim, ElemSpec>> {
       is_first = false;
       element_fmt.format(*it, out);
     }
-
-    RELOCO_END_UNSAFE_BUFFER_USAGE;
   }
 };
 #endif

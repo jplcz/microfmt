@@ -37,7 +37,8 @@ template <typename T> [[nodiscard]] constexpr auto repeat(T value, size_t count)
 
 /** Create a view that repeats @p value @p count times, joined by @p separator. */
 template <typename T>
-[[nodiscard]] constexpr auto repeat(T value, size_t count, microfmt::string_view separator) noexcept {
+[[nodiscard]] constexpr auto repeat(T value, size_t count,
+                                    microfmt::string_view separator RELOCO_LIFETIMEBOUND) noexcept {
   return repeated_view<std::decay_t<T>>{std::move(value), count, separator};
 }
 

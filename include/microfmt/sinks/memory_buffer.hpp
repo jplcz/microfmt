@@ -5,8 +5,6 @@
 
 namespace microfmt {
 
-RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
-
 namespace detail {
 
 /**
@@ -16,7 +14,7 @@ namespace detail {
  * avoid template bloat. Functions can accept a reference to this base
  * class to operate on buffers of any inline capacity.
  */
-class MICROFMT_API_CLASS RELOCO_POINTER memory_buffer_base {
+class MICROFMT_API_CLASS RELOCO_OWNER memory_buffer_base {
 public:
   using value_type = char;
   using size_type = std::size_t;
@@ -67,12 +65,11 @@ public:
   [[nodiscard]] constexpr size_type capacity() const noexcept { return m_capacity; }
   [[nodiscard]] constexpr bool empty() const noexcept { return m_size == 0; }
 
-  RELOCO_CHECKED [[nodiscard]] constexpr reference operator[](size_type pos) & noexcept RELOCO_LIFETIMEBOUND {
+  [[nodiscard]] constexpr reference operator[](size_type pos) & noexcept RELOCO_LIFETIMEBOUND {
     RELOCO_ASSERT(pos < size(), "Index out of bounds");
     return m_data[pos];
   }
-  RELOCO_CHECKED [[nodiscard]] constexpr const_reference
-  operator[](size_type pos) const & noexcept RELOCO_LIFETIMEBOUND {
+  [[nodiscard]] constexpr const_reference operator[](size_type pos) const & noexcept RELOCO_LIFETIMEBOUND {
     RELOCO_ASSERT(pos < size(), "Index out of bounds");
     return m_data[pos];
   }
@@ -111,13 +108,15 @@ protected:
   /**
    * @brief Initializes the buffer state using the derived class's stack storage.
    */
-  constexpr memory_buffer_base(reloco::allocator_ref alloc, char *inline_buf, std::size_t inline_cap) noexcept
+  constexpr memory_buffer_base(reloco::allocator_ref alloc RELOCO_LIFETIMEBOUND, char *inline_buf RELOCO_LIFETIMEBOUND,
+                               std::size_t inline_cap) noexcept
       : m_alloc(alloc), m_data(inline_buf), m_inline_ptr(inline_buf), m_size(0), m_capacity(inline_cap) {}
 
   /**
    * @brief Move-constructs from another buffer base, resolving inline pointers.
    */
-  constexpr memory_buffer_base(memory_buffer_base &&other, char *new_inline_ptr, std::size_t inline_cap) noexcept
+  constexpr memory_buffer_base(memory_buffer_base &&other, char *new_inline_ptr RELOCO_LIFETIMEBOUND,
+                               std::size_t inline_cap) noexcept
       : m_alloc(other.m_alloc), m_data(other.m_data == other.m_inline_ptr ? new_inline_ptr : other.m_data),
         m_inline_ptr(new_inline_ptr), m_size(other.m_size), m_capacity(other.m_capacity) {
 
@@ -228,8 +227,6 @@ private:
 
 } // namespace detail
 
-RELOCO_END_UNSAFE_BUFFER_USAGE
-
 /**
  * @brief A dynamically growing buffer with inline stack storage.
  *
@@ -240,7 +237,7 @@ RELOCO_END_UNSAFE_BUFFER_USAGE
  */
 template <std::size_t InlineCapacity = 512> class memory_buffer : public detail::memory_buffer_base {
 public:
-  explicit constexpr memory_buffer(reloco::allocator_ref alloc) noexcept
+  explicit constexpr memory_buffer(reloco::allocator_ref alloc RELOCO_LIFETIMEBOUND) noexcept
       : detail::memory_buffer_base(alloc, m_inline, InlineCapacity) {}
 
   constexpr memory_buffer() noexcept : memory_buffer(reloco::default_allocator()) {}
@@ -260,7 +257,8 @@ public:
   }
 
 private:
-  // NOLINTNEXTLINE(reloco-no-c-array): raw inline storage handed to the base as a pointer
+  RELOCO_UNSAFE("raw inline storage: the base reads bytes [0, size) of it only after writing them, and only while "
+                "its data pointer points here")
   alignas(void *) char m_inline[InlineCapacity];
 };
 

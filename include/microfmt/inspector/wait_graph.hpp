@@ -97,7 +97,8 @@ class thread_wait_hook;
 class MICROFMT_API_CLASS wait_object_hook {
 public:
   constexpr wait_object_hook() noexcept = default;
-  constexpr explicit wait_object_hook(wait_object_kind object_kind, reloco::string_view object_name = {},
+  constexpr explicit wait_object_hook(wait_object_kind object_kind,
+                                      reloco::string_view object_name RELOCO_LIFETIMEBOUND = {},
                                       uintptr_t object_id = 0) noexcept
       : kind(object_kind), name(object_name), id(object_id) {}
 
@@ -112,7 +113,7 @@ public:
 class MICROFMT_API_CLASS thread_wait_hook {
 public:
   constexpr thread_wait_hook() noexcept = default;
-  constexpr explicit thread_wait_hook(reloco::string_view thread_name, int32_t priority = 0,
+  constexpr explicit thread_wait_hook(reloco::string_view thread_name RELOCO_LIFETIMEBOUND, int32_t priority = 0,
                                       uintptr_t thread_id = 0) noexcept
       : name(thread_name), id(thread_id), base_priority(priority), effective_priority(priority) {}
 
@@ -195,7 +196,8 @@ template <typename Traits> using object_t = typename Traits::object_type;
 
 /** @brief The next thread along the chain: the owner of what @p t waits on (null where the chain ends). */
 template <typename Traits>
-[[nodiscard]] value_ptr<const thread_t<Traits>> next(value_ptr<const thread_t<Traits>> t) noexcept {
+[[nodiscard]] value_ptr<const thread_t<Traits>>
+next(value_ptr<const thread_t<Traits>> t) noexcept {
   if (!t) {
     return nullptr;
   }
@@ -228,9 +230,7 @@ template <typename Tr> using object_id_t = decltype(Tr::object_id(std::declval<c
 
 /** @brief An object's address, for printing objects that have neither name nor id. */
 template <typename T> [[nodiscard]] uintptr_t address_of(const T &object) noexcept {
-  RELOCO_BEGIN_UNSAFE_CODE
   return reinterpret_cast<uintptr_t>(std::addressof(object));
-  RELOCO_END_UNSAFE_CODE
 }
 
 /** @brief A name if there is one, else the id, else the address. */
@@ -421,7 +421,7 @@ struct MICROFMT_API_CLASS wait_graph_summary {
 };
 
 /** @brief Formats a thread's wait chain (see `formatter<wait_chain_view>`). */
-template <typename Thread, typename Traits = wait_graph_traits<Thread>> struct wait_chain_view {
+template <typename Thread, typename Traits = wait_graph_traits<Thread>> struct RELOCO_POINTER wait_chain_view {
   constexpr explicit wait_chain_view(const Thread &thread_ref RELOCO_LIFETIMEBOUND,
                                      const wait_analysis_options &analysis = {}) noexcept
       : thread(std::addressof(thread_ref)), options(analysis) {}

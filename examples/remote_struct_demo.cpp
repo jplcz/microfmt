@@ -6,8 +6,6 @@
 #include <microfmt/microfmt.hpp>
 #include <microfmt/sinks/stdio.hpp>
 
-RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
-
 struct RemoteProcessInfo {
   uint32_t pid;
   microfmt::string32_ptr name;
@@ -102,5 +100,3 @@ int main() {
 
   return 0;
 }
-
-RELOCO_END_UNSAFE_BUFFER_USAGE

@@ -28,9 +28,7 @@ bool next_property(void *ctx, microfmt::property_entry &out) noexcept {
   if (state.index >= state.size) {
     return false;
   }
-  RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
   out = state.entries[state.index++];
-  RELOCO_END_UNSAFE_BUFFER_USAGE;
   return true;
 }
 

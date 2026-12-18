@@ -23,9 +23,6 @@ inline void emit_hex_bytes(sink target, span<const uint8_t> data) noexcept {
   }
 }
 
-// decodes raw bytes of a target address space; casts, pointers and offsets are bounded by the explicit lengths checked
-// here.
-RELOCO_BEGIN_UNSAFE_CODE
 inline void emit_escaped_binary(sink target, span<const uint8_t> data) noexcept {
   for (uint8_t b : data) {
     if (b == '#' || b == '$' || b == '}' || b == '*') {
@@ -36,7 +33,6 @@ inline void emit_escaped_binary(sink target, span<const uint8_t> data) noexcept 
     }
   }
 }
-RELOCO_END_UNSAFE_CODE
 
 inline void write_thread_id(sink target, uint64_t tid) noexcept {
   if (tid == static_cast<uint64_t>(-1)) {
@@ -214,9 +210,6 @@ public:
   /**
    * @brief Formats a GDB response payload into a sink.
    */
-  // decodes raw bytes of a target address space; casts, pointers and offsets are bounded by the explicit lengths
-  // checked here.
-  RELOCO_BEGIN_UNSAFE_CODE
   static void encode(sink target, server_response_type type, const server_response_view &view) noexcept {
     switch (type) {
     case server_response_type::empty:
@@ -276,7 +269,6 @@ public:
       break;
     }
   }
-  RELOCO_END_UNSAFE_CODE
 };
 
 } // namespace microfmt::gdb

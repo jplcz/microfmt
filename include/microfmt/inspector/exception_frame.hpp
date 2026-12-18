@@ -301,7 +301,8 @@ public:
    * @param decoder Trap-frame decoder driving the iteration.
    * @param initial_trap_frame_addr Address of the first trap frame.
    */
-  constexpr exception_frame_iterator(exception_frame_ref decoder, uintptr_t initial_trap_frame_addr) noexcept
+  constexpr exception_frame_iterator(exception_frame_ref decoder RELOCO_LIFETIMEBOUND,
+                                     uintptr_t initial_trap_frame_addr) noexcept
       : decoder_(decoder), raw_frame_addr_(initial_trap_frame_addr), is_valid_(initial_trap_frame_addr != 0) {
     if (is_valid_) {
       load_current();
@@ -312,17 +313,13 @@ public:
    * @brief Returns the current decoded trap context.
    * @return Reference to the current @ref trap_context.
    */
-  [[nodiscard]] RELOCO_CHECKED constexpr const trap_context &operator*() const & noexcept RELOCO_LIFETIMEBOUND {
-    return current_;
-  }
+  [[nodiscard]] constexpr const trap_context &operator*() const & noexcept RELOCO_LIFETIMEBOUND { return current_; }
   const trap_context &operator*() const && = delete;
   /**
    * @brief Returns the current decoded trap context.
    * @return Pointer to the current @ref trap_context.
    */
-  [[nodiscard]] RELOCO_CHECKED constexpr const trap_context *operator->() const & noexcept RELOCO_LIFETIMEBOUND {
-    return &current_;
-  }
+  [[nodiscard]] constexpr const trap_context *operator->() const & noexcept RELOCO_LIFETIMEBOUND { return &current_; }
   const trap_context *operator->() const && = delete;
 
   /**
@@ -419,7 +416,8 @@ public:
    * @param resolver Symbol resolver for PCs.
    * @param symbol_context Caller-owned symbol-resolution scratch and state.
    */
-  constexpr remote_trap_view(const trap_context &trap, exception_frame_ref decoder, symbol_resolver_ref resolver,
+  constexpr remote_trap_view(const trap_context &trap, exception_frame_ref decoder RELOCO_LIFETIMEBOUND,
+                             symbol_resolver_ref resolver RELOCO_LIFETIMEBOUND,
                              symbol_resolution_context &symbol_context RELOCO_LIFETIMEBOUND) noexcept
       : trap_(trap), decoder_(decoder), resolver_(resolver), symbol_context_(&symbol_context) {}
 

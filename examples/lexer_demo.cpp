@@ -27,9 +27,5 @@ int main() {
   constexpr microfmt::string_view sql_source = "SELECT 'it''s' FROM t WHERE a <> 1; -- done";
   microfmt::format_to(out.as_sink(), "{}\n", microfmt::highlight(sql_source, microfmt::rules::sql));
 
-  RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
-
   std::printf("%.*s", static_cast<int>(out.view().size()), out.view().data());
-
-  RELOCO_END_UNSAFE_BUFFER_USAGE;
 }

@@ -95,9 +95,5 @@ int main() {
     microfmt::format_to(out.as_sink(), "{}\n", microfmt::report(stored[i], source));
   }
 
-  RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
-
   std::printf("%.*s", static_cast<int>(out.view().size()), out.view().data());
-
-  RELOCO_END_UNSAFE_BUFFER_USAGE;
 }

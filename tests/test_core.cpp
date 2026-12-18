@@ -17,8 +17,6 @@
 #include <type_traits>
 #include <typeinfo>
 
-RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
-
 TEST(CoreBintime, FormatsPicosecondPrecisionWithoutWideIntegers) {
   struct binary_time {
     int64_t sec;
@@ -956,8 +954,8 @@ TEST(FormatArgsTest, ZeroArguments) {
   auto args_store = microfmt::make_format_args();
   microfmt::format_args view = args_store;
 
-  EXPECT_TRUE(view.ptrs.empty());
-  EXPECT_TRUE(view.fns.empty());
+  EXPECT_TRUE(view.empty());
+  EXPECT_TRUE(view.empty());
 
   std::string result = vformat_args_as<std::string>("No arguments here", view);
   EXPECT_EQ(result, "No arguments here");
@@ -970,8 +968,8 @@ TEST(FormatArgsTest, MultipleArguments) {
 
   microfmt::format_args view = args_store;
 
-  EXPECT_EQ(view.ptrs.size(), 2);
-  EXPECT_EQ(view.fns.size(), 2);
+  EXPECT_EQ(view.size(), 2);
+  EXPECT_EQ(view.size(), 2);
 
   std::string result = microfmt::vformat_args_as<std::string>("Error {}: {}", view);
   EXPECT_EQ(result, "Error 404: Not Found");
@@ -1018,8 +1016,6 @@ TEST(FormatArgsTest, NonTemplatedBoundary) {
 
   EXPECT_EQ(log_msg, "System Engine is Online");
 }
-
-RELOCO_END_UNSAFE_BUFFER_USAGE
 
 TEST(CoreIntegers, BinaryTypeFlagOrderAndWideWidths) {
   {

@@ -102,7 +102,8 @@ struct MICROFMT_API_CLASS RELOCO_POINTER symbol_resolution_context {
       : scratch(string_scratch) {}
 
   template <size_t N>
-  constexpr explicit symbol_resolution_context(char (&string_scratch)[N]) noexcept : scratch(string_scratch, N) {}
+  constexpr explicit symbol_resolution_context(char (&string_scratch RELOCO_LIFETIMEBOUND)[N]) noexcept
+      : scratch(string_scratch, N) {}
 
   span<char> scratch{};
   raw_resolved_symbol raw{};
@@ -338,7 +339,7 @@ public:
    * @param context Caller-owned symbol-resolution temporaries.
    * @param demangle When `true`, demangle Itanium symbol names.
    */
-  constexpr remote_symbol_view(uintptr_t addr, symbol_resolver_ref resolver,
+  constexpr remote_symbol_view(uintptr_t addr, symbol_resolver_ref resolver RELOCO_LIFETIMEBOUND,
                                symbol_resolution_context &context RELOCO_LIFETIMEBOUND, bool demangle = true) noexcept
       : addr_(addr), resolver_(resolver), context_(&context), demangle_(demangle) {}
 
@@ -457,8 +458,9 @@ template <> struct formatter<remote_symbol_view> {
  * @param demangle When `true`, demangle Itanium symbol names.
  * @return A configured @ref remote_symbol_view.
  */
-[[nodiscard]] constexpr auto make_remote_symbol(uintptr_t addr, symbol_resolver_ref resolver,
-                                                symbol_resolution_context &context, bool demangle = true) noexcept {
+[[nodiscard]] constexpr auto make_remote_symbol(uintptr_t addr, symbol_resolver_ref resolver RELOCO_LIFETIMEBOUND,
+                                                symbol_resolution_context &context RELOCO_LIFETIMEBOUND,
+                                                bool demangle = true) noexcept {
   return remote_symbol_view(addr, resolver, context, demangle);
 }
 

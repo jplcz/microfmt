@@ -111,25 +111,19 @@ constexpr engineering_scaled scale_engineering(double value, uint8_t precision) 
 }
 
 // floating-point output goes through the printf-backed float formatter of floating.hpp.
-RELOCO_BEGIN_UNSAFE_CODE
 inline void write_fixed(const sink &out, double value, uint8_t precision) noexcept {
   parsed_float_spec spec{};
   spec.type = 'f';
   spec.precision = precision > 15 ? 15 : precision;
-  RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
   format_float_via_printf<double>(value, spec, out);
-  RELOCO_END_UNSAFE_BUFFER_USAGE;
 }
 
 inline void write_general(const sink &out, double value, char type, int precision) noexcept {
   parsed_float_spec spec{};
   spec.type = type;
   spec.precision = precision;
-  RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
   format_float_via_printf<double>(value, spec, out);
-  RELOCO_END_UNSAFE_BUFFER_USAGE;
 }
-RELOCO_END_UNSAFE_CODE
 
 /** @brief Reads `.N` (precision, capped at 15) and, when @p allow_ascii, the `a` flag from a format spec. */
 struct engineering_spec {

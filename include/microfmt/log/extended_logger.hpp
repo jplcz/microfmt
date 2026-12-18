@@ -28,7 +28,7 @@ using log_meta_callback = log_meta (*)(void *user, const log_msg &msg) noexcept;
 /** @brief Decorator turning a plain @ref log_msg into an @ref extended_log_msg. */
 class RELOCO_POINTER meta_decorator {
 public:
-  void set_callback(log_meta_callback cb, void *user = nullptr) noexcept {
+  void set_callback(log_meta_callback cb, void *user RELOCO_LIFETIME_CAPTURE_BY_THIS = nullptr) noexcept {
     cb_ = cb;
     user_ = user;
   }
@@ -38,7 +38,9 @@ public:
   }
 
   // Caller-built extended records already carry their metadata.
-  [[nodiscard]] const extended_log_msg &operator()(const extended_log_msg &msg) const noexcept { return msg; }
+  [[nodiscard]] const extended_log_msg &operator()(const extended_log_msg &msg RELOCO_LIFETIMEBOUND) const noexcept {
+    return msg;
+  }
 
 private:
   log_meta_callback cb_{nullptr};
@@ -74,13 +76,9 @@ public:
   using base::base;
   using base::log;
 
-  // low-level formatting: raw character pointers and integer width conversions bounded by the buffer sizes checked
-  // here.
-  RELOCO_BEGIN_UNSAFE_CODE
   void set_meta_callback(log_meta_callback cb, void *user = nullptr) noexcept {
     this->decorator().set_callback(cb, user);
   }
-  RELOCO_END_UNSAFE_CODE
 
   /** @brief Dispatches a caller-built record with explicit metadata. */
   void log(const extended_log_msg &msg) const noexcept {

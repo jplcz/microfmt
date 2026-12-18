@@ -38,8 +38,7 @@ namespace microfmt {
 class RELOCO_POINTER token_stream {
 public:
   /** @param source Text to tokenize; must outlive the stream. @param rules Language description (copied). */
-  explicit constexpr token_stream(microfmt::string_view source RELOCO_LIFETIMEBOUND,
-                                  const lexer_rules &rules RELOCO_COPIES) noexcept
+  explicit constexpr token_stream(microfmt::string_view source RELOCO_LIFETIMEBOUND, const lexer_rules &rules) noexcept
       : source_(source), lexer_(source, rules), first_(lexer_.next()), second_(lexer_.next()) {}
   template <typename S, std::enable_if_t<std::is_same_v<S, std::string>, int> = 0>
   explicit token_stream(S &&source RELOCO_LIFETIMEBOUND, const lexer_rules &) = delete;
@@ -56,7 +55,7 @@ public:
    * but token offsets are absolute (bytes since the start of the input) and `discard_consumed()` makes room.
    * The window must outlive the stream and every copy of it.
    */
-  explicit token_stream(window_ref window RELOCO_LIFETIMEBOUND, const lexer_rules &rules RELOCO_COPIES) noexcept
+  explicit token_stream(window_ref window RELOCO_LIFETIMEBOUND, const lexer_rules &rules) noexcept
       : source_(), lexer_(microfmt::string_view(), rules), window_(&window.state()),
         generation_(window.state().generation), margin_(stream_margin(rules)) {
     refill();
@@ -140,8 +139,8 @@ public:
   }
 
   /** Consumes the next token if its kind matches, otherwise returns `parse_error{message, peek()}`. */
-  [[nodiscard]] RELOCO_CONSTEXPR20 reloco::expected<token, parse_error> expect(token_kind kind,
-                                                                               microfmt::string_view message) noexcept {
+  [[nodiscard]] RELOCO_CONSTEXPR20 reloco::expected<token, parse_error>
+  expect(token_kind kind, microfmt::string_view message RELOCO_LIFETIMEBOUND) noexcept {
     if (!check(kind)) {
       return reloco::unexpected<parse_error>(error_here(message));
     }
@@ -150,7 +149,7 @@ public:
 
   /** Like `expect(kind, message)`, but the spelling must also equal `text`. */
   [[nodiscard]] RELOCO_CONSTEXPR20 reloco::expected<token, parse_error>
-  expect(token_kind kind, microfmt::string_view text, microfmt::string_view message) noexcept {
+  expect(token_kind kind, microfmt::string_view text, microfmt::string_view message RELOCO_LIFETIMEBOUND) noexcept {
     if (!check(kind, text)) {
       return reloco::unexpected<parse_error>(error_here(message));
     }
@@ -158,7 +157,7 @@ public:
   }
 
   /** Builds an error located at the next token without consuming it. */
-  [[nodiscard]] constexpr parse_error error_here(microfmt::string_view message) const noexcept {
+  [[nodiscard]] constexpr parse_error error_here(microfmt::string_view message RELOCO_LIFETIMEBOUND) const noexcept {
     return parse_error{message, first_};
   }
 
@@ -305,7 +304,7 @@ private:
 
   // The window is full and the token touches its end: hand back what is there as an `error` token (or `end` when
   // nothing is left) so the parser reports it, and remember that the window is too small.
-  token overflow_token(window_state &w, token t) noexcept {
+  token overflow_token(window_state &w, token t RELOCO_LIFETIMEBOUND) noexcept {
     w.overflowed = true;
     if (t.offset >= w.used) {
       t.kind = token_kind::end;
@@ -550,11 +549,16 @@ template <typename T, typename Primary, typename MakeBinary, typename MakePrefix
           typename MakeTernary, typename MakeMixfix = no_mixfix<T>, typename MakeParen = void>
 class RELOCO_POINTER expression_parser {
 public:
-  expression_parser(token_stream &ts, span<const binary_op> binary, span<const prefix_op> prefix,
-                    span<const postfix_op> postfix, const reloco::optional<ternary_op> &ternary RELOCO_LIFETIMEBOUND,
-                    Primary &primary, MakeBinary &make_binary, MakePrefix &make_prefix, MakePostfix &make_postfix,
-                    MakeTernary &make_ternary, size_t max_depth, span<const mixfix_op> mixfix = {},
-                    MakeMixfix *make_mixfix = nullptr, MakeParen *make_paren = nullptr) noexcept
+  expression_parser(token_stream &ts RELOCO_LIFETIMEBOUND, span<const binary_op> binary RELOCO_LIFETIMEBOUND,
+                    span<const prefix_op> prefix RELOCO_LIFETIMEBOUND,
+                    span<const postfix_op> postfix RELOCO_LIFETIMEBOUND,
+                    const reloco::optional<ternary_op> &ternary RELOCO_LIFETIMEBOUND,
+                    Primary &primary RELOCO_LIFETIMEBOUND, MakeBinary &make_binary RELOCO_LIFETIMEBOUND,
+                    MakePrefix &make_prefix RELOCO_LIFETIMEBOUND, MakePostfix &make_postfix RELOCO_LIFETIMEBOUND,
+                    MakeTernary &make_ternary RELOCO_LIFETIMEBOUND, size_t max_depth,
+                    span<const mixfix_op> mixfix RELOCO_LIFETIMEBOUND = {},
+                    MakeMixfix *make_mixfix RELOCO_LIFETIMEBOUND = nullptr,
+                    MakeParen *make_paren RELOCO_LIFETIMEBOUND = nullptr) noexcept
       : ts_(ts), binary_(binary), prefix_(prefix), postfix_(postfix), mixfix_(mixfix), ternary_(ternary),
         primary_(primary), make_binary_(make_binary), make_prefix_(make_prefix), make_postfix_(make_postfix),
         make_ternary_(make_ternary), make_mixfix_(make_mixfix), make_paren_(make_paren), max_depth_(max_depth) {}
@@ -688,7 +692,7 @@ private:
   }
 
   // Tokens borrow the source text, not the stream, so `open` stays valid while `ts_` advances.
-  RELOCO_BORROW_EXEMPT [[nodiscard]] reloco::expected<T, parse_error> parse_operand() noexcept {
+  [[nodiscard]] reloco::expected<T, parse_error> parse_operand() noexcept {
     if (const reloco::optional<mixfix_op> form = find_mixfix(ts_.peek()); form && make_mixfix_ != nullptr) {
       ts_.next();
       return (*make_mixfix_)(*form, ts_, *this);
@@ -759,8 +763,9 @@ private:
  */
 template <typename T, typename Primary, typename MakeBinary, typename MakePrefix>
 [[nodiscard]] reloco::expected<T, parse_error>
-parse_expression(token_stream &ts, span<const binary_op> binary, span<const prefix_op> prefix, Primary &&primary,
-                 MakeBinary &&make_binary, MakePrefix &&make_prefix, size_t max_depth = 64) noexcept {
+parse_expression(token_stream &ts, span<const binary_op> binary RELOCO_LIFETIMEBOUND,
+                 span<const prefix_op> prefix RELOCO_LIFETIMEBOUND, Primary &&primary, MakeBinary &&make_binary,
+                 MakePrefix &&make_prefix, size_t max_depth = 64) noexcept {
   detail::no_postfix<T> make_postfix{};
   detail::no_ternary<T> make_ternary{};
   const reloco::optional<ternary_op> no_ternary_op{};
@@ -785,9 +790,10 @@ parse_expression(token_stream &ts, span<const binary_op> binary, span<const pref
  */
 template <typename T, typename Primary, typename MakeBinary, typename MakePrefix, typename MakePostfix>
 [[nodiscard]] reloco::expected<T, parse_error>
-parse_expression(token_stream &ts, span<const binary_op> binary, span<const prefix_op> prefix,
-                 span<const postfix_op> postfix, Primary &&primary, MakeBinary &&make_binary, MakePrefix &&make_prefix,
-                 MakePostfix &&make_postfix, size_t max_depth = 64) noexcept {
+parse_expression(token_stream &ts, span<const binary_op> binary RELOCO_LIFETIMEBOUND,
+                 span<const prefix_op> prefix RELOCO_LIFETIMEBOUND, span<const postfix_op> postfix RELOCO_LIFETIMEBOUND,
+                 Primary &&primary, MakeBinary &&make_binary, MakePrefix &&make_prefix, MakePostfix &&make_postfix,
+                 size_t max_depth = 64) noexcept {
   detail::no_ternary<T> make_ternary{};
   const reloco::optional<ternary_op> no_ternary_op{};
   detail::expression_parser<T, Primary, MakeBinary, MakePrefix, MakePostfix, detail::no_ternary<T>> parser{
@@ -809,10 +815,10 @@ parse_expression(token_stream &ts, span<const binary_op> binary, span<const pref
 template <typename T, typename Primary, typename MakeBinary, typename MakePrefix, typename MakePostfix,
           typename MakeTernary>
 [[nodiscard]] reloco::expected<T, parse_error>
-parse_expression(token_stream &ts, span<const binary_op> binary, span<const prefix_op> prefix,
-                 span<const postfix_op> postfix, const ternary_op &ternary, Primary &&primary, MakeBinary &&make_binary,
-                 MakePrefix &&make_prefix, MakePostfix &&make_postfix, MakeTernary &&make_ternary,
-                 size_t max_depth = 64) noexcept {
+parse_expression(token_stream &ts, span<const binary_op> binary RELOCO_LIFETIMEBOUND,
+                 span<const prefix_op> prefix RELOCO_LIFETIMEBOUND, span<const postfix_op> postfix RELOCO_LIFETIMEBOUND,
+                 const ternary_op &ternary, Primary &&primary, MakeBinary &&make_binary, MakePrefix &&make_prefix,
+                 MakePostfix &&make_postfix, MakeTernary &&make_ternary, size_t max_depth = 64) noexcept {
   const reloco::optional<ternary_op> enabled{ternary};
   detail::expression_parser<T, Primary, MakeBinary, MakePrefix, MakePostfix, MakeTernary> parser{
       ts, binary, prefix, postfix, enabled, primary, make_binary, make_prefix, make_postfix, make_ternary, max_depth};
@@ -1513,7 +1519,8 @@ template <size_t N, typename Statement>
  * message is a literal rather than generated text because errors borrow static storage and nothing allocates.
  */
 [[nodiscard]] RELOCO_CONSTEXPR20 inline reloco::expected<token, parse_error>
-expect_one_of(token_stream &ts, span<const token_kind> kinds, microfmt::string_view message) noexcept {
+expect_one_of(token_stream &ts, span<const token_kind> kinds,
+              microfmt::string_view message RELOCO_LIFETIMEBOUND) noexcept {
   for (size_t i = 0; i < kinds.size(); ++i) {
     if (ts.check(kinds[i])) {
       return ts.next();
@@ -1712,8 +1719,8 @@ parse_until(token_stream &ts, token_kind kind, microfmt::string_view text, Item 
 
 /** Consumes an identifier and returns its interned id; `message` (static) is the error when the next token is not one.
  */
-[[nodiscard]] inline reloco::expected<string_id, parse_error> expect_name(token_stream &ts,
-                                                                          microfmt::string_view message) noexcept {
+[[nodiscard]] inline reloco::expected<string_id, parse_error>
+expect_name(token_stream &ts, microfmt::string_view message RELOCO_LIFETIMEBOUND) noexcept {
   if (!ts.check(token_kind::identifier)) {
     return reloco::unexpected<parse_error>(ts.error_here(message));
   }
@@ -1728,7 +1735,8 @@ namespace detail {
 
 // The text between the quotes of a string token (a prefix such as `u8` is skipped); text without a quote is returned as
 // is.
-[[nodiscard]] inline microfmt::string_view string_body(const lexer_rules &rules, microfmt::string_view text) noexcept {
+[[nodiscard]] inline microfmt::string_view string_body(const lexer_rules &rules,
+                                                       microfmt::string_view text RELOCO_LIFETIMEBOUND) noexcept {
   size_t open = 0;
   while (open < text.size() && rules.quotes.find(text[open]) == microfmt::string_view::npos &&
          rules.raw_quotes.find(text[open]) == microfmt::string_view::npos &&
@@ -1758,7 +1766,8 @@ namespace detail {
  * located at the literal, and nothing is left in the pool. `message` (static) is the error for a non-string token.
  */
 [[nodiscard]] inline reloco::expected<string_id, parse_error>
-expect_string(token_stream &ts, microfmt::string_view message, string_decoder decoder) noexcept {
+expect_string(token_stream &ts, microfmt::string_view message RELOCO_LIFETIMEBOUND,
+              string_decoder decoder RELOCO_LIFETIMEBOUND) noexcept {
   if (!ts.check(token_kind::string)) {
     return reloco::unexpected<parse_error>(ts.error_here(message));
   }
@@ -1776,7 +1785,7 @@ expect_string(token_stream &ts, microfmt::string_view message, string_decoder de
 }
 
 /** A token whose text lives in the string pool: plain data (no pointers), safe to keep in a node after a discard. */
-struct RELOCO_COPYABLE stored_token {
+struct stored_token {
   token_kind kind{token_kind::end};
   string_id text{};
   size_t offset{0};

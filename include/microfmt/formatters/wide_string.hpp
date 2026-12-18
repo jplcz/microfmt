@@ -86,9 +86,9 @@ template <typename C> constexpr wide_decoded decode_wide(span<const C> text, std
 }
 
 /** @brief Collects output in a small local buffer so a long string costs few sink calls. */
-class utf8_batch {
+class RELOCO_POINTER utf8_batch {
 public:
-  explicit utf8_batch(const sink &out) noexcept : out_(out) {}
+  explicit utf8_batch(const sink &out RELOCO_LIFETIMEBOUND) noexcept : out_(out) {}
   utf8_batch(const utf8_batch &) = delete;
   utf8_batch &operator=(const utf8_batch &) = delete;
   ~utf8_batch() { flush(); }
@@ -166,7 +166,7 @@ struct wide_string_formatter_base {
 };
 
 /** @brief The units of @p text before its first NUL (all of them if there is none). */
-template <typename C> constexpr span<const C> until_nul(span<const C> text) noexcept {
+template <typename C> constexpr span<const C> until_nul(span<const C> text RELOCO_LIFETIMEBOUND) noexcept {
   for (std::size_t i = 0; i < text.size(); ++i) {
     if (text[i] == C{}) {
       return text.first(i);
@@ -189,34 +189,27 @@ template <typename C> struct RELOCO_POINTER wide_string_view {
  * @p str to be terminated.
  */
 // a null-terminated string has no size: its length is found by walking to the terminator.
-RELOCO_BEGIN_UNSAFE_CODE
 template <typename C, std::enable_if_t<detail::is_wide_char_v<C>, int> = 0>
-[[nodiscard]] constexpr wide_string_view<C> as_wide_string(const C *str) noexcept {
+[[nodiscard]] constexpr wide_string_view<C> as_wide_string(const C *str RELOCO_LIFETIMEBOUND) noexcept {
   if (str == nullptr) {
     return {span<const C>(), true};
   }
   std::size_t n = 0;
-  RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
   while (str[n] != C{}) {
     ++n;
   }
   return {span<const C>(str, n), false};
-  RELOCO_END_UNSAFE_BUFFER_USAGE;
 }
 
 /** @brief Formats the @p length code units at @p str as UTF-8 (NULs included). */
 template <typename C, std::enable_if_t<detail::is_wide_char_v<C>, int> = 0>
-[[nodiscard]] RELOCO_UNSAFE_BUFFER_USAGE constexpr wide_string_view<C> as_wide_string(const C *str,
-                                                                                      std::size_t length) noexcept {
-  RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
+[[nodiscard]] constexpr wide_string_view<C> as_wide_string(const C *str, std::size_t length) noexcept {
   return {span<const C>(str, length), false};
-  RELOCO_END_UNSAFE_BUFFER_USAGE;
 }
-RELOCO_END_UNSAFE_CODE
 
 /** @brief Formats the code units of @p units as UTF-8 (NULs included). */
 template <typename C, std::enable_if_t<detail::is_wide_char_v<C>, int> = 0>
-[[nodiscard]] constexpr wide_string_view<C> as_wide_string(span<const C> units) noexcept {
+[[nodiscard]] constexpr wide_string_view<C> as_wide_string(span<const C> units RELOCO_LIFETIMEBOUND) noexcept {
   return {units, false};
 }
 

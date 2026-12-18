@@ -206,7 +206,7 @@ private:
  * @brief Zero-allocation hint registry with fixed capacity.
  * @tparam MaxHints Maximum number of stored hints.
  */
-template <size_t MaxHints> class RELOCO_OWNER unwind_hint_registry_context {
+template <size_t MaxHints> class unwind_hint_registry_context {
 public:
   /**
    * @brief Constructs an empty registry.
@@ -221,11 +221,8 @@ public:
   constexpr bool add_hint(const unwind_hint &hint) noexcept {
     if (hint_count_ >= MaxHints)
       return false;
-    RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
 
     hints_[hint_count_++] = hint;
-
-    RELOCO_END_UNSAFE_BUFFER_USAGE;
 
     return true;
   }
@@ -237,7 +234,6 @@ public:
    * @return `true` when a hint matched.
    */
   [[nodiscard]] constexpr bool find_hint(uintptr_t pc, unwind_hint &out_hint) const noexcept {
-    RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
 
     for (size_t i = 0; i < hint_count_; ++i) {
       if (hints_[i].contains(pc)) {
@@ -245,8 +241,6 @@ public:
         return true;
       }
     }
-
-    RELOCO_END_UNSAFE_BUFFER_USAGE;
 
     return false;
   }

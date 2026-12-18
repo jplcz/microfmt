@@ -24,7 +24,8 @@ namespace microfmt {
  */
 template <typename AbiTraits> class RELOCO_POINTER register_context_view {
 public:
-  constexpr explicit register_context_view(register_context_ref reg_ctx) noexcept : reg_ctx_(reg_ctx) {}
+  constexpr explicit register_context_view(register_context_ref reg_ctx RELOCO_LIFETIMEBOUND) noexcept
+      : reg_ctx_(reg_ctx) {}
 
   [[nodiscard]] constexpr register_context_ref reg_context() const noexcept { return reg_ctx_; }
 

@@ -223,8 +223,8 @@ template <typename T> struct plural_view {
 
 /** @brief @p count and the word that goes with it: `1 file`, `0 files`, `3 files`. */
 template <typename T, std::enable_if_t<std::is_integral_v<T> && !std::is_same_v<T, bool>, int> = 0>
-[[nodiscard]] constexpr plural_view<T> plural(T count, microfmt::string_view singular,
-                                              microfmt::string_view plural_form) noexcept {
+[[nodiscard]] constexpr plural_view<T> plural(T count, microfmt::string_view singular RELOCO_LIFETIMEBOUND,
+                                              microfmt::string_view plural_form RELOCO_LIFETIMEBOUND) noexcept {
   return plural_view<T>{count, singular, plural_form};
 }
 

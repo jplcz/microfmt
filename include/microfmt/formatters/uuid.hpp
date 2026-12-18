@@ -50,18 +50,21 @@ struct is_uuid_container<
 // ============================================================================
 
 // From raw byte span / pointer + size
-[[nodiscard]] constexpr uuid_view uuid(span<const uint8_t> b, bool uppercase = false, bool braced = false) noexcept {
+[[nodiscard]] constexpr uuid_view uuid(span<const uint8_t> b RELOCO_LIFETIMEBOUND, bool uppercase = false,
+                                       bool braced = false) noexcept {
   return uuid_view{b, uppercase, braced};
 }
 
 // From raw 16-byte C-array
-[[nodiscard]] constexpr uuid_view uuid(const uint8_t (&arr)[16], bool uppercase = false, bool braced = false) noexcept {
+[[nodiscard]] constexpr uuid_view uuid(const uint8_t (&arr RELOCO_LIFETIMEBOUND)[16], bool uppercase = false,
+                                       bool braced = false) noexcept {
   return uuid_view{span<const uint8_t>(arr, 16), uppercase, braced};
 }
 
 // From 16-byte reloco::array or contiguous container
 template <typename ArrayT, std::enable_if_t<detail::is_uuid_container<ArrayT>::value, int> = 0>
-[[nodiscard]] constexpr uuid_view uuid(const ArrayT &arr, bool uppercase = false, bool braced = false) noexcept {
+[[nodiscard]] constexpr uuid_view uuid(const ArrayT &arr RELOCO_LIFETIMEBOUND, bool uppercase = false,
+                                       bool braced = false) noexcept {
   return uuid_view{span<const uint8_t>(arr.data(), arr.size()), uppercase, braced};
 }
 
@@ -72,7 +75,7 @@ template <typename ArrayT, std::enable_if_t<!std::is_lvalue_reference_v<ArrayT> 
 
 #if MICROFMT_HAS_BOOST_UUID
 // From boost::uuids::uuid
-[[nodiscard]] constexpr uuid_view uuid(const boost::uuids::uuid &u, bool uppercase = false,
+[[nodiscard]] constexpr uuid_view uuid(const boost::uuids::uuid &u RELOCO_LIFETIMEBOUND, bool uppercase = false,
                                        bool braced = false) noexcept {
   return uuid_view{span<const uint8_t>(u.data, 16), uppercase, braced};
 }

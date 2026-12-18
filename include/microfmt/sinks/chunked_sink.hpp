@@ -35,7 +35,7 @@ public:
   using send_fn_t = void (*)(void *ctx, string_view chunk) noexcept;
 
   // NOLINTNEXTLINE(reloco-no-raw-pointer): opaque callback context, same contract as microfmt::sink
-  chunked_sink(void *ctx, send_fn_t send, bool flush_on_newline = false) noexcept
+  chunked_sink(void *ctx RELOCO_LIFETIMEBOUND, send_fn_t send, bool flush_on_newline = false) noexcept
       : ctx_(ctx), send_(send), flush_on_newline_(flush_on_newline) {}
 
   chunked_sink(const chunked_sink &) = delete;

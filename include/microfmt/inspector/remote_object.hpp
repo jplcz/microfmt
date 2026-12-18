@@ -47,15 +47,11 @@ struct MICROFMT_API_CLASS RELOCO_POINTER remote_field_desc {
  * etc.
  */
 template <typename T, typename Enable = void> struct remote_field_traits {
-  // decodes raw bytes of a target address space; casts, pointers and offsets are bounded by the explicit lengths
-  // checked here.
-  RELOCO_BEGIN_UNSAFE_CODE
   static void format(address_space_ref, const void *field_ptr, span<char>, const sink &out) noexcept {
     const auto &val = *static_cast<const T *>(field_ptr);
     formatter<T> fmt;
     fmt.format(val, out);
   }
-  RELOCO_END_UNSAFE_CODE
 };
 
 class string_ptr; // forward declaration
@@ -84,11 +80,7 @@ class MICROFMT_API_CLASS string_ptr {
 public:
   constexpr string_ptr() noexcept : addr_(0) {}
   constexpr explicit string_ptr(uintptr_t addr) noexcept : addr_(addr) {}
-  // decodes raw bytes of a target address space; casts, pointers and offsets are bounded by the explicit lengths
-  // checked here.
-  RELOCO_BEGIN_UNSAFE_CODE
   explicit string_ptr(const char *ptr) noexcept : addr_(reinterpret_cast<uintptr_t>(ptr)) {}
-  RELOCO_END_UNSAFE_CODE
 
   [[nodiscard]] constexpr uintptr_t address() const noexcept { return addr_; }
   [[nodiscard]] constexpr bool is_null() const noexcept { return addr_ == 0; }
@@ -100,7 +92,8 @@ public:
    * @param scratch Scratch work buffer for chunked reading.
    * @param max_limit Maximum character render limit.
    */
-  [[nodiscard]] constexpr foreign_string_view as_view(address_space_ref space, span<char> scratch RELOCO_LIFETIMEBOUND,
+  [[nodiscard]] constexpr foreign_string_view as_view(address_space_ref space RELOCO_LIFETIMEBOUND,
+                                                      span<char> scratch RELOCO_LIFETIMEBOUND,
                                                       size_t max_limit = 4096) const & noexcept RELOCO_LIFETIMEBOUND {
     return foreign_string_view(addr_, space, scratch, max_limit);
   }
@@ -113,9 +106,6 @@ private:
 };
 
 // Implementations of string formatting traits
-// decodes raw bytes of a target address space; casts, pointers and offsets are bounded by the explicit lengths checked
-// here.
-RELOCO_BEGIN_UNSAFE_CODE
 inline void remote_field_traits<string_ptr>::format(address_space_ref space, const void *field_ptr, span<char> work_buf,
                                                     const sink &out) noexcept {
   const auto &sptr = *static_cast<const string_ptr *>(field_ptr);
@@ -127,7 +117,6 @@ inline void remote_field_traits<string_ptr>::format(address_space_ref space, con
   const formatter<foreign_string_view> fmt = {};
   fmt.format(fsv, out);
 }
-RELOCO_END_UNSAFE_CODE
 
 static_assert(sizeof(string_ptr) == sizeof(void *), "string_ptr must have correct size");
 static_assert(alignof(string_ptr) == sizeof(void *), "string32_ptr must be naturally aligned");
@@ -154,7 +143,8 @@ public:
    * @param scratch Scratch work buffer for chunked reading.
    * @param max_limit Maximum character render limit.
    */
-  [[nodiscard]] constexpr foreign_string_view as_view(address_space_ref space, span<char> scratch RELOCO_LIFETIMEBOUND,
+  [[nodiscard]] constexpr foreign_string_view as_view(address_space_ref space RELOCO_LIFETIMEBOUND,
+                                                      span<char> scratch RELOCO_LIFETIMEBOUND,
                                                       size_t max_limit = 4096) const & noexcept RELOCO_LIFETIMEBOUND {
     return foreign_string_view(address(), space, scratch, max_limit);
   }
@@ -166,9 +156,6 @@ private:
   uint32_t addr_{0};
 };
 
-// decodes raw bytes of a target address space; casts, pointers and offsets are bounded by the explicit lengths checked
-// here.
-RELOCO_BEGIN_UNSAFE_CODE
 inline void remote_field_traits<string32_ptr>::format(address_space_ref space, const void *field_ptr,
                                                       span<char> work_buf, const sink &out) noexcept {
   const auto &sptr = *static_cast<const string32_ptr *>(field_ptr);
@@ -180,7 +167,6 @@ inline void remote_field_traits<string32_ptr>::format(address_space_ref space, c
   const formatter<foreign_string_view> fmt = {};
   fmt.format(fsv, out);
 }
-RELOCO_END_UNSAFE_CODE
 
 static_assert(sizeof(string32_ptr) == 4, "string32_ptr must be exactly 4 bytes");
 static_assert(alignof(string32_ptr) == 4, "string32_ptr must be 4-byte aligned");
@@ -231,7 +217,7 @@ template <typename T> struct type_tag {};
 class RELOCO_POINTER remote_object_view {
 public:
   template <typename T>
-  constexpr remote_object_view(uintptr_t addr, address_space_ref space, type_tag<T>,
+  constexpr remote_object_view(uintptr_t addr, address_space_ref space RELOCO_LIFETIMEBOUND, type_tag<T>,
                                span<std::byte> scratch RELOCO_LIFETIMEBOUND) noexcept
       : addr_(addr), space_(space), fields_(remote_object_traits<T>::fields()),
         struct_size_(remote_object_traits<T>::struct_size), struct_align_(remote_object_traits<T>::struct_align),
@@ -239,7 +225,7 @@ public:
     static_assert(remote_object_traits<T>::is_registered, "Type T must be registered using MICROFMT_REMOTE_STRUCT");
   }
 
-  constexpr remote_object_view(uintptr_t addr, address_space_ref space,
+  constexpr remote_object_view(uintptr_t addr, address_space_ref space RELOCO_LIFETIMEBOUND,
                                span<const remote_field_desc> fields RELOCO_LIFETIMEBOUND, size_t struct_size,
                                size_t struct_align, span<std::byte> scratch RELOCO_LIFETIMEBOUND) noexcept
       : addr_(addr), space_(space), fields_(fields), struct_size_(struct_size), struct_align_(struct_align),
@@ -252,9 +238,6 @@ public:
   [[nodiscard]] constexpr span<std::byte> scratch() const noexcept RELOCO_LIFETIMEBOUND { return scratch_; }
   [[nodiscard]] constexpr bool is_null() const noexcept { return addr_ == 0; }
 
-  // decodes raw bytes of a target address space; casts, pointers and offsets are bounded by the explicit lengths
-  // checked here.
-  RELOCO_BEGIN_UNSAFE_CODE
   [[nodiscard]] expected<const void *, remote_load_error> load_raw() const noexcept {
     if (addr_ == 0)
       return reloco::unexpected(remote_load_error::null_address);
@@ -269,7 +252,6 @@ public:
       return reloco::unexpected(remote_load_error::read_failed);
     return static_cast<const void *>(scratch_.data());
   }
-  RELOCO_END_UNSAFE_CODE
 
 private:
   uintptr_t addr_{0};
@@ -287,9 +269,6 @@ private:
 template <> struct formatter<remote_object_view> {
   constexpr void parse(format_parse_context &) noexcept {}
 
-  // decodes raw bytes of a target address space; casts, pointers and offsets are bounded by the explicit lengths
-  // checked here.
-  RELOCO_BEGIN_UNSAFE_CODE
   void format(const remote_object_view &view, const sink &out) const noexcept {
     if (view.is_null()) {
       out.write("(null)");
@@ -308,12 +287,9 @@ template <> struct formatter<remote_object_view> {
     const auto scratch = view.scratch();
     span<char> work_buf;
     if (scratch.size() > view.struct_size()) {
-      RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
 
       work_buf = span<char>(reinterpret_cast<char *>(scratch.data() + view.struct_size()),
                             scratch.size() - view.struct_size());
-
-      RELOCO_END_UNSAFE_BUFFER_USAGE;
     }
 
     for (size_t i = 0; i < fields.size(); ++i) {
@@ -323,17 +299,12 @@ template <> struct formatter<remote_object_view> {
       out.write(fields[i].name);
       out.write(": ");
 
-      RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
-
       const void *field_ptr = reinterpret_cast<const char *>(*obj) + fields[i].offset;
-
-      RELOCO_END_UNSAFE_BUFFER_USAGE;
 
       fields[i].format_fn(view.space(), field_ptr, work_buf, out);
     }
     out.write(" }");
   }
-  RELOCO_END_UNSAFE_CODE
 };
 
 } // namespace microfmt

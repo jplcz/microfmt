@@ -48,7 +48,8 @@ template <typename T> struct RELOCO_POINTER unit_view {
 
 // Auto-scaling SI decimal units (Hz, W, V, etc.)
 template <typename T, std::enable_if_t<std::is_integral_v<T>, int> = 0>
-[[nodiscard]] constexpr auto auto_si(T val, microfmt::string_view unit, uint8_t precision = 2) noexcept {
+[[nodiscard]] constexpr auto auto_si(T val, microfmt::string_view unit RELOCO_LIFETIMEBOUND,
+                                     uint8_t precision = 2) noexcept {
   return auto_unit_view<T>{val, unit, scale_base::decimal, precision};
 }
 
@@ -59,7 +60,8 @@ template <typename T, std::enable_if_t<std::is_integral_v<T>, int> = 0>
 }
 
 // Fixed unit tag (no scaling)
-template <typename T> [[nodiscard]] constexpr auto with_unit(T val, microfmt::string_view unit) noexcept {
+template <typename T>
+[[nodiscard]] constexpr auto with_unit(T val, microfmt::string_view unit RELOCO_LIFETIMEBOUND) noexcept {
   return unit_view<T>{val, unit};
 }
 
@@ -94,8 +96,6 @@ template <typename T> struct formatter<unit_view<T>> {
 template <typename T> struct formatter<auto_unit_view<T>> {
   uint8_t parse_precision{255}; // 255 = not set via format string
 
-  // time-field arithmetic converts between C/POSIX integer widths whose ranges are bounded by the format.
-  RELOCO_BEGIN_UNSAFE_CODE
   constexpr void parse(format_parse_context &ctx) noexcept {
     // Parse precision from format string, e.g. "{:.1}" or "{:.3}"
     auto spec = ctx.spec();
@@ -117,7 +117,6 @@ template <typename T> struct formatter<auto_unit_view<T>> {
       }
     }
   }
-  RELOCO_END_UNSAFE_CODE
 
   void format(const auto_unit_view<T> &auv, const sink &out) const noexcept {
     static constexpr reloco::array<string_view, 7> SI_PREFIXES = {"", "k", "M", "G", "T", "P", "E"};

@@ -63,12 +63,9 @@ public:
     block_.up.flags = 1; // trim: write what fits
     // The id is written last so a probe never sees a half-initialised block.
     constexpr string_view id = "SEGGER RTT";
-    // the id field is a fixed C array because its layout is dictated by the probe.
-    RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
     for (std::size_t i = 0; i < id.size(); ++i) {
       block_.id[i] = id[i];
     }
-    RELOCO_END_UNSAFE_BUFFER_USAGE
   }
 
   rtt_sink(const rtt_sink &) = delete;
@@ -115,8 +112,8 @@ public:
   string_view storage() const && = delete;
 
 private:
-  rtt_control_block block_{};
   microfmt::array<char, BufferSize> storage_{};
+  rtt_control_block block_{};
   std::size_t dropped_{0};
 };
 

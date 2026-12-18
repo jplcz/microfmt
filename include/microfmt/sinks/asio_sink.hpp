@@ -79,10 +79,8 @@ private:
       to_copy = self->capacity_ - self->size_;
     }
 
-    RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
     // NOLINTNEXTLINE(reloco-banned-construct): to_copy is clamped to the remaining capacity above
     std::memcpy(self->data_ + self->size_, str.data(), to_copy);
-    RELOCO_END_UNSAFE_BUFFER_USAGE;
 
     self->size_ += to_copy;
   }

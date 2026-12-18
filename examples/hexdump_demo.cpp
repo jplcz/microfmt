@@ -11,11 +11,8 @@
 // Hardware callback example: streams formatted characters directly to
 // stdout/UART
 static void uart_write_callback(void * /*ctx*/, microfmt::string_view sv) noexcept {
-  RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
 
   std::fwrite(sv.data(), 1, sv.size(), stdout);
-
-  RELOCO_END_UNSAFE_BUFFER_USAGE;
 }
 
 struct SystemConfig {
@@ -24,8 +21,6 @@ struct SystemConfig {
   uint8_t flags;
   char tag[9];
 };
-
-RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
 
 int main() {
   // Sample 28-byte network packet payload
@@ -65,5 +60,3 @@ int main() {
 
   return 0;
 }
-
-RELOCO_END_UNSAFE_BUFFER_USAGE

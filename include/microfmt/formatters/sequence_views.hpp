@@ -37,7 +37,8 @@ template <typename R1, typename R2> struct RELOCO_POINTER zip_view {
 };
 
 template <typename Range, std::enable_if_t<detail::is_range<Range>::value, int> = 0>
-[[nodiscard]] constexpr auto enumerate(const Range &range, microfmt::string_view delimiter = ", ") noexcept {
+[[nodiscard]] constexpr auto enumerate(const Range &range RELOCO_LIFETIMEBOUND,
+                                       microfmt::string_view delimiter RELOCO_LIFETIMEBOUND = ", ") noexcept {
   return enumerate_view<Range>{&range, delimiter};
 }
 
@@ -48,7 +49,8 @@ template <typename Range,
 
 template <typename R1, typename R2,
           std::enable_if_t<detail::is_range<R1>::value && detail::is_range<R2>::value, int> = 0>
-[[nodiscard]] constexpr auto zip(const R1 &a, const R2 &b, microfmt::string_view delimiter = ", ") noexcept {
+[[nodiscard]] constexpr auto zip(const R1 &a RELOCO_LIFETIMEBOUND, const R2 &b RELOCO_LIFETIMEBOUND,
+                                 microfmt::string_view delimiter RELOCO_LIFETIMEBOUND = ", ") noexcept {
   return zip_view<R1, R2>{&a, &b, delimiter};
 }
 

@@ -78,7 +78,7 @@ public:
    * @brief Constructs a view using a fixed C array as scratch storage.
    */
   template <size_t N>
-  constexpr remote_basic_string_view(uintptr_t object_address, address_space_ref space,
+  constexpr remote_basic_string_view(uintptr_t object_address, address_space_ref space RELOCO_LIFETIMEBOUND,
                                      char (&scratch RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS)[N],
                                      Layout layout, size_t max_limit = 4096) noexcept
       : object_address_(object_address), space_(space), scratch_(scratch, N), layout_(layout), max_limit_(max_limit) {}
@@ -115,8 +115,9 @@ template <typename Layout>
 }
 
 template <typename Layout, size_t N>
-[[nodiscard]] constexpr auto make_remote_basic_string_view(uintptr_t object_address, address_space_ref space,
-                                                           char (&scratch)[N], Layout layout,
+[[nodiscard]] constexpr auto make_remote_basic_string_view(uintptr_t object_address,
+                                                           address_space_ref space RELOCO_LIFETIMEBOUND,
+                                                           char (&scratch RELOCO_LIFETIMEBOUND)[N], Layout layout,
                                                            size_t max_limit = 4096) noexcept {
   return remote_basic_string_view<Layout>(object_address, space, scratch, layout, max_limit);
 }

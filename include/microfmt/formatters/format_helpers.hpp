@@ -184,7 +184,7 @@ struct MICROFMT_API_CLASS RELOCO_POINTER aligned_text_view {
   char pad_char{' '};
 };
 
-[[nodiscard]] constexpr aligned_text_view align(microfmt::string_view text, size_t width,
+[[nodiscard]] constexpr aligned_text_view align(microfmt::string_view text RELOCO_LIFETIMEBOUND, size_t width,
                                                 align_mode mode = align_mode::left, char pad_char = ' ') noexcept {
   return aligned_text_view{text, width, mode, pad_char};
 }
@@ -239,7 +239,8 @@ template <typename T> struct RELOCO_POINTER joined_span_view {
 };
 
 template <typename T>
-[[nodiscard]] constexpr joined_span_view<T> join(span<const T> items, microfmt::string_view delim = ", ") noexcept {
+[[nodiscard]] constexpr joined_span_view<T> join(span<const T> items RELOCO_LIFETIMEBOUND,
+                                                 microfmt::string_view delim RELOCO_LIFETIMEBOUND = ", ") noexcept {
   return joined_span_view<T>{items, delim};
 }
 

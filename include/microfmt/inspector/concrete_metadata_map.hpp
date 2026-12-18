@@ -18,13 +18,14 @@ namespace microfmt {
  * Enforces compile-time lifetime safety via value_ref and requires an explicit
  * stack state struct to generate a read-only metadata_map view.
  */
-class MICROFMT_API_CLASS RELOCO_OWNER concrete_metadata_map {
+class MICROFMT_API_CLASS RELOCO_POINTER concrete_metadata_map {
 public:
   /**
    * @brief Constructs a concrete metadata map over an external span buffer.
    * @param storage Caller-owned span of property_entry structures for backing memory.
    */
-  explicit constexpr concrete_metadata_map(span<property_entry> storage) noexcept : m_storage(storage), m_count(0) {}
+  explicit constexpr concrete_metadata_map(span<property_entry> storage RELOCO_LIFETIMEBOUND) noexcept
+      : m_storage(storage), m_count(0) {}
 
   /**
    * @brief Stores or updates a property safely with type erasure.
@@ -83,10 +84,10 @@ public:
    * @param state Reference to a stack-allocated span_iteration_state object.
    * @return A lightweight, zero-allocation metadata_map view.
    */
-  [[nodiscard]] constexpr metadata_map make_view(span_iteration_state &state) const & noexcept RELOCO_LIFETIMEBOUND {
+  [[nodiscard]] constexpr metadata_map
+  make_view(span_iteration_state &state RELOCO_LIFETIMEBOUND) const & noexcept RELOCO_LIFETIMEBOUND {
     state.current = m_storage.data();
 
-    RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
     state.end = m_storage.data() + m_count;
 
     return metadata_map(&state, [](void *ctx, property_entry &out) noexcept -> bool {
@@ -98,7 +99,6 @@ public:
 
       return true;
     });
-    RELOCO_END_UNSAFE_BUFFER_USAGE;
   }
 
   metadata_map make_view(span_iteration_state &) const && = delete;

@@ -47,7 +47,8 @@ namespace detail {
 
 /** @brief Default message decorator: forwards the record unchanged. */
 struct identity_decorator {
-  [[nodiscard]] constexpr const log_msg &operator()(const log_msg &msg) const noexcept RELOCO_LIFETIMEBOUND {
+  [[nodiscard]] constexpr const log_msg &
+  operator()(const log_msg &msg RELOCO_LIFETIMEBOUND) const noexcept RELOCO_LIFETIMEBOUND {
     return msg;
   }
 };
@@ -62,7 +63,7 @@ class basic_logger {
   // merely for std::lock_guard; works with any BasicLockable Mutex,
   // including std::mutex if the caller already includes <mutex>.
   struct RELOCO_POINTER lock_guard {
-    explicit lock_guard(Mutex &m) noexcept : m_(m) { m_.lock(); }
+    explicit lock_guard(Mutex &m RELOCO_LIFETIMEBOUND) noexcept : m_(m) { m_.lock(); }
     ~lock_guard() noexcept { m_.unlock(); }
     lock_guard(const lock_guard &) = delete;
     lock_guard &operator=(const lock_guard &) = delete;
@@ -74,7 +75,7 @@ public:
   explicit constexpr basic_logger(microfmt::string_view name) noexcept : name_(name) {}
 
   template <typename... Sinks, std::enable_if_t<(sizeof...(Sinks) <= MaxSinks), int> = 0>
-  explicit constexpr basic_logger(microfmt::string_view name, Sinks... sinks) noexcept
+  explicit constexpr basic_logger(microfmt::string_view name RELOCO_LIFETIMEBOUND, Sinks... sinks) noexcept
       : name_(name), sinks_{sinks...}, sink_count_(sizeof...(Sinks)) {}
 
   bool add_sink(Sink s) noexcept {
@@ -267,8 +268,6 @@ private:
 
 using logger = basic_logger<4, 256>;
 
-// The process-default logger API is a nullable `logger *` by contract (nullptr = unset); callers null-check it.
-RELOCO_BEGIN_UNSAFE_CODE
 namespace detail {
 
 #if defined(MICROFMT_ENABLE_DEFAULT_LOGGER) && !defined(MICROFMT_DEFAULT_LOG_SINK_BACKEND_CUSTOM)
@@ -414,4 +413,3 @@ inline void critical(compile_string_holder<StrProvider> fmt, const Args &...args
 }
 
 } // namespace microfmt::log
-RELOCO_END_UNSAFE_CODE

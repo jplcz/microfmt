@@ -31,7 +31,7 @@ struct RELOCO_POINTER parse_error {
  * Why: some mistakes are detected far from their cause (a missing `}` is found at the end of input);
  * the note points at the cause. `note` must have static storage; one note per error.
  */
-[[nodiscard]] constexpr parse_error with_note(parse_error error, microfmt::string_view note,
+[[nodiscard]] constexpr parse_error with_note(parse_error error RELOCO_LIFETIMEBOUND, microfmt::string_view note,
                                               const token &where) noexcept {
   error.note = note;
   error.note_at = where;
@@ -39,7 +39,7 @@ struct RELOCO_POINTER parse_error {
 }
 
 /** Where something is in the input: absolute byte offset, 1-based line and column, and the length of the token. */
-struct RELOCO_COPYABLE source_site {
+struct source_site {
   size_t offset{0};
   uint32_t line{1};
   uint32_t column{1};

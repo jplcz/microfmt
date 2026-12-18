@@ -36,9 +36,7 @@ template <> struct microfmt::address_space_traits<bounded_space_tag> {
     const uintptr_t offset = addr - context->base;
     if (offset > context->size || size > context->size - offset)
       return false;
-    RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
     std::memcpy(dest, context->data + offset, size);
-    RELOCO_END_UNSAFE_BUFFER_USAGE;
     return true;
   }
 

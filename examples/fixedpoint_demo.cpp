@@ -16,11 +16,7 @@ int main() {
                                    microfmt::fixed<100, 2>(subzero_temp_cdeg) // "-0.45"
   );
 
-  RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
-
   std::fwrite(out.view().data(), 1, out.size(), stdout);
-
-  RELOCO_END_UNSAFE_BUFFER_USAGE;
 
   std::putchar('\n');
 }

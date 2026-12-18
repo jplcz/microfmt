@@ -52,29 +52,30 @@ struct MICROFMT_API_CLASS RELOCO_POINTER spi_transfer_view {
 
 // Full-duplex MOSI/MISO transfer
 /** @brief Creates a full-duplex SPI transfer view. */
-[[nodiscard]] constexpr spi_transfer_view spi_duplex(span<const uint8_t> mosi, span<const uint8_t> miso, uint8_t cs = 0,
+[[nodiscard]] constexpr spi_transfer_view spi_duplex(span<const uint8_t> mosi RELOCO_LIFETIMEBOUND,
+                                                     span<const uint8_t> miso RELOCO_LIFETIMEBOUND, uint8_t cs = 0,
                                                      spi_mode mode = spi_mode::mode0,
                                                      spi_status status = spi_status::ok) noexcept {
   return {mosi, miso, cs, mode, status};
 }
 
 template <size_t N1, size_t N2>
-[[nodiscard]] constexpr spi_transfer_view spi_duplex(const uint8_t (&mosi)[N1], const uint8_t (&miso)[N2],
-                                                     uint8_t cs = 0, spi_mode mode = spi_mode::mode0,
-                                                     spi_status status = spi_status::ok) noexcept {
+[[nodiscard]] constexpr spi_transfer_view
+spi_duplex(const uint8_t (&mosi RELOCO_LIFETIMEBOUND)[N1], const uint8_t (&miso RELOCO_LIFETIMEBOUND)[N2],
+           uint8_t cs = 0, spi_mode mode = spi_mode::mode0, spi_status status = spi_status::ok) noexcept {
   return {span<const uint8_t>(mosi, N1), span<const uint8_t>(miso, N2), cs, mode, status};
 }
 
 // Simplex/Half-duplex MOSI write
 /** @brief Creates a write-only SPI transfer view. */
-[[nodiscard]] constexpr spi_transfer_view spi_write(span<const uint8_t> mosi, uint8_t cs = 0,
+[[nodiscard]] constexpr spi_transfer_view spi_write(span<const uint8_t> mosi RELOCO_LIFETIMEBOUND, uint8_t cs = 0,
                                                     spi_mode mode = spi_mode::mode0,
                                                     spi_status status = spi_status::ok) noexcept {
   return {mosi, span<const uint8_t>{}, cs, mode, status};
 }
 
 template <size_t N>
-[[nodiscard]] constexpr spi_transfer_view spi_write(const uint8_t (&mosi)[N], uint8_t cs = 0,
+[[nodiscard]] constexpr spi_transfer_view spi_write(const uint8_t (&mosi RELOCO_LIFETIMEBOUND)[N], uint8_t cs = 0,
                                                     spi_mode mode = spi_mode::mode0,
                                                     spi_status status = spi_status::ok) noexcept {
   return {span<const uint8_t>(mosi, N), span<const uint8_t>{}, cs, mode, status};
@@ -82,14 +83,14 @@ template <size_t N>
 
 // Simplex/Half-duplex MISO read
 /** @brief Creates a read-only SPI transfer view. */
-[[nodiscard]] constexpr spi_transfer_view spi_read(span<const uint8_t> miso, uint8_t cs = 0,
+[[nodiscard]] constexpr spi_transfer_view spi_read(span<const uint8_t> miso RELOCO_LIFETIMEBOUND, uint8_t cs = 0,
                                                    spi_mode mode = spi_mode::mode0,
                                                    spi_status status = spi_status::ok) noexcept {
   return {span<const uint8_t>{}, miso, cs, mode, status};
 }
 
 template <size_t N>
-[[nodiscard]] constexpr spi_transfer_view spi_read(const uint8_t (&miso)[N], uint8_t cs = 0,
+[[nodiscard]] constexpr spi_transfer_view spi_read(const uint8_t (&miso RELOCO_LIFETIMEBOUND)[N], uint8_t cs = 0,
                                                    spi_mode mode = spi_mode::mode0,
                                                    spi_status status = spi_status::ok) noexcept {
   return {span<const uint8_t>{}, span<const uint8_t>(miso, N), cs, mode, status};

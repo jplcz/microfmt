@@ -49,14 +49,12 @@ inline constexpr std::size_t float_buffer_capacity = 1023;
   return true;
 }
 
-RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
 // The C strto* functions need a NUL-terminated buffer; callers pass the bounded, terminated local buffer.
 [[nodiscard]] inline float strto_t(const char *s, char **end, float) noexcept { return std::strtof(s, end); }
 [[nodiscard]] inline double strto_t(const char *s, char **end, double) noexcept { return std::strtod(s, end); }
 [[nodiscard]] inline long double strto_t(const char *s, char **end, long double) noexcept {
   return std::strtold(s, end);
 }
-RELOCO_END_UNSAFE_BUFFER_USAGE
 
 template <typename T>
 inline constexpr bool is_parsable_float_v =

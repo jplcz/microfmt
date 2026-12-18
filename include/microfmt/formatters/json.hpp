@@ -101,7 +101,8 @@ class array_writer;
  */
 class MICROFMT_API_CLASS RELOCO_CONSUMABLE(unconsumed) RELOCO_POINTER object_writer {
 public:
-  explicit object_writer(sink out) noexcept RELOCO_RETURN_TYPESTATE(unconsumed) : out_(std::move(out)) {
+  explicit object_writer(sink out RELOCO_LIFETIMEBOUND) noexcept RELOCO_RETURN_TYPESTATE(unconsumed)
+      : out_(std::move(out)) {
     out_.put('{');
   }
 
@@ -221,7 +222,10 @@ private:
  */
 class MICROFMT_API_CLASS RELOCO_CONSUMABLE(unconsumed) array_writer {
 public:
-  explicit array_writer(sink out) noexcept RELOCO_RETURN_TYPESTATE(unconsumed) : out_(std::move(out)) { out_.put('['); }
+  explicit array_writer(sink out RELOCO_LIFETIMEBOUND) noexcept RELOCO_RETURN_TYPESTATE(unconsumed)
+      : out_(std::move(out)) {
+    out_.put('[');
+  }
 
   ~array_writer() noexcept {
     if (!closed_) {
@@ -250,9 +254,6 @@ public:
     return *this;
   }
 
-  // low-level formatting: raw character pointers and integer width conversions bounded by the buffer sizes checked
-  // here.
-  RELOCO_BEGIN_UNSAFE_CODE
   array_writer &val(const char *v) & noexcept RELOCO_CALLABLE_WHEN("unconsumed") {
     prefix();
     if (v == nullptr) {
@@ -262,7 +263,6 @@ public:
     }
     return *this;
   }
-  RELOCO_END_UNSAFE_CODE
 
   template <std::size_t N> array_writer &val(const char (&v)[N]) & noexcept RELOCO_CALLABLE_WHEN("unconsumed") {
     return val(microfmt::string_view(v, N - 1));
