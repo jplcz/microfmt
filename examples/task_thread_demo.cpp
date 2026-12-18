@@ -8,26 +8,22 @@
 namespace {
 
 struct thread_sequence {
-  const microfmt::thread_info *threads;
-  std::size_t count;
-  std::size_t index;
+  microfmt::span<const microfmt::thread_info> remaining;
 };
 
-bool next_thread(void *ctx, microfmt::thread_info &out) noexcept {
-  auto &sequence = *static_cast<thread_sequence *>(ctx);
-  if (sequence.index >= sequence.count) {
+bool next_thread(thread_sequence &sequence, microfmt::thread_info &out) noexcept {
+  if (sequence.remaining.empty()) {
     return false;
   }
-
-  out = sequence.threads[sequence.index++];
-
+  out = sequence.remaining[0];
+  sequence.remaining = sequence.remaining.subspan(1);
   return true;
 }
 
 } // namespace
 
 int main() {
-  const microfmt::thread_info threads[]{
+  const microfmt::array<microfmt::thread_info, 2> threads{{
       {.thread_id = 101,
        .name = "telemetry-main",
        .priority = 8,
@@ -42,8 +38,8 @@ int main() {
        .cpu_ticks = 7350,
        .stack_size = 3072,
        .stack_usage = 1280},
-  };
-  thread_sequence sequence{threads, 2, 0};
+  }};
+  thread_sequence sequence{threads.as_span()};
   const microfmt::task_info task{
       .team_id = 42,
       .name = "telemetry",
@@ -51,24 +47,23 @@ int main() {
       .priority = 8,
       .cpu_ticks = 25770,
       .memory_usage = 65536,
-      .thread_next_fn = next_thread,
-      .thread_next_ctx = &sequence,
+      .threads = microfmt::thread_source::of<&next_thread>(sequence),
   };
 
   auto output = microfmt::stdout_sink();
   microfmt::md::writer document(output);
-  char value_scratch[64];
+  microfmt::array<char, 64> value_scratch{};
 
   document.h1("Task and Thread Report").newline();
 
   microfmt::task_info::metadata_state task_metadata;
-  microfmt::md::write_metadata_table(document, task.make_metadata_view(task_metadata), value_scratch, "Task Metadata");
+  microfmt::md::write_metadata_table(document, task.make_metadata_view(task_metadata), value_scratch.as_span(), "Task Metadata");
 
   microfmt::thread_info thread;
   while (task.get_next_thread(thread)) {
     document.newline();
     microfmt::thread_info::metadata_state thread_metadata;
-    microfmt::md::write_metadata_table(document, thread.make_metadata_view(thread_metadata), value_scratch,
+    microfmt::md::write_metadata_table(document, thread.make_metadata_view(thread_metadata), value_scratch.as_span(),
                                        "Thread Metadata");
   }
 

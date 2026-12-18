@@ -372,7 +372,7 @@ PC=0x0000001f
 ```
 
 ### `metadata_map` (metadata_map.hpp / concrete_metadata_map.hpp)
-Formatter prints JSON-like `{"key": value, ...}` (string values are not quoted); no spec; `null` if a value has no pointer. Build with `property_entry e[N]; concrete_metadata_map m(e); m.set("k", value_ref(v))` (borrows the value; returns `false` when full, updates an existing key), `m.make_view(span_iteration_state&)`. `md::write_metadata_table(writer&, metadata_map, span<char> scratch, title)` writes a markdown table.
+Formatter prints JSON-like `{"key": value, ...}` (string values are not quoted); no spec; `null` if a value has no pointer. Build with `array<property_entry, N> e{}; concrete_metadata_map m(e.as_span()); m.set("k", v)` (borrows the value; returns `false` when full, updates an existing key), `m.make_view(span_iteration_state&)`; or a generator: `metadata_map::of<&next>(state)` with `bool next(State &, property_entry &out) noexcept` setting `out = property_entry::of("k", value)`. `md::write_metadata_table(writer&, metadata_map, span<char> scratch, title)` writes a markdown table.
 
 ```cpp
 set: true true true      // a, s, ok

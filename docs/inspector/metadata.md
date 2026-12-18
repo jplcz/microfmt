@@ -11,10 +11,17 @@ diagnostic objects without allocation or virtual dispatch.
 
 ## Choose the appropriate type
 
-`metadata_map` is a type-erased, non-owning generator view. It stores a
-`void *` context and a `metadata_next_fn_t` callback. Each `get_next` call asks
-the callback to populate one `property_entry`; returning `false` ends
-iteration.
+`metadata_map` (`generator_ref<property_entry>`) is a type-erased,
+non-owning generator view, like Rust's `&mut dyn FnMut(&mut Property) -> bool`.
+It borrows caller-owned state and steps it with a typed callback. Each
+`get_next` call asks the callback to populate one `property_entry`; returning
+`false` ends iteration. A default-constructed `metadata_map` is empty.
+
+A `property_entry` is a key and a borrowed value with the way to print it.
+Build one with `property_entry::of(key, value)`, which prints with
+`formatter<T>`, or `property_entry::with<&print>(key, value)`, which prints
+with `void print(const T &, const sink &) noexcept`. Neither accepts a
+temporary value. A default-constructed entry has no value and prints `null`.
 
 `concrete_metadata_map` manages a fixed-capacity table of `property_entry`
 objects supplied by the caller. It does not allocate the table or copy the
@@ -26,14 +33,14 @@ as a `metadata_map`.
 ```cpp
 #include <microfmt/inspector/concrete_metadata_map.hpp>
 
-microfmt::property_entry entries[4];
-microfmt::concrete_metadata_map metadata(entries);
+microfmt::array<microfmt::property_entry, 4> entries{};
+microfmt::concrete_metadata_map metadata(entries.as_span());
 
 int priority = 5;
 bool supervised = true;
 
-metadata.set("priority", microfmt::value_ref(priority));
-metadata.set("supervised", microfmt::value_ref(supervised));
+metadata.set("priority", priority);
+metadata.set("supervised", supervised);
 
 microfmt::concrete_metadata_map::span_iteration_state state;
 auto view = metadata.make_view(state);
@@ -47,8 +54,8 @@ increasing `size()`. Values can have different formattable types.
 
 The keys, entry storage, values, concrete map, and iteration state are all
 caller-owned. They must remain alive until the view has finished formatting.
-Both keys and values are borrowed; `value_ref` prevents temporary values but
-does not extend lvalue lifetimes.
+Both keys and values are borrowed: `set` rejects a temporary value, and
+reloco-tidy checks that the map does not outlive what it borrows.
 
 ## Iteration state
 
@@ -65,22 +72,39 @@ microfmt::format_to(output, "{}", second);
 ```
 
 Do not create a view from a temporary `concrete_metadata_map`; the rvalue
-overload is deleted. A `metadata_map` constructed directly from a callback
-similarly requires its callback context to outlive all calls to `get_next`.
+overload is deleted. A `metadata_map` built from a callback borrows its state
+in the same way, so the state must outlive all calls to `get_next`.
 
 ## Direct generator views
 
-For metadata produced incrementally, implement a `noexcept` callback with this
-signature:
+For metadata produced incrementally, keep the iteration state in a struct of
+your own and write a `noexcept` callback that steps it:
 
 ```cpp
-bool next(void *ctx, microfmt::property_entry &out) noexcept;
+struct counters_state {
+  const counters *source;  // or a span of what is left to visit
+  int step = 0;
+};
+
+bool next_counter(counters_state &state, microfmt::property_entry &out) noexcept {
+  switch (state.step++) {
+  case 0:
+    out = microfmt::property_entry::of("rx", state.source->rx);
+    return true;
+  case 1:
+    out = microfmt::property_entry::of("tx", state.source->tx);
+    return true;
+  default:
+    return false;
+  }
+}
+
+counters_state state{&totals};
+auto view = microfmt::metadata_map::of<&next_counter>(state);
 ```
 
-Populate `out.key`, `out.val_ptr`, and `out.print_fn`, then advance the context.
-The callback controls ordering and termination. A null context or callback
-makes `get_next` return `false`. If either the value pointer or print function
-in an entry is null, that entry formats as `null`.
+The callback controls ordering and termination. An empty `metadata_map`
+returns `false` from `get_next`. An entry without a value formats as `null`.
 
 The formatter emits JSON-like diagnostic text. Keys are surrounded with
 quotes but are not escaped, so use trusted, prevalidated diagnostic keys.
@@ -93,11 +117,11 @@ buffer large enough for the longest formatted value:
 
 ```cpp
 microfmt::concrete_metadata_map::span_iteration_state state;
-char value_scratch[64];
+microfmt::array<char, 64> value_scratch{};
 
 microfmt::md::writer document(output);
 microfmt::md::write_metadata_table(
-    document, metadata.make_view(state), value_scratch, "Runtime Metadata");
+    document, metadata.make_view(state), value_scratch.as_span(), "Runtime Metadata");
 ```
 
 See `examples/metadata_table_demo.cpp` for a complete application that streams

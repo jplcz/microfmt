@@ -20,11 +20,13 @@ and memory usage. Its optional handles provide:
 |---|---|
 | `space` | Reads memory belonging to the task |
 | `elf_enumerator` | Enumerates executable images and unwind metadata |
-| `extended_metadata_fn` / `extended_metadata_ctx` | Appends platform-specific properties |
-| `thread_next_fn` / `thread_next_ctx` | Enumerates the task's threads |
+| `extended_metadata` | A `metadata_map` that appends platform-specific properties |
+| `threads` | A `thread_source` (`generator_ref<thread_info>`) that enumerates the task's threads |
 
-Call `get_next_thread` until it returns `false`. The callback context owns all
-iteration state and must outlive the traversal.
+Build the thread source with `thread_source::of<&next>(state)` over your own
+iteration state and `bool next(State &, thread_info &) noexcept`. Call
+`get_next_thread` until it returns `false`. The state is borrowed and must
+outlive the traversal.
 
 ## Thread descriptors
 
@@ -45,10 +47,10 @@ extended metadata callback:
 microfmt::task_info::metadata_state state;
 auto metadata = task.make_metadata_view(state);
 
-char scratch[64];
+microfmt::array<char, 64> scratch{};
 microfmt::md::writer document(output);
 microfmt::md::write_metadata_table(
-    document, metadata, scratch, "Task Metadata");
+    document, metadata, scratch.as_span(), "Task Metadata");
 ```
 
 The caller owns the small `metadata_state`; it must outlive the returned
@@ -58,9 +60,8 @@ temporary task or thread descriptor is rejected.
 
 Core task metadata is emitted before extended task metadata. Core thread
 metadata includes both `stack_size_bytes` and `stack_usage_bytes`, followed by
-extended thread metadata. Extended callbacks use the same
-`metadata_next_fn_t` contract documented in
-[Inspector: metadata maps](metadata.md).
+extended thread metadata. The extended metadata is a `metadata_map`, built as
+described in [Inspector: metadata maps](metadata.md).
 
 ## Stack usage
 
@@ -272,7 +273,7 @@ microfmt::write_task_data(w, task, scratch.as_span());
 Each property's printer output becomes a typed value when it is a JSON scalar
 (a number, a quoted string, `true`, `false` or `null`), and a string
 otherwise, such as `RUNNING`. Extended metadata is exported the same way, so
-existing `print_fn`s need no change. `scratch` holds one printed value at a
+existing printers need no change. `scratch` holds one printed value at a
 time; a value that does not fit is written as its truncated text. In CBOR, a
 number that is not a 64-bit integer stays a string. `write_task_data` runs
 the task's thread generator to the end.
