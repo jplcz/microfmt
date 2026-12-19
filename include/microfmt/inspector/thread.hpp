@@ -9,6 +9,7 @@
 #include "../formatters/json.hpp"
 #include "../microfmt.hpp"
 #include "../reloco.hpp"
+#include <reloco/optional_ref.hpp>
 #include "metadata_map.hpp"
 #include "register_context.hpp"
 
@@ -87,7 +88,7 @@ struct MICROFMT_API_CLASS RELOCO_POINTER thread_info {
    * @brief Stack iteration state supporting phase transition from core to extended properties.
    */
   struct RELOCO_POINTER metadata_state {
-    reloco::optional<std::reference_wrapper<const thread_info>> thread{};
+    reloco::optional_ref<const thread_info> thread{};
     int step{0};
     bool in_extended{false};
   };
@@ -98,7 +99,7 @@ struct MICROFMT_API_CLASS RELOCO_POINTER thread_info {
    */
   [[nodiscard]] metadata_map make_metadata_view(metadata_state &the_state RELOCO_LIFETIMEBOUND) const & noexcept
       RELOCO_LIFETIMEBOUND {
-    the_state.thread = std::cref(*this);
+    the_state.thread = *this;
     the_state.step = 0;
     the_state.in_extended = false;
     return metadata_map::of<&next_property>(the_state);
@@ -110,7 +111,7 @@ private:
   static bool next_property(metadata_state &s, property_entry &out) noexcept {
     if (!s.thread)
       return false;
-    const thread_info &thread = s.thread->get();
+    const thread_info &thread = *s.thread;
 
     // Phase 1: Stream core thread properties
     if (!s.in_extended) {

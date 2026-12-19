@@ -149,7 +149,7 @@ inline void printf_emit_integer(const sink &out, const printf_spec &spec, const 
     const microfmt::string_view table = printf_digits(upper);
     do {
       --pos;
-      digits[pos] = table[magnitude % base];
+      digits[pos] = table[static_cast<std::size_t>(magnitude % base)];
       magnitude /= base;
     } while (magnitude != 0);
   }

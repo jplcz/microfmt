@@ -12,7 +12,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
-#include <reloco/optional.hpp>
+#include <reloco/optional_ref.hpp>
 #include <reloco/static_ref.hpp>
 #include <type_traits>
 #include <utility>
@@ -456,7 +456,7 @@ public:
                                       address_space_ref space RELOCO_LIFETIMEBOUND,
                                       span<std::byte> scratch RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS,
                                       register_context_ref fallback RELOCO_LIFETIMEBOUND = {}) noexcept
-      : state_(state), mutable_state_(std::ref(state)), space_(space), scratch_(scratch), fallback_(fallback) {}
+      : state_(state), mutable_state_(state), space_(space), scratch_(scratch), fallback_(fallback) {}
 
   constexpr register_context_ref_with(const State &state RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS,
                                       address_space_ref space RELOCO_LIFETIMEBOUND,
@@ -523,9 +523,9 @@ private:
     if constexpr (detail::has_register_field_write<Field, State>::value) {
       typename Field::value_type value{};
       reloco::from_ref(value).as_writable_bytes().copy_from(source);
-      return Field::write(mutable_state_->get(), space_, index, value);
+      return Field::write(*mutable_state_, space_, index, value);
     } else if constexpr (detail::has_mutable_register_field_get<Field, State>::value) {
-      auto *value = Field::get(mutable_state_->get(), index);
+      auto *value = Field::get(*mutable_state_, index);
       if (!value)
         return false;
       RELOCO_UNSAFE("a field's get returns null (checked above) or the address of a value inside the state, which "
@@ -562,7 +562,7 @@ private:
   friend struct register_context_traits<detail::mapped_register_context_tag<State, FieldTraits...>>;
 
   std::reference_wrapper<const State> state_;
-  reloco::optional<std::reference_wrapper<State>> mutable_state_{};
+  reloco::optional_ref<State> mutable_state_{};
   address_space_ref space_;
   span<std::byte> scratch_;
   register_context_ref fallback_;

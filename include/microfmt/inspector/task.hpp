@@ -6,6 +6,7 @@
 #include "../formatters/json.hpp"
 #include "../markdown.hpp"
 #include "address_space.hpp"
+#include <reloco/optional_ref.hpp>
 #include "elf_enumerator.hpp"
 #include "metadata_map.hpp"
 #include "thread.hpp"
@@ -80,7 +81,7 @@ struct MICROFMT_API_CLASS RELOCO_POINTER task_info {
    * @brief Stack iteration state supporting phase transition from classic fields to extended task metadata.
    */
   struct RELOCO_POINTER metadata_state {
-    reloco::optional<std::reference_wrapper<const task_info>> task{};
+    reloco::optional_ref<const task_info> task{};
     int step{0};
     bool in_extended{false};
   };
@@ -90,7 +91,7 @@ struct MICROFMT_API_CLASS RELOCO_POINTER task_info {
    */
   [[nodiscard]] metadata_map make_metadata_view(metadata_state &the_state RELOCO_LIFETIMEBOUND) const & noexcept
       RELOCO_LIFETIMEBOUND {
-    the_state.task = std::cref(*this);
+    the_state.task = *this;
     the_state.step = 0;
     the_state.in_extended = false;
     return metadata_map::of<&next_property>(the_state);
@@ -107,7 +108,7 @@ private:
   static bool next_property(metadata_state &s, property_entry &out) noexcept {
     if (!s.task)
       return false;
-    const task_info &task = s.task->get();
+    const task_info &task = *s.task;
 
     // Phase 1: Stream classic task properties
     if (!s.in_extended) {
