@@ -902,7 +902,7 @@ template <> struct formatter<microfmt::string_view> {
   }
 };
 
-// NOLINTBEGIN(reloco-banned-std-type): std::string_view interop formatter for user code
+// std::string_view interop formatter for user code
 template <> struct formatter<std::string_view> {
 #ifndef MICROFMT_DISABLE_DEBUG_FLAG
   bool debug{false};
@@ -922,7 +922,6 @@ template <> struct formatter<std::string_view> {
     out.write(microfmt::string_view(val));
   }
 };
-// NOLINTEND(reloco-banned-std-type)
 
 namespace detail {
 
@@ -1062,7 +1061,7 @@ struct int_formatter_specs {
 
   // Bitfield backing all boolean state in a single byte
   // C++17 clean bitfields without in-class initializers
-  // NOLINTBEGIN(reloco-member-init): pre-C++20 bit-fields cannot have default member initializers; flags{} zeroes them
+  // pre-C++20 bit-fields cannot have default member initializers; flags{} zeroes them
   struct flags_t {
     uint8_t alt_form : 1;
     uint8_t zero_pad : 1;
@@ -1070,7 +1069,6 @@ struct int_formatter_specs {
     uint8_t uppercase : 1;
     uint8_t is_bin : 1;
   } flags{}; // Zero-initializes all bit-field members to 0
-  // NOLINTEND(reloco-member-init)
 
   // Out-of-line (see microfmt.ipp). MICROFMT_API_CONSTEXPR (see
   // detail/compat.hpp) keeps this `constexpr` in the default header-only
@@ -1851,7 +1849,7 @@ template <size_t N, typename StrProvider, typename... Args>
  */
 template <typename TargetContainer, typename... Args>
 [[nodiscard]] inline TargetContainer
-// NOLINTNEXTLINE(reloco-noexcept): std container allocation may throw (std-interop contract)
+// std container allocation may throw (std-interop contract)
 format_as(string_view fmt, const Args &...args) {
   TargetContainer result;
   format_to(std::back_inserter(result), fmt, args...);
@@ -1864,7 +1862,7 @@ format_as(string_view fmt, const Args &...args) {
  */
 template <typename TargetContainer, typename StrProvider, typename... Args>
 [[nodiscard]] inline TargetContainer
-// NOLINTNEXTLINE(reloco-noexcept): std container allocation may throw (std-interop contract)
+// std container allocation may throw (std-interop contract)
 format_as(compile_string_holder<StrProvider> fmt, const Args &...args) {
   TargetContainer result;
   format_to(std::back_inserter(result), fmt, args...);
@@ -1951,7 +1949,7 @@ struct RELOCO_POINTER format_args_store : names_holder<any_named_arg_v<Args...>,
   }
 
   // Implicit conversion makes passing to vformat_to seamless
-  // NOLINTNEXTLINE(reloco-explicit-conversion): implicit by design so the store passes straight to vformat_to
+  // implicit by design so the store passes straight to vformat_to
   RELOCO_CONSTEXPR20 operator format_args() const noexcept RELOCO_LIFETIMEBOUND { return view(); }
 };
 
@@ -1961,7 +1959,7 @@ template <> struct format_args_store<> {
 
   [[nodiscard]] RELOCO_CONSTEXPR20 format_args view() const noexcept { return format_args(); }
 
-  // NOLINTNEXTLINE(reloco-explicit-conversion): implicit by design so the store passes straight to vformat_to
+  // implicit by design so the store passes straight to vformat_to
   RELOCO_CONSTEXPR20 operator format_args() const noexcept { return view(); }
 };
 
@@ -2022,7 +2020,7 @@ public:
   }
   [[nodiscard]] format_args view() const && = delete;
 
-  // NOLINTNEXTLINE(reloco-explicit-conversion): implicit by design so the builder passes straight to vformat_args_to
+  // implicit by design so the builder passes straight to vformat_args_to
   operator format_args() const & noexcept RELOCO_LIFETIMEBOUND { return view(); }
   operator format_args() const && = delete;
 
@@ -2063,7 +2061,7 @@ inline void vformat_args_to(const sink &out, microfmt::string_view fmt, format_a
  */
 template <typename TargetContainer>
 [[nodiscard]] inline TargetContainer
-// NOLINTNEXTLINE(reloco-noexcept): std container allocation may throw (std-interop contract)
+// std container allocation may throw (std-interop contract)
 vformat_args_as(microfmt::string_view fmt, format_args args) {
   TargetContainer result;
   auto it = std::back_inserter(result);

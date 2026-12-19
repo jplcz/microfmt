@@ -23,7 +23,7 @@ template <typename T, size_t N> struct vec_view {
 };
 
 template <typename T> struct vec3_view {
-  // NOLINTNEXTLINE(reloco-no-c-array): aggregate view type, brace-initialised by users
+  // aggregate view type, brace-initialised by users
   T values[3];
 };
 

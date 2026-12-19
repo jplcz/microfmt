@@ -57,7 +57,7 @@ struct identity_decorator {
 
 template <size_t MaxSinks = 4, size_t MsgBufferCapacity = 256, typename Mutex = detail::null_mutex,
           typename Sink = log_sink, typename Decorator = detail::identity_decorator>
-// NOLINTNEXTLINE(reloco-pointer-annotation): a logger is an owner of its sinks; the name is documented to be static
+// a logger is an owner of its sinks; the name is documented to be static
 class basic_logger {
   // Tiny RAII lock guard so this header doesn't need to pull in <mutex>
   // merely for std::lock_guard; works with any BasicLockable Mutex,
@@ -193,7 +193,7 @@ public:
   }
 
 #if MICROFMT_HAS_STD_SOURCE_LOCATION
-  // NOLINTBEGIN(reloco-banned-std-type): std::source_location interop; recorded as its file and line
+  // std::source_location interop; recorded as its file and line
   template <typename... Args>
   void log_loc(std::source_location loc, level lvl, microfmt::string_view fmt_str, const Args &...args) const noexcept {
     log_impl(to_call_location(loc), lvl, fmt_str, args...);
@@ -204,12 +204,11 @@ public:
                const Args &...args) const noexcept {
     log_impl(to_call_location(loc), lvl, fmt_str, args...);
   }
-  // NOLINTEND(reloco-banned-std-type)
 #endif
 
 private:
 #if MICROFMT_HAS_STD_SOURCE_LOCATION
-  // NOLINTNEXTLINE(reloco-banned-std-type): see log_loc above
+  // see log_loc above
   [[nodiscard]] static reloco::call_location_ref to_call_location(std::source_location loc) noexcept {
     return reloco::call_location{loc.file_name(), static_cast<int>(loc.line())};
   }
@@ -259,7 +258,7 @@ protected:
 private:
   microfmt::string_view name_{};
   level level_{level::info};
-  // NOLINTNEXTLINE(reloco-mutable-member): logging is logically const; sinks hold their own synchronisation
+  // logging is logically const; sinks hold their own synchronisation
   mutable microfmt::array<Sink, MaxSinks> sinks_{};
   size_t sink_count_{0};
   mutable Mutex mutex_{};

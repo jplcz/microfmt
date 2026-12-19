@@ -5,6 +5,7 @@
 #include <array>
 #include <cstdint>
 #include <gtest/gtest.h>
+#include <list>
 #include <microfmt/formatters/ranges.hpp>
 #include <microfmt/microfmt.hpp>
 #include <vector>
@@ -13,8 +14,10 @@ TEST(JoinTest, EmptyRange) {
   microfmt::buffer_sink<64> buf;
   const int data[] = {1};
 
-  // Empty iterator range
-  microfmt::format_to(buf.as_sink(), "{}", microfmt::join(data, data));
+  // Empty iterator range (an iterator pair is unsafe: nothing proves it is a valid range)
+  RELOCO_UNSAFE("data..data is an empty range inside data") {
+    microfmt::format_to(buf.as_sink(), "{}", microfmt::join(data, data));
+  }
   EXPECT_EQ(buf.view(), "");
 
   buf.reset();
@@ -75,4 +78,28 @@ TEST(JoinViewSharing, ContiguousRangesShareOneInstantiation) {
   static_assert(std::is_same_v<decltype(microfmt::join(v)), decltype(microfmt::join(a))>);
   const auto r = microfmt::format<32>("{}", microfmt::join(a, "-"));
   EXPECT_EQ(r.view(), "1-2-3");
+}
+
+TEST(JoinTest, NonContiguousRangeIsBorrowed) {
+  const std::list<int> values{3, 1, 4};
+  static_assert(std::is_same_v<decltype(microfmt::join(values)),
+                               microfmt::join_view<microfmt::detail::range_ref<std::list<int>>>>);
+  const auto text = microfmt::format<32>("{:02}", microfmt::join(values, "/"));
+  EXPECT_EQ(text.view(), "03/01/04");
+}
+
+TEST(JoinTest, IteratorPairOverNonPointers) {
+  const std::list<int> values{3, 1, 4};
+  microfmt::buffer_sink<32> buf;
+  RELOCO_UNSAFE("begin..end of a live list") {
+    microfmt::format_to(buf.as_sink(), "{}", microfmt::join(std::next(values.begin()), values.end(), "+"));
+  }
+  EXPECT_EQ(buf.view(), "1+4");
+}
+
+TEST(JoinTest, SubspanInsteadOfIteratorPair) {
+  const microfmt::array<int, 4> values{1, 2, 3, 4};
+  const microfmt::span<const int> all(values);
+  const auto text = microfmt::format<32>("{}", microfmt::join(all.subspan(1, 2)));
+  EXPECT_EQ(text.view(), "2, 3");
 }

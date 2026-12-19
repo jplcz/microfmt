@@ -526,27 +526,36 @@ MICROFMT_REMOTE_STRUCT_END()
 
 Create a `remote_object_view` with the object address, an `address_space_ref`,
 `type_tag<task_info>{}`, and scratch storage. The scratch span must be at least
-the registered structure size and correctly aligned for the structure.
-Allocate additional caller-owned bytes after the object region when field
-formatters need working storage, such as for remote strings or nested objects.
+the registered structure size; it needs no alignment, because each field is
+copied out of the loaded bytes. Allocate additional caller-owned bytes after
+the object region when field formatters need working storage, such as for
+remote strings or nested objects.
+
+Every field type must be valid for every bit pattern (`reloco::is_from_bytes_v`,
+zerocopy's `FromBytes`), since its value comes from the target's bytes: the
+integer types, scoped enums, `string_ptr`, `string32_ptr`, `compat32_ptr` and
+the smart-pointer wrappers are; a class of your own opts in with
+`RELOCO_FROM_BYTES(type)`. A `bool` or an unscoped enum field does not compile.
 
 For direct access, `remote_ref<T>::load()` returns
-`expected<T *, remote_load_error>` and `remote_object_view::load_raw()` returns
-`expected<const void *, remote_load_error>`. The error distinguishes a null
-target address, undersized or misaligned scratch storage, an invalid address
-space, and a backend read failure:
+`expected<T &, remote_load_error>` and `remote_object_view::load_raw()` returns
+the object's bytes, `expected<span<const std::byte>, remote_load_error>`. The
+error distinguishes a null target address, undersized or misaligned scratch
+storage, an invalid address space, and a backend read failure:
 
 ```cpp
 auto loaded = remote.load();
 if (loaded) {
-  const task_info &task = **loaded;
+  const task_info &task = *loaded;
   // Use task only while the remote reference's scratch storage remains valid.
 }
 ```
 
 `remote_field_traits<T>` is the extension point for custom field renderers.
-Specialize it for a wrapper type when reading a field needs target-aware logic.
-The default trait formats the locally loaded field using `formatter<T>`.
+Specialize it for a wrapper type when reading a field needs target-aware logic:
+its `format(address_space_ref, span<const std::byte> field, span<char> work,
+const sink &)` receives exactly the field's bytes. The default trait copies the
+`T` out of them and formats it with `formatter<T>`.
 
 ## Smart-pointer fields
 

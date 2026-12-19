@@ -70,8 +70,14 @@ first-out queue; CDC = USB Communications Device Class (virtual serial port).
 static microfmt::rtt_sink<1024> rtt; // must stay at a fixed RAM address
 microfmt::format_to(rtt.as_sink(), "adc={}\n", sample);
 
-microfmt::itm_sink itm(microfmt::itm_sink::port_address(0));
-microfmt::format_to(itm.as_sink(), "tick {}\n", ticks);
+// Unsafe to construct: every write stores to the address, so say why it is the ITM port.
+microfmt::itm_sink &itm_port0() {
+  RELOCO_UNSAFE("Cortex-M with ITM enabled at startup: port 0's stimulus register") {
+    static microfmt::itm_sink itm(microfmt::itm_sink::port_address(0));
+    return itm;
+  }
+}
+microfmt::format_to(itm_port0().as_sink(), "tick {}\n", ticks);
 ```
 
 `rtt_sink` uses SEGGER's control-block layout (id `"SEGGER RTT"`), so J-Link

@@ -33,7 +33,8 @@ enum android_LogPriority {
   ANDROID_LOG_SILENT
 };
 
-// NOLINTNEXTLINE(reloco-noexcept): declaration mirrors the platform C varargs API
+// Mirrors the platform's C varargs API, and is as unsafe: tag and fmt are NUL-terminated and the arguments match fmt.
+RELOCO_UNSAFE("tag and fmt are NUL-terminated strings and the arguments match fmt")
 inline int __android_log_print(int prio, const char *tag, const char *fmt, ...) {
   va_list args = {};
   va_start(args, fmt);
@@ -78,20 +79,23 @@ public:
     const auto out = buffer.as_sink();
     microfmt::format_to(out, "{}", msg.payload);
 
-    // NOLINTNEXTLINE(reloco-no-c-array): scratch storage handed to resolve_tag as a pointer
-    char scratch[TagCapacity] = {};
+    typename tag_base::tag_scratch scratch{};
     const auto tag = this->resolve_tag(msg.logger_name, scratch);
     write_fn_(priority_for(msg.lvl), tag, buffer.view());
   }
 
 private:
   static void write_to_logcat(int priority, microfmt::string_view tag, microfmt::string_view message) noexcept {
-    char tag_buf[64] = {};
-    size_t tag_len = std::min(tag.size(), sizeof(tag_buf) - 1);
-    std::memcpy(tag_buf, tag.data(), tag_len);
+    // logcat takes a NUL-terminated tag of at most 63 bytes.
+    reloco::array<char, 64> tag_buf{};
+    const size_t tag_len = std::min(tag.size(), tag_buf.size() - 1);
+    tag_buf.as_span().first(tag_len).copy_from(tag.as_span().first(tag_len));
     tag_buf[tag_len] = '\0';
+    const int message_len = message.size() < 0x7fffffffU ? static_cast<int>(message.size()) : 0x7fffffff;
 
-    ::__android_log_print(priority, tag_buf, "%.*s", static_cast<int>(message.size()), message.data());
+    RELOCO_UNSAFE("tag_buf is NUL-terminated; \"%.*s\" reads exactly message_len bytes of message") {
+      ::__android_log_print(priority, tag_buf.as_span().data(), "%.*s", message_len, message.data());
+    }
   }
 
   static int priority_for(level lvl) noexcept {

@@ -636,6 +636,7 @@ if(JPLCZ_MICROFMT_BUILD_TESTS)
         tests/test_units.cpp
         tests/test_chrono.cpp
         tests/test_ring_buffer.cpp
+        tests/test_ring_buffer_log_sink.cpp
         tests/test_base_views.cpp
         tests/test_math.cpp
         tests/test_map_view.cpp

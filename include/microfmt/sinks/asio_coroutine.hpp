@@ -38,7 +38,7 @@ namespace microfmt::coro {
  * bytes written upon completion.
  */
 template <typename Stream, std::size_t StackSize = 256, typename... Args>
-// NOLINTNEXTLINE(reloco-noexcept): coroutine returning an awaitable; failures propagate via asio exceptions
+// coroutine returning an awaitable; failures propagate via asio exceptions
 [[nodiscard]] boost::asio::awaitable<std::size_t>
 async_format_to(Stream &stream RELOCO_LIFETIMEBOUND, string_view fmt RELOCO_LIFETIMEBOUND, Args &&...args) {
   // Allocate a temporary buffer entirely on the coroutine frame / stack.

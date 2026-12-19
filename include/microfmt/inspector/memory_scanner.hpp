@@ -119,7 +119,6 @@ struct MICROFMT_API_CLASS RELOCO_POINTER memory_scanner_context {
   raw_resolved_symbol raw_symbol{};
   resolved_symbol_info resolved_symbol{};
   hexdump_view dump_view{};
-  // NOLINTNEXTLINE(reloco-no-c-array): fixed-size buffer/table for span APIs
   uint8_t dump_line_buffer[16]{};
   address_space_ref reader_space{};
 };

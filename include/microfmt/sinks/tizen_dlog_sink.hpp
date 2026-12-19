@@ -31,7 +31,8 @@ enum log_priority {
   DLOG_FATAL,
   DLOG_SILENT
 };
-// NOLINTBEGIN(reloco-noexcept, reloco-narrowing-flow, reloco-no-c-array): host stub mirroring the C variadic dlog API
+// Host stub mirroring the C variadic dlog API, and as unsafe: tag and fmt are NUL-terminated, the arguments match fmt.
+RELOCO_UNSAFE("tag and fmt are NUL-terminated strings and the arguments match fmt")
 inline int dlog_print(log_priority prio, const char *tag, const char *fmt, ...) noexcept {
   std::fprintf(stdout, "[%d] %s: ", static_cast<int>(prio), tag);
   va_list args = {};
@@ -41,7 +42,6 @@ inline int dlog_print(log_priority prio, const char *tag, const char *fmt, ...) 
   std::fprintf(stdout, "\n");
   return result;
 }
-// NOLINTEND(reloco-noexcept, reloco-narrowing-flow, reloco-no-c-array)
 #endif
 
 namespace microfmt::log {
@@ -70,19 +70,19 @@ public:
       return;
     }
 
-    // NOLINTNEXTLINE(reloco-no-c-array): scratch storage handed to resolve_tag as a pointer
-    char scratch[TagCapacity] = {};
+    typename tag_base::tag_scratch scratch{};
     const auto tag = this->resolve_tag(msg.logger_name, scratch);
     write_fn_(priority_for(msg.lvl), tag, msg.payload);
   }
 
 private:
   static void write_to_dlog(int priority, microfmt::string_view tag, microfmt::string_view message) noexcept {
-    // NOLINTBEGIN(reloco-narrowing-flow): priority comes from priority_for (valid log_priority); message sizes are
-    // bounded by the sink capacity; both are required by the C dlog API
-    ::dlog_print(static_cast<::log_priority>(priority), tag.data(), "%.*s", static_cast<int>(message.size()),
-                 message.data());
-    // NOLINTEND(reloco-narrowing-flow)
+    // priority comes from priority_for, a valid log_priority.
+    const int message_len = message.size() < 0x7fffffffU ? static_cast<int>(message.size()) : 0x7fffffff;
+    RELOCO_UNSAFE("tag comes from resolve_tag, which leaves a NUL after it; \"%.*s\" reads exactly message_len "
+                  "bytes of message") {
+      ::dlog_print(static_cast<::log_priority>(priority), tag.data(), "%.*s", message_len, message.data());
+    }
   }
 
   static int priority_for(level lvl) noexcept {

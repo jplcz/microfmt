@@ -7,15 +7,15 @@ namespace microfmt::ansi {
 // One process-wide toggle. Under MICROFMT_SHARED only the MICROFMT_SHARED_BUILD unit defines it (the exported
 // style class carries it), so a program that turns colors off turns them off for every module.
 #if defined(MICROFMT_SHARED)
-// NOLINTNEXTLINE(reloco-mutable-global): see the declaration
-bool style::colors_enabled = true;
+// see the declaration
+std::atomic<bool> style::colors_enabled{true};
 #else
-// NOLINTNEXTLINE(reloco-mutable-global): see the declaration
-inline bool style::colors_enabled = true;
+// see the declaration
+inline std::atomic<bool> style::colors_enabled{true};
 #endif
 
 MICROFMT_API void emit_style(const style &s, const sink &out) noexcept {
-  if (!style::colors_enabled) {
+  if (!style::colors_enabled.load(std::memory_order_relaxed)) {
     return;
   }
 
@@ -62,7 +62,7 @@ MICROFMT_API void emit_style(const style &s, const sink &out) noexcept {
 }
 
 MICROFMT_API void emit_reset(const sink &out) noexcept {
-  if (style::colors_enabled) {
+  if (style::colors_enabled.load(std::memory_order_relaxed)) {
     out.write("\033[0m");
   }
 }

@@ -27,30 +27,40 @@ struct mutex {
 };
 
 // The kernel's bookkeeping: `t` holds `m`; `t` waits on `m`.
-void hold(task &t, mutex &m) { m.hook.owner = &t.wait; }
-void wait_on(task &t, mutex &m) { t.wait.blocked_on = &m.hook; }
+// Every task and mutex of a test outlives the links made to it.
+void hold(task &t, mutex &m) {
+  RELOCO_UNSAFE("the test's tasks and mutexes outlive every link") { m.hook.unsafe_set_owner(t.wait); }
+}
+void wait_on(task &t, mutex &m) {
+  RELOCO_UNSAFE("the test's tasks and mutexes outlive every link") { t.wait.unsafe_set_blocked_on(m.hook); }
+}
+void wait_on(task &t, wait_object_hook &object) {
+  RELOCO_UNSAFE("the test's tasks and objects outlive every link") { t.wait.unsafe_set_blocked_on(object); }
+}
 
 template <typename Thread> std::string chain(const Thread &t, const microfmt::wait_analysis_options &options = {}) {
   microfmt::buffer_sink<1024> out;
   microfmt::format_to(out.as_sink(), "{}", microfmt::wait_chain_view(t, options));
-  return std::string(out.view().data(), out.view().size());
+  return std::string(out.view().to_std());
 }
 
 // A kernel's existing structures, read through traits: nothing added to them.
 namespace kernel {
 enum : uint8_t { MUTEX, SEMAPHORE };
 struct task;
+// Links are addresses, as a kernel's own structures often keep them (and as Rust's *const T carries no lifetime).
 struct lock_object {
-  task *holder{nullptr};
+  std::uintptr_t holder{0};
   uint8_t type{MUTEX};
   reloco::string_view name{};
 };
 struct task {
-  lock_object *pended_on{nullptr};
+  std::uintptr_t pended_on{0};
   uint8_t prio{0};
   uint8_t base_prio{0};
   reloco::string_view name{};
 };
+template <typename T> std::uintptr_t addr(const T &object) { return reinterpret_cast<std::uintptr_t>(&object); }
 } // namespace kernel
 
 } // namespace
@@ -58,9 +68,18 @@ struct task {
 template <> struct microfmt::wait_graph_traits<kernel::task> {
   using thread_type = kernel::task;
   using object_type = kernel::lock_object;
-  static value_ptr<const kernel::lock_object> blocked_on(const kernel::task &t) noexcept { return t.pended_on; }
-  static value_ptr<const kernel::task> owner(const kernel::lock_object &o) noexcept {
-    return o.type == kernel::MUTEX ? o.holder : nullptr; // a semaphore's holder is not an owner
+  static reloco::optional_ref<const kernel::lock_object> blocked_on(const kernel::task &t) noexcept {
+    RELOCO_UNSAFE("the test's kernel objects outlive every analysis") {
+      return microfmt::wait_link(reinterpret_cast<const kernel::lock_object *>(t.pended_on));
+    }
+  }
+  static reloco::optional_ref<const kernel::task> owner(const kernel::lock_object &o) noexcept {
+    if (o.type != kernel::MUTEX) {
+      return {}; // a semaphore's holder is not an owner
+    }
+    RELOCO_UNSAFE("the test's kernel objects outlive every analysis") {
+      return microfmt::wait_link(reinterpret_cast<const kernel::task *>(o.holder));
+    }
   }
   static int32_t effective_priority(const kernel::task &t) noexcept { return t.prio; }
   static int32_t base_priority(const kernel::task &t) noexcept { return t.base_prio; }
@@ -76,48 +95,54 @@ namespace {
 struct bare_traits {
   using thread_type = kernel::task;
   using object_type = kernel::lock_object;
-  static microfmt::value_ptr<const kernel::lock_object> blocked_on(const kernel::task &t) noexcept {
-    return t.pended_on;
+  static reloco::optional_ref<const kernel::lock_object> blocked_on(const kernel::task &t) noexcept {
+    RELOCO_UNSAFE("the test's kernel objects outlive every analysis") {
+      return microfmt::wait_link(reinterpret_cast<const kernel::lock_object *>(t.pended_on));
+    }
   }
-  static microfmt::value_ptr<const kernel::task> owner(const kernel::lock_object &o) noexcept { return o.holder; }
+  static reloco::optional_ref<const kernel::task> owner(const kernel::lock_object &o) noexcept {
+    RELOCO_UNSAFE("the test's kernel objects outlive every analysis") {
+      return microfmt::wait_link(reinterpret_cast<const kernel::task *>(o.holder));
+    }
+  }
   static int32_t effective_priority(const kernel::task &t) noexcept { return t.prio; }
 };
 } // namespace
 
 TEST(WaitGraphTest, KernelStructuresThroughTraits) {
-  kernel::task net{nullptr, 9, 9, "net"};
-  kernel::task log{nullptr, 2, 2, "log"};
-  kernel::task uart{nullptr, 9, 1, "uart"};
-  kernel::lock_object rx{&log, kernel::MUTEX, "rx_lock"};
-  kernel::lock_object tx{&uart, kernel::MUTEX, "tx_lock"};
-  kernel::lock_object sem{&uart, kernel::SEMAPHORE, "rx_ready"};
+  kernel::task net{0, 9, 9, "net"};
+  kernel::task log{0, 2, 2, "log"};
+  kernel::task uart{0, 9, 1, "uart"};
+  kernel::lock_object rx{kernel::addr(log), kernel::MUTEX, "rx_lock"};
+  kernel::lock_object tx{kernel::addr(uart), kernel::MUTEX, "tx_lock"};
+  kernel::lock_object sem{kernel::addr(uart), kernel::SEMAPHORE, "rx_ready"};
 
-  net.pended_on = &rx;
-  log.pended_on = &tx;
+  net.pended_on = kernel::addr(rx);
+  log.pended_on = kernel::addr(tx);
   auto r = microfmt::analyze_wait_chain(net);
   EXPECT_EQ(r.state, wait_state::waiting);
-  EXPECT_EQ(r.blocker.get(), &uart);
+  EXPECT_EQ(r.blocker.as_ptr(), &uart);
   EXPECT_TRUE(r.priority_inversion); // log runs at 2 while net (9) waits on it; uart was boosted
-  EXPECT_EQ(r.inverted_owner.get(), &log);
+  EXPECT_EQ(r.inverted_owner.as_ptr(), &log);
   EXPECT_EQ(chain(net), "net (prio 9) -> mutex rx_lock -> log (prio 2) -> mutex tx_lock -> uart (prio 9, base 1): "
                         "running, priority inversion");
 
-  uart.pended_on = &sem; // the traits say a semaphore has no owner, whatever `holder` holds
+  uart.pended_on = kernel::addr(sem); // the traits say a semaphore has no owner, whatever `holder` holds
   EXPECT_EQ(chain(log), "log (prio 2) -> mutex tx_lock -> uart (prio 9, base 1) -> semaphore rx_ready: no owner");
 
-  uart.pended_on = &rx; // net -> log -> uart -> log: log and uart deadlocked, net behind them
+  uart.pended_on = kernel::addr(rx); // net -> log -> uart -> log: log and uart deadlocked, net behind them
   r = microfmt::analyze_wait_chain(net);
   EXPECT_EQ(r.state, wait_state::behind_deadlock);
   EXPECT_EQ(r.cycle_length, 2U);
   EXPECT_EQ(microfmt::analyze_wait_chain(uart).state, wait_state::deadlocked);
 
   // Other traits for the same type, without the optional members.
-  uart.pended_on = nullptr;
+  uart.pended_on = 0;
   const auto bare = microfmt::analyze_wait_chain<kernel::task, bare_traits>(net);
-  EXPECT_EQ(bare.blocker.get(), &uart);
+  EXPECT_EQ(bare.blocker.as_ptr(), &uart);
   microfmt::buffer_sink<1024> out;
   microfmt::format_to(out.as_sink(), "{}", microfmt::wait_chain_view<kernel::task, bare_traits>(net));
-  const std::string text(out.view().data(), out.view().size());
+  const std::string text(out.view().to_std());
   EXPECT_EQ(text.substr(0, 2), "0x"); // no names: addresses
   EXPECT_NE(text.find(" (prio 9) -> object 0x"), std::string::npos);
   const std::string tail = ": running, priority inversion";
@@ -140,20 +165,20 @@ TEST(WaitGraphTest, ChainsEndAtARunningOwnerOrAnUnownedObject) {
   auto r = microfmt::analyze_wait_chain(net.wait);
   EXPECT_EQ(r.state, wait_state::waiting);
   EXPECT_EQ(r.depth, 1U);
-  EXPECT_EQ(r.blocker.get(), &log.wait);
+  EXPECT_EQ(r.blocker.as_ptr(), &log.wait);
   EXPECT_FALSE(r.unowned_object);
   EXPECT_FALSE(r.priority_inversion);
   EXPECT_EQ(chain(net.wait), "net (prio 5) -> mutex rx_lock -> log (prio 5): running");
 
   // log now waits on a semaphore: the chain ends there, with nobody to blame.
-  log.wait.blocked_on = &sem;
+  wait_on(log, sem);
   r = microfmt::analyze_wait_chain(net.wait);
   EXPECT_EQ(r.depth, 1U);
   EXPECT_FALSE(r.blocker);
-  EXPECT_EQ(r.unowned_object.get(), &sem);
+  EXPECT_EQ(r.unowned_object.as_ptr(), &sem);
   EXPECT_EQ(chain(net.wait), "net (prio 5) -> mutex rx_lock -> log (prio 5) -> semaphore 0x2000: no owner");
 
-  idle.wait.blocked_on = &sem;
+  wait_on(idle, sem);
   EXPECT_EQ(chain(idle.wait), "idle (prio 5) -> semaphore 0x2000: no owner");
 }
 
@@ -224,8 +249,8 @@ TEST(WaitGraphTest, PriorityInversion) {
 
   auto r = microfmt::analyze_wait_chain(high.wait);
   EXPECT_TRUE(r.priority_inversion);
-  EXPECT_EQ(r.inverted_owner.get(), &mid.wait);
-  EXPECT_EQ(r.blocker.get(), &low.wait);
+  EXPECT_EQ(r.inverted_owner.as_ptr(), &mid.wait);
+  EXPECT_EQ(r.blocker.as_ptr(), &low.wait);
   EXPECT_EQ(r.depth, 2U);
   EXPECT_EQ(chain(high.wait), "high (prio 9) -> mutex a -> mid (prio 5) -> mutex b -> low (prio 1): running, "
                               "priority inversion");
@@ -246,7 +271,7 @@ TEST(WaitGraphTest, PriorityInversion) {
   low.wait.effective_priority = 1;
   r = microfmt::analyze_wait_chain(high.wait, zephyr);
   EXPECT_TRUE(r.priority_inversion);
-  EXPECT_EQ(r.inverted_owner.get(), &mid.wait);
+  EXPECT_EQ(r.inverted_owner.as_ptr(), &mid.wait);
   EXPECT_FALSE(microfmt::analyze_wait_chain(high.wait).priority_inversion); // 1 is the least urgent by default
 }
 

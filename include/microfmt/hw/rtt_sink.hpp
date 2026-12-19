@@ -29,7 +29,7 @@
 namespace microfmt {
 
 /** @brief One RTT up (target to host) buffer descriptor, SEGGER-compatible layout. */
-// NOLINTBEGIN(reloco-no-raw-pointer,reloco-banned-low-level): field types and order are dictated by the probe
+// field types and order are dictated by the probe
 struct RELOCO_POINTER rtt_up_buffer {
   const char *name{nullptr};
   char *buffer{nullptr};
@@ -38,11 +38,10 @@ struct RELOCO_POINTER rtt_up_buffer {
   volatile std::uint32_t rd_off{0}; ///< Written by the debug probe.
   std::uint32_t flags{0};
 };
-// NOLINTEND(reloco-no-raw-pointer,reloco-banned-low-level)
 
 /** @brief RTT control block with a single up buffer and no down buffers. */
 struct RELOCO_POINTER rtt_control_block {
-  char id[16]{}; // NOLINT(reloco-no-c-array): the probe scans RAM for this exact 16-byte layout
+  char id[16]{}; // the probe scans RAM for this exact 16-byte layout
   std::int32_t max_up_buffers{0};
   std::int32_t max_down_buffers{0};
   rtt_up_buffer up{};

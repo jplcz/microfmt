@@ -173,27 +173,28 @@ TEST(RelocoFormattersTest, FormatsDeclaredObfuscatedStringRef) {
   EXPECT_EQ(buffer.view(), "declared-marker");
 }
 
-TEST(RelocoFormattersTest, FormatsValuePtrAndNull) {
+// A value_ptr or value_ref prints its address, as a raw pointer does: reading the pointee would be unsafe.
+TEST(RelocoFormattersTest, FormatsValuePtrAsAnAddress) {
   int target = 5;
   const microfmt::value_ptr<int> ptr(&target);
   const microfmt::value_ptr<int> null_ptr(nullptr);
 
-  microfmt::buffer_sink<32> buffer;
-  microfmt::format_to(buffer.as_sink(), "{}", ptr);
-  EXPECT_EQ(buffer.view(), "5");
-
-  buffer.reset();
-  microfmt::format_to(buffer.as_sink(), "{}", null_ptr);
-  EXPECT_EQ(buffer.view(), "(null)");
+  const auto expected = microfmt::format<32>("{}", static_cast<const void *>(&target));
+  const auto shown = microfmt::format<32>("{}", ptr);
+  EXPECT_EQ(shown.view(), expected.view());
+  const auto null_shown = microfmt::format<32>("{}", null_ptr);
+  EXPECT_EQ(null_shown.view(), "0x0");
+  const auto padded = microfmt::format<32>("{:016}", null_ptr);
+  EXPECT_EQ(padded.view(), "0x0000000000000000");
 }
 
-TEST(RelocoFormattersTest, FormatsValueRef) {
+TEST(RelocoFormattersTest, FormatsValueRefAsAnAddress) {
   int target = 7;
   const microfmt::value_ref<int> ref(target);
 
-  microfmt::buffer_sink<32> buffer;
-  microfmt::format_to(buffer.as_sink(), "{}", ref);
-  EXPECT_EQ(buffer.view(), "7");
+  const auto expected = microfmt::format<32>("{}", static_cast<const void *>(&target));
+  const auto shown = microfmt::format<32>("{}", ref);
+  EXPECT_EQ(shown.view(), expected.view());
 }
 
 TEST(RelocoFormattersTest, FormatsUniquePtrAndNull) {

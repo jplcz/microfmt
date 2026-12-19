@@ -16,12 +16,11 @@ namespace microfmt {
 namespace detail {
 
 inline uint64_t magnitude_u64(long long v) noexcept {
-  // NOLINTBEGIN(reloco-narrowing-flow): both casts see a non-negative value (v >= 0, or -(v + 1) for v < 0)
+  // both casts see a non-negative value (v >= 0, or -(v + 1) for v < 0)
   if (v < 0) {
     return static_cast<uint64_t>(-(v + 1)) + 1U;
   }
   return static_cast<uint64_t>(v);
-  // NOLINTEND(reloco-narrowing-flow)
 }
 
 template <typename Period> constexpr microfmt::string_view boost_duration_suffix() noexcept {

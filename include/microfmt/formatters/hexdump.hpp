@@ -94,7 +94,6 @@ template <> struct formatter<hexdump_view> {
   constexpr void parse(format_parse_context &ctx) noexcept { (void)ctx; }
 
   void format(const hexdump_view &h, const sink &out) const noexcept {
-    // NOLINTNEXTLINE(reloco-no-c-array): fixed-size buffer/table for span APIs
     uint8_t line_buffer[32] = {}; // Bounded scratch buffer on stack
     format_hexdump(h, {line_buffer, sizeof(line_buffer)}, out);
   }

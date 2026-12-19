@@ -38,7 +38,7 @@ template <> struct formatter<std::filesystem::path> {
   constexpr void parse(format_parse_context &ctx) noexcept { inner.parse(ctx); }
 
   void format(const std::filesystem::path &p, const sink &out) const noexcept {
-    // NOLINTNEXTLINE(reloco-noexcept): path::string() may allocate (std-interop contract)
+    // path::string() may allocate (std-interop contract)
     inner.format(p.string(), out);
   }
 };

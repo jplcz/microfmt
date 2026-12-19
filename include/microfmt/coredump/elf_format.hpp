@@ -205,7 +205,7 @@ public:
     const unsigned width = bytes < 8U ? bytes : 8U;
     for (unsigned i = 0; i < width; ++i) {
       const unsigned shift = Little ? i * 8U : (width - 1U - i) * 8U;
-      // NOLINTNEXTLINE(reloco-narrowing-flow): the byte is masked to 0..255 and stored bit-for-bit
+      // the byte is masked to 0..255 and stored bit-for-bit
       buffer[i] = static_cast<char>(static_cast<unsigned char>((value >> shift) & 0xFFU));
     }
     write(string_view(buffer.data(), width));
@@ -269,7 +269,7 @@ template <bool Is64, typename Emitter> void write_prpsinfo(Emitter &out, const c
   out.u8(0);                                     // pr_state (numeric); gdb reads the letter below
   out.u8(static_cast<std::uint8_t>(info.state)); // pr_sname
   out.u8(info.state == 'Z' ? 1 : 0);             // pr_zomb
-  // NOLINTNEXTLINE(reloco-narrowing-flow): nice is stored as the same 8 bits
+  // nice is stored as the same 8 bits
   out.u8(static_cast<std::uint8_t>(info.nice));
   if constexpr (Is64) {
     out.zeros(4); // alignment before pr_flag
@@ -291,11 +291,10 @@ template <bool Is64, typename Emitter> void write_prpsinfo(Emitter &out, const c
 
 /** @brief Writes the body of an `NT_SIGINFO` note: signal, errno, code, then the fault address in the union. */
 template <bool Is64, typename Emitter> void write_siginfo(Emitter &out, const core_siginfo &info) noexcept {
-  // NOLINTBEGIN(reloco-narrowing-flow): the signed fields are stored bit-for-bit
+  // the signed fields are stored bit-for-bit
   out.u32(static_cast<std::uint32_t>(info.signo));
   out.u32(static_cast<std::uint32_t>(info.errno_value));
   out.u32(static_cast<std::uint32_t>(info.code));
-  // NOLINTEND(reloco-narrowing-flow)
   if constexpr (Is64)
     out.zeros(4); // the union is 8-byte aligned
   out.emit(info.fault_address, Is64 ? 8 : 4);
@@ -312,7 +311,7 @@ inline constexpr std::uint32_t no_dwarf_register = 0xFFFFFFFFU;
  * and CPU-time fields: @p Is64 selects 8-byte or 4-byte words.
  */
 template <bool Is64, typename Emitter> void write_prstatus_prefix(Emitter &out, const core_thread &thread) noexcept {
-  // NOLINTNEXTLINE(reloco-narrowing-flow): signal numbers are non-negative; the bit pattern is what the note stores
+  // signal numbers are non-negative; the bit pattern is what the note stores
   const auto signal = static_cast<std::uint32_t>(thread.signal);
   out.u32(signal); // si_signo
   out.u32(0);      // si_code

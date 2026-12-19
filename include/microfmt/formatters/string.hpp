@@ -144,7 +144,6 @@ inline constexpr parsed_string_spec parse_advanced_string_spec(microfmt::string_
  * @param count Number of characters to emit.
  */
 inline void write_fill_chars(const sink &out, char fill, size_t count) noexcept {
-  // NOLINTNEXTLINE(reloco-no-c-array): fixed-size buffer/table for span APIs
   char buf[32] = {};
   std::fill_n(buf, std::min<size_t>(count, sizeof(buf)), fill);
   while (count > 0) {
@@ -182,7 +181,6 @@ inline void write_escaped_character(const sink &out, char ch) noexcept {
   default:
     if (static_cast<unsigned char>(ch) < 0x20 || static_cast<unsigned char>(ch) == 0x7F) {
       static constexpr microfmt::string_view hex_chars = "0123456789abcdef";
-      // NOLINTNEXTLINE(reloco-no-c-array): fixed-size buffer/table for span APIs
       char hex[4] = {'\\', 'x', hex_chars[(static_cast<unsigned char>(ch) >> 4) & 0x0F],
                      hex_chars[static_cast<unsigned char>(ch) & 0x0F]};
       out.write(microfmt::string_view(hex, 4));

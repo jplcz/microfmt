@@ -574,7 +574,7 @@ RELOCO_ALWAYS_INLINE inline printf_result snprintf(char *buf, std::size_t size, 
  */
 template <typename Container, typename... Args>
 [[nodiscard]] inline Container
-// NOLINTNEXTLINE(reloco-noexcept): std container allocation may throw (std-interop contract)
+// std container allocation may throw (std-interop contract)
 printf_as(microfmt::string_view fmt, const Args &...args) {
   Container result;
   iterator_sink<decltype(std::back_inserter(result))> target(std::back_inserter(result));

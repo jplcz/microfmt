@@ -34,7 +34,7 @@ public:
   /** @brief Receives one chunk of 1..ChunkSize bytes; the view is valid only during the call. */
   using send_fn_t = void (*)(void *ctx, string_view chunk) noexcept;
 
-  // NOLINTNEXTLINE(reloco-no-raw-pointer): opaque callback context, same contract as microfmt::sink
+  // opaque callback context, same contract as microfmt::sink
   chunked_sink(void *ctx RELOCO_LIFETIMEBOUND, send_fn_t send, bool flush_on_newline = false) noexcept
       : ctx_(ctx), send_(send), flush_on_newline_(flush_on_newline) {}
 
@@ -70,7 +70,7 @@ public:
   [[nodiscard]] std::size_t pending() const noexcept { return used_; }
 
 private:
-  void *ctx_{nullptr}; // NOLINT(reloco-no-raw-pointer): opaque callback context
+  void *ctx_{nullptr}; // opaque callback context
   send_fn_t send_{nullptr};
   bool flush_on_newline_{false};
   microfmt::array<char, ChunkSize> buffer_{};

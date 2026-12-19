@@ -49,9 +49,8 @@ private:
       return;
     }
 
-    char priority_field[] = "PRIORITY=0";
-    // NOLINTNEXTLINE(reloco-narrowing-flow): priority is a syslog level 0..7
-    priority_field[9] = static_cast<char>('0' + priority);
+    buffer_sink<16> priority_field;
+    microfmt::format_to(priority_field.as_sink(), "PRIORITY={}", priority); // a syslog level 0..7
 
     buffer_sink<IdentifierCapacity + 18> identifier_field;
     const auto identifier_out = identifier_field.as_sink();
@@ -63,16 +62,20 @@ private:
     message_out.write("MESSAGE=");
     message_out.write(message);
 
+    const auto priority_view = priority_field.view();
     const auto identifier_view = identifier_field.view();
     const auto message_view = message_field.view();
-    const iovec fields[] = {
-        {priority_field, sizeof(priority_field) - 1},
-        // NOLINTBEGIN(reloco-banned-construct): iovec::iov_base is non-const; sd_journal_sendv only reads it
-        {const_cast<char *>(identifier_view.data()), identifier_view.size()},
-        {const_cast<char *>(message_view.data()), message_view.size()},
-        // NOLINTEND(reloco-banned-construct)
-    };
-    if (::sd_journal_sendv(fields, 3) < 0) {
+    int sent = -1;
+    RELOCO_UNSAFE("sd_journal_sendv only reads the three iovecs, each over a live buffer above, during the call; "
+                  "iov_base is non-const only by its C declaration") {
+      const iovec fields[] = {
+          {const_cast<char *>(priority_view.data()), priority_view.size()},
+          {const_cast<char *>(identifier_view.data()), identifier_view.size()},
+          {const_cast<char *>(message_view.data()), message_view.size()},
+      };
+      sent = ::sd_journal_sendv(fields, 3);
+    }
+    if (sent < 0) {
       write_to_stdio(identifier, message);
     }
   }

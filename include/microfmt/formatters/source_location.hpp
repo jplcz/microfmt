@@ -20,7 +20,7 @@ template <typename Location> struct basic_source_loc_view {
 };
 
 #if MICROFMT_HAS_STD_SOURCE_LOCATION
-// NOLINTBEGIN(reloco-banned-std-type): std::source_location is the portable C++20 interop type
+// std::source_location is the portable C++20 interop type
 // (reloco::call_location_ref is freestanding-only)
 using std_source_loc_view = basic_source_loc_view<std::source_location>;
 
@@ -30,7 +30,6 @@ source_loc(std::source_location loc RELOCO_LIFETIMEBOUND = std::source_location:
   return std_source_loc_view{loc, show_fn, basename_only};
 }
 #endif
-// NOLINTEND(reloco-banned-std-type)
 
 #if MICROFMT_HAS_BOOST_SOURCE_LOCATION
 using boost_source_loc_view = basic_source_loc_view<boost::source_location>;
@@ -88,7 +87,7 @@ template <typename Location> struct formatter<basic_source_loc_view<Location>> {
   }
 };
 
-// NOLINTBEGIN(reloco-banned-std-type): std::source_location is the portable C++20 interop type
+// std::source_location is the portable C++20 interop type
 // (reloco::call_location_ref is freestanding-only)
 #if MICROFMT_HAS_STD_SOURCE_LOCATION
 template <> struct formatter<std::source_location> {
@@ -99,7 +98,6 @@ template <> struct formatter<std::source_location> {
     f.format(source_loc(loc), out);
   }
 };
-// NOLINTEND(reloco-banned-std-type)
 #endif
 
 #if MICROFMT_HAS_BOOST_SOURCE_LOCATION

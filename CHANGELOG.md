@@ -27,6 +27,25 @@ microfmt is being ported to reloco's Rust-style memory safety (checked by reloco
   `reloco::function_ref`.
 - Breaking: register contexts take byte spans: `read_register`/`write_register` receive the typed state and a
   `span<std::byte>` / `span<const std::byte>`; `read_raw`/`write_raw` take one span instead of pointer and size.
+- Breaking: `join(first, last)` and `join_as<...>(first, last)` are unsafe (use `join(span.subspan(...))`);
+  `join_view`/`join_as_view` take one `Source` parameter (`span<const T>` for contiguous ranges) instead of an
+  iterator pair. `join` accepts a temporary span.
+- Breaking: remote struct fields are read by copying out of the loaded bytes: field types must be
+  `reloco::is_from_bytes_v` (`RELOCO_FROM_BYTES` for your own), `remote_field_traits<T>::format` takes the field's
+  `span<const std::byte>`, and `remote_object_view::load_raw()` returns the object's bytes. Scratch needs no
+  alignment.
+- Breaking: wait-graph traits return `reloco::optional_ref` (`blocked_on`, `owner`), as do the report's `blocker`,
+  `unowned_object` and `inverted_owner`; `wait_link(ptr)` (unsafe) turns a kernel's raw link into one. The ready-made
+  hooks link through `unsafe_set_blocked_on`/`unsafe_set_owner` and read through `blocked_on()`/`owner()`.
+- Breaking: `itm_sink(port_addr)` over a hardware address is unsafe (`RELOCO_UNSAFE`); the constructor taking access
+  functions stays safe.
+- Breaking: `measure_local_stack`, `quick_local_stack_check` and `paint_local_stack` are unsafe: they read and write
+  the caller's addresses in place.
+- `ansi::style::colors_enabled` is a `std::atomic<bool>`, safe to set from any thread; `ansi::red("text")` and friends hold a `string_view`, not a reference to the array.
+- Breaking: `map_view(first, last, ...)` is unsafe, as `join(first, last)` is; `map_view(span)` slices instead.
+- Breaking: `value_ptr` and `value_ref` format as their address, as raw pointers do (reading the pointee is unsafe).
+- `container_sink` holds its container by reference (no longer move-assignable); `ring_buffer_log_sink`,
+  `ring_buffer_log_reader` and `log_record_tx` hold the ring by reference.
 - `pmr::arena_sink` stores its text in a `std::pmr::vector`.
 - `thread_info::metadata_state::thread` and `task_info::metadata_state::task` are `reloco::optional_ref`; reference
   results (`remote_ref::load()`, ...) are `expected<T &, E>`.

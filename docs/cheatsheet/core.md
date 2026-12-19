@@ -396,7 +396,7 @@ si(4700.0, "Ω") [4.70 kΩ]  si(0.0000033, "F") [3.30 µF]  si(-0.0004, "A") [-4
 - **Include:** `<microfmt/formatters/ansi.hpp>`. **Spec:** none for `style` and `styled_view<T>` (inner value formatted with an EMPTY spec).
 - **Types:** `enum class color : uint8_t {none, black=30 … white=37, bright_black=90 … bright_white=97}`; `enum class attribute : uint8_t {none, bold=1, dim=2, italic=4, underline=8, blink=16, reverse=32}` with `operator|` and bool‑returning `operator&`; `struct style{color fg=none; color bg=none; attribute attr=none; static bool colors_enabled /*default true*/;}`.
 - **Presets (`inline constexpr style`):** `reset`, `fg_{black,red,green,yellow,blue,magenta,cyan,white,gray}`, `fg_bright_{black,red,green,yellow,blue,magenta,cyan,white}`, `bg_*` same set, `bold dim italic underline blink reverse`, `error_style`(bright red+bold), `warn_style`(bright yellow+bold), `ok_style`(bright green+bold), `info_style`(bright cyan). Combine manually: `style{color::green, color::black, attribute::bold | attribute::underline}`.
-- **Wrappers:** `styled(const T& v, style st)`, `red/green/yellow/blue/magenta/cyan/white/gray(const T&)` → `styled_view<T>{const T& value; style st}` — **stores a reference** (don't keep across statements; temporaries live until end of the full expression).
+- **Wrappers:** `styled(const T& v, style st)`, `red/green/yellow/blue/magenta/cyan/white/gray(const T&)` → `styled_view<T>{const T& value; style st}` (a `char` array becomes `styled_view<string_view>`, the text up to its first NUL, held by value) — **stores a reference** (don't keep across statements; temporaries live until end of the full expression).
 - **Output:** `ESC[<codes>m` with codes in order: attrs (1,2,3,4,5,7), fg, bg(+10), `;`-joined; empty style → `ESC[0m`; `styled_view` = style + value + `ESC[0m`. `colors_enabled=false` suppresses ALL escapes (style prints nothing, styled prints plain value).
 
 ```text
@@ -407,7 +407,7 @@ fg_bright_cyan "\x1b[96m"  bg_red "\x1b[41m"  error_style "\x1b[1;91m"  styled("
 style{dim|italic|blink|reverse} "\x1b[2;3;5;7m"   styled(255,bold) with {:x} → "\x1b[1m255\x1b[0m" (spec ignored)
 ansi::style::colors_enabled=false; red("plain") → "plain"; reset → ""
 ```
-- **Notes:** `colors_enabled` is a plain global (not thread-safe). Names like `ansi::bold`, `ansi::reset`, `ansi::red` are common identifiers — don't `using namespace microfmt::ansi` carelessly. `emit_style(style, sink)` / `emit_reset(sink)` are public.
+- **Notes:** `colors_enabled` is a `std::atomic<bool>`: any thread may set it (a message formatted meanwhile may mix both settings). Names like `ansi::bold`, `ansi::reset`, `ansi::red` are common identifiers — don't `using namespace microfmt::ansi` carelessly. `emit_style(style, sink)` / `emit_reset(sink)` are public.
 
 ---------------------------------------------------------------------------
 ## Quick index

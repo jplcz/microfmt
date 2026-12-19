@@ -19,6 +19,10 @@
  * written as 32-, 16- and 8-bit stores. If the FIFO stays full for
  * `max_spins` polls the remaining bytes are dropped and counted, so a missing
  * probe never hangs the program.
+ *
+ * Constructing it over a hardware address is unsafe: every write stores to
+ * that address, so the caller vouches that it is an ITM stimulus register
+ * (as Rust's `ptr::write_volatile` needs a valid pointer). Writing is safe.
  */
 
 #include "../microfmt.hpp"
@@ -36,7 +40,11 @@ public:
   /** @brief Stores @p value to the port using an access of @p width bytes (1, 2 or 4). */
   using store_fn_t = void (*)(std::uintptr_t port, std::uint32_t value, std::uint8_t width) noexcept;
 
-  /** @brief Constructs a sink over the stimulus register at @p port_addr using real volatile accesses. */
+  /**
+   * @brief Constructs a sink over the stimulus register at @p port_addr using real volatile accesses. Unsafe:
+   * @p port_addr must be an ITM stimulus register (`port_address(n)` on an Arm Cortex-M with ITM enabled).
+   */
+  RELOCO_UNSAFE("port_addr is an ITM stimulus register: every write stores to it")
   explicit itm_sink(std::uintptr_t port_addr, std::uint32_t max_spins = 100000) noexcept
       : port_(port_addr), max_spins_(max_spins), ready_fn_(&hw_ready), store_fn_(&hw_store) {}
 
@@ -51,9 +59,7 @@ public:
   }
 
   /** @brief Returns a type-erased `microfmt::sink` view over this instance. */
-  [[nodiscard]] sink as_sink() & noexcept RELOCO_LIFETIMEBOUND {
-    return sink{this, [](void *ctx, string_view sv) noexcept { static_cast<itm_sink *>(ctx)->write(sv); }};
-  }
+  [[nodiscard]] sink as_sink() & noexcept RELOCO_LIFETIMEBOUND { return sink::to<&itm_sink::write>(*this); }
 
   /** @brief Sends @p data; drops the unsent remainder if the FIFO never becomes ready. */
   void write(string_view data) noexcept {
@@ -87,21 +93,26 @@ private:
     return false;
   }
 
+  // Only the unsafe hardware constructor installs these, with a port its caller vouches for.
   static bool hw_ready(std::uintptr_t port) noexcept {
-    return (*reinterpret_cast<volatile std::uint32_t *>(port) & 1U) != 0U;
+    RELOCO_UNSAFE("port is the stimulus register the unsafe constructor was given") {
+      return (*reinterpret_cast<volatile std::uint32_t *>(port) & 1U) != 0U;
+    }
   }
 
   static void hw_store(std::uintptr_t port, std::uint32_t value, std::uint8_t width) noexcept {
-    switch (width) {
-    case 4:
-      *reinterpret_cast<volatile std::uint32_t *>(port) = value;
-      break;
-    case 2:
-      *reinterpret_cast<volatile std::uint16_t *>(port) = static_cast<std::uint16_t>(value);
-      break;
-    default:
-      *reinterpret_cast<volatile std::uint8_t *>(port) = static_cast<std::uint8_t>(value);
-      break;
+    RELOCO_UNSAFE("port is the stimulus register the unsafe constructor was given") {
+      switch (width) {
+      case 4:
+        *reinterpret_cast<volatile std::uint32_t *>(port) = value;
+        break;
+      case 2:
+        *reinterpret_cast<volatile std::uint16_t *>(port) = static_cast<std::uint16_t>(value);
+        break;
+      default:
+        *reinterpret_cast<volatile std::uint8_t *>(port) = static_cast<std::uint8_t>(value);
+        break;
+      }
     }
   }
 

@@ -231,7 +231,7 @@ struct formatter<reloco::basic_string_view<C, Traits>, std::enable_if_t<detail::
   }
 };
 
-// NOLINTBEGIN(reloco-banned-std-type): std::basic_string_view interop formatters for user code
+// std::basic_string_view interop formatters for user code
 template <> struct formatter<std::u16string_view> : detail::wide_string_formatter_base {
   void format(std::u16string_view s, const sink &out) const noexcept { format_units(span<const char16_t>(s), out); }
 };
@@ -245,6 +245,5 @@ template <> struct formatter<std::wstring_view> : detail::wide_string_formatter_
   void format(std::wstring_view s, const sink &out) const noexcept { format_units(span<const wchar_t>(s), out); }
 };
 #endif
-// NOLINTEND(reloco-banned-std-type)
 
 } // namespace microfmt

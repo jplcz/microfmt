@@ -168,7 +168,7 @@ public:
       ++result.load_segments;
       result.segment_bytes += size;
     });
-    source_->for_each_thread([&result](const core_thread &) { ++result.threads; });
+    source_.for_each_thread([&result](const core_thread &) { ++result.threads; });
     for_each_file([&result](const core_mapped_file &file) {
       ++result.files;
       result.path_bytes += file.path.size() + 1U;
@@ -254,15 +254,15 @@ private:
 
   template <typename F> void for_each_auxv(F &&visitor) const noexcept {
     if constexpr (detail::has_auxv<Source>::value)
-      source_->for_each_auxv(visitor);
+      source_.for_each_auxv(visitor);
   }
   template <typename F> void for_each_process_info(F &&visitor) const noexcept {
     if constexpr (detail::has_process_info<Source>::value)
-      source_->for_each_process_info(visitor);
+      source_.for_each_process_info(visitor);
   }
   template <typename F> void for_each_siginfo(F &&visitor) const noexcept {
     if constexpr (detail::has_siginfo<Source>::value)
-      source_->for_each_siginfo(visitor);
+      source_.for_each_siginfo(visitor);
   }
 
   [[nodiscard]] static std::uint64_t program_header_count(const core_plan &plan) noexcept {
@@ -271,7 +271,7 @@ private:
 
   template <typename F> void for_each_file(F &&visitor) const noexcept {
     if constexpr (detail::has_mapped_files<Source, F>::value)
-      source_->for_each_mapped_file(visitor);
+      source_.for_each_mapped_file(visitor);
   }
 
   [[nodiscard]] bool usable(std::uint64_t address, std::uint64_t next) const noexcept {
@@ -298,7 +298,7 @@ private:
   template <typename F> void walk_segments(F &&visit) const noexcept {
     std::uint64_t budget = max_bytes_;
     std::uint32_t count = 0;
-    source_->for_each_region([this, &budget, &count, &visit](const core_region &region) {
+    source_.for_each_region([this, &budget, &count, &visit](const core_region &region) {
       const std::uint64_t end = region.address + region.size;
       if (end < region.address)
         return;
@@ -411,7 +411,7 @@ private:
     bool consistent = true;
     if (plan.process_info)
       consistent &= write_process_info_note(out);
-    source_->for_each_thread([this, &plan, &threads, &out](const core_thread &thread) {
+    source_.for_each_thread([this, &plan, &threads, &out](const core_thread &thread) {
       if (threads >= plan.threads)
         return;
       note_header(out, Arch::prstatus_size, nt_prstatus);
@@ -550,7 +550,7 @@ private:
     }
   }
 
-  value_ref<const Source> source_;
+  const Source &source_;
   address_space_ref space_;
   span<char> scratch_;
   std::uint64_t max_bytes_;

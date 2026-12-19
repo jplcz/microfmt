@@ -105,7 +105,7 @@ TEST(StackProbeTest, ViewObjectSizes) {
   static_assert(sizeof(microfmt::bitfield_view) <= 48, "bitfield_view size exceeded limit");
   static_assert(sizeof(microfmt::fixed_point_view<1000, 3, int32_t>) <= 8, "fixed_point_view size exceeded limit");
   static_assert(sizeof(microfmt::escaped_view) <= 32, "escaped_view size exceeded limit");
-  static_assert(sizeof(microfmt::join_view<const int *, const int *>) <= 32, "join_view size exceeded limit");
+  static_assert(sizeof(microfmt::join_view<microfmt::span<const int>>) <= 32, "join_view size exceeded limit");
 
   SUCCEED();
 }

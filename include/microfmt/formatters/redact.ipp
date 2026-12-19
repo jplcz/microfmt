@@ -9,8 +9,8 @@
 
 namespace detail::redact {
 
-/** @brief The policy, in 32-bit atomics (no 64-bit atomics needed: Cortex-M, 32-bit RISC-V). */
-struct policy_state {
+/** @brief The policy, in 32-bit atomics (no 64-bit atomics needed: Cortex-M, 32-bit RISC-V). Only atomics: Sync. */
+struct RELOCO_UNSAFE("every member is a std::atomic: all access is synchronized") RELOCO_SYNC policy_state {
   std::atomic<uint32_t> mode_keep{static_cast<uint32_t>(MICROFMT_REDACTION_DEFAULT) | (4U << 8U)};
   reloco::array<std::atomic<uint32_t>, 4> key{};
 };

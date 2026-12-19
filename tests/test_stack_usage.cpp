@@ -13,7 +13,11 @@
 
 namespace {
 
-microfmt::address_space_ref local_space() { return microfmt::address_space_ref(microfmt::local_space_tag{}); }
+microfmt::address_space_ref local_space() {
+  RELOCO_UNSAFE("the tests read only the fixture's own buffers through it") {
+    return microfmt::address_space_ref(microfmt::local_space_tag{});
+  }
+}
 
 class StackUsageTest : public ::testing::Test {
 protected:
@@ -41,7 +45,7 @@ protected:
   static std::string text(const microfmt::stack_usage_report &r) {
     microfmt::buffer_sink<128> out;
     microfmt::format_to(out.as_sink(), "{}", r);
-    return std::string(out.view().data(), out.view().size());
+    return std::string(out.view().to_std());
   }
 };
 
@@ -200,81 +204,89 @@ TEST_F(StackUsageTest, ErrorsAndThreadInfo) {
 }
 
 TEST_F(StackUsageTest, LocalScanMatchesTheAddressSpaceScan) {
-  ASSERT_TRUE(microfmt::paint_local_stack(region(), microfmt::stack_fill_pattern::word32_le(0xDEADBEEF)));
-  use_top(72);
-  microfmt::stack_check_options options;
-  options.pattern = microfmt::stack_fill_pattern::word32_le(0xDEADBEEF);
-  options.guard_bytes = 16;
-  options.sp = base() + size - 40;
-  options.canary = microfmt::stack_canary::word32_le(base(), 0);
-  const auto local = microfmt::measure_local_stack(region(), options);
-  auto remote = microfmt::measure_stack_usage(local_space(), region(), options, scratch.as_span());
-  ASSERT_TRUE(remote);
-  EXPECT_TRUE(local.scanned);
-  EXPECT_EQ(local.high_water, 72U);
-  EXPECT_EQ(local.high_water, remote->high_water);
-  EXPECT_EQ(local.current, remote->current);
-  EXPECT_EQ(local.guard_intact, remote->guard_intact);
-  EXPECT_EQ(local.canary, remote->canary);
-  EXPECT_EQ(local.canary, microfmt::canary_state::corrupted);
-  EXPECT_EQ(text(local), text(*remote));
+  RELOCO_UNSAFE("the region is the fixture's own stack buffer, readable and writable, used by nothing else") {
+    ASSERT_TRUE(microfmt::paint_local_stack(region(), microfmt::stack_fill_pattern::word32_le(0xDEADBEEF)));
+    use_top(72);
+    microfmt::stack_check_options options;
+    options.pattern = microfmt::stack_fill_pattern::word32_le(0xDEADBEEF);
+    options.guard_bytes = 16;
+    options.sp = base() + size - 40;
+    options.canary = microfmt::stack_canary::word32_le(base(), 0);
+    const auto local = microfmt::measure_local_stack(region(), options);
+    auto remote = microfmt::measure_stack_usage(local_space(), region(), options, scratch.as_span());
+    ASSERT_TRUE(remote);
+    EXPECT_TRUE(local.scanned);
+    EXPECT_EQ(local.high_water, 72U);
+    EXPECT_EQ(local.high_water, remote->high_water);
+    EXPECT_EQ(local.current, remote->current);
+    EXPECT_EQ(local.guard_intact, remote->guard_intact);
+    EXPECT_EQ(local.canary, remote->canary);
+    EXPECT_EQ(local.canary, microfmt::canary_state::corrupted);
+    EXPECT_EQ(text(local), text(*remote));
 
-  paint(microfmt::stack_fill_pattern::zephyr());
-  for (std::size_t i = 0; i < 30; ++i) {
-    stack[i] = std::byte{0};
+    paint(microfmt::stack_fill_pattern::zephyr());
+    for (std::size_t i = 0; i < 30; ++i) {
+      stack[i] = std::byte{0};
+    }
+    options = {};
+    options.pattern = microfmt::stack_fill_pattern::zephyr();
+    EXPECT_EQ(microfmt::measure_local_stack(region(microfmt::stack_growth::up), options).high_water, 30U);
+    EXPECT_FALSE(microfmt::measure_local_stack(microfmt::stack_region{base(), 0}, options).scanned);
   }
-  options = {};
-  options.pattern = microfmt::stack_fill_pattern::zephyr();
-  EXPECT_EQ(microfmt::measure_local_stack(region(microfmt::stack_growth::up), options).high_water, 30U);
-  EXPECT_FALSE(microfmt::measure_local_stack(microfmt::stack_region{base(), 0}, options).scanned);
 }
 
 TEST_F(StackUsageTest, QuickCheckReadsOnlyTheGuardZone) {
-  paint(microfmt::stack_fill_pattern::freertos());
-  use_top(size - 32);
-  microfmt::stack_check_options options;
-  options.pattern = microfmt::stack_fill_pattern::freertos();
-  options.guard_bytes = 16;
-  options.sp = microfmt::approximate_stack_pointer(); // not in this stack
-  auto quick = microfmt::quick_local_stack_check(region(), options);
-  EXPECT_FALSE(quick.scanned);
-  EXPECT_TRUE(quick.guard_intact);
-  EXPECT_TRUE(quick.sp_known);
-  EXPECT_FALSE(quick.sp_in_range);
-  EXPECT_TRUE(quick.overflowed());
-  EXPECT_EQ(text(quick), "256 B, not scanned, SP outside stack, OVERFLOW");
+  RELOCO_UNSAFE("the region is the fixture's own stack buffer, readable and writable, used by nothing else") {
+    paint(microfmt::stack_fill_pattern::freertos());
+    use_top(size - 32);
+    microfmt::stack_check_options options;
+    options.pattern = microfmt::stack_fill_pattern::freertos();
+    options.guard_bytes = 16;
+    options.sp = microfmt::approximate_stack_pointer(); // not in this stack
+    auto quick = microfmt::quick_local_stack_check(region(), options);
+    EXPECT_FALSE(quick.scanned);
+    EXPECT_TRUE(quick.guard_intact);
+    EXPECT_TRUE(quick.sp_known);
+    EXPECT_FALSE(quick.sp_in_range);
+    EXPECT_TRUE(quick.overflowed());
+    EXPECT_EQ(text(quick), "256 B, not scanned, SP outside stack, OVERFLOW");
 
-  options.sp = base() + 100;
-  quick = microfmt::quick_local_stack_check(region(), options);
-  EXPECT_FALSE(quick.overflowed()); // an unscanned report does not count unused == 0 as an overflow
-  EXPECT_EQ(text(quick), "256 B, not scanned, current 156 B");
+    options.sp = base() + 100;
+    quick = microfmt::quick_local_stack_check(region(), options);
+    EXPECT_FALSE(quick.overflowed()); // an unscanned report does not count unused == 0 as an overflow
+    EXPECT_EQ(text(quick), "256 B, not scanned, current 156 B");
 
-  use_top(size - 8);
-  EXPECT_FALSE(microfmt::quick_local_stack_check(region(), options).guard_intact);
+    use_top(size - 8);
+    EXPECT_FALSE(microfmt::quick_local_stack_check(region(), options).guard_intact);
+  }
 }
 
 TEST_F(StackUsageTest, LocalPaintingBelowALiveStackPointer) {
-  use_top(size);
-  ASSERT_TRUE(microfmt::paint_local_stack(region(), microfmt::stack_fill_pattern::freertos(), base() + 200, 32));
-  for (std::size_t i = 0; i < size; ++i) {
-    ASSERT_EQ(stack[i], i < 168 ? std::byte{0xA5} : std::byte{0x11}) << i;
+  RELOCO_UNSAFE("the region is the fixture's own stack buffer, readable and writable, used by nothing else") {
+    use_top(size);
+    ASSERT_TRUE(microfmt::paint_local_stack(region(), microfmt::stack_fill_pattern::freertos(), base() + 200, 32));
+    for (std::size_t i = 0; i < size; ++i) {
+      ASSERT_EQ(stack[i], i < 168 ? std::byte{0xA5} : std::byte{0x11}) << i;
+    }
+    EXPECT_FALSE(microfmt::paint_local_stack(region(), microfmt::stack_fill_pattern::freertos(), base() + size + 1));
+    EXPECT_FALSE(microfmt::paint_local_stack(region(), microfmt::stack_fill_pattern{}));
   }
-  EXPECT_FALSE(microfmt::paint_local_stack(region(), microfmt::stack_fill_pattern::freertos(), base() + size + 1));
-  EXPECT_FALSE(microfmt::paint_local_stack(region(), microfmt::stack_fill_pattern{}));
 }
 
 // A kernel's unused stack is often poisoned (KASAN, or ASan in a user-space RTOS port): the local functions read
 // and write it without a report.
 TEST_F(StackUsageTest, LocalFunctionsWorkOnPoisonedMemory) {
-  reloco::detail::poison_memory_region(stack.data(), size);
-  const bool painted = microfmt::paint_local_stack(region(), microfmt::stack_fill_pattern::freertos());
-  microfmt::stack_check_options options;
-  options.pattern = microfmt::stack_fill_pattern::freertos();
-  options.guard_bytes = 16;
-  const auto full = microfmt::measure_local_stack(region(), options);
-  const auto quick = microfmt::quick_local_stack_check(region(), options);
-  reloco::detail::unpoison_memory_region(stack.data(), size);
-  EXPECT_TRUE(painted);
-  EXPECT_EQ(full.high_water, 0U);
-  EXPECT_TRUE(quick.guard_intact);
+  RELOCO_UNSAFE("the region is the fixture's own stack buffer, readable and writable, used by nothing else") {
+    reloco::detail::poison_memory_region(stack.data(), size);
+    const bool painted = microfmt::paint_local_stack(region(), microfmt::stack_fill_pattern::freertos());
+    microfmt::stack_check_options options;
+    options.pattern = microfmt::stack_fill_pattern::freertos();
+    options.guard_bytes = 16;
+    const auto full = microfmt::measure_local_stack(region(), options);
+    const auto quick = microfmt::quick_local_stack_check(region(), options);
+    reloco::detail::unpoison_memory_region(stack.data(), size);
+    EXPECT_TRUE(painted);
+    EXPECT_EQ(full.high_water, 0U);
+    EXPECT_TRUE(quick.guard_intact);
+  }
 }

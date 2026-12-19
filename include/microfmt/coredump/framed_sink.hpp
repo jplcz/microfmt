@@ -38,7 +38,7 @@ namespace detail {
 
 /** @brief Returns bits 0-7 of @p value as a char. */
 constexpr char low_byte(std::uint64_t value) noexcept {
-  // NOLINTNEXTLINE(reloco-narrowing-flow): masked to 0..255 and stored bit-for-bit
+  // masked to 0..255 and stored bit-for-bit
   return static_cast<char>(static_cast<unsigned char>(value & 0xFFU));
 }
 
@@ -64,9 +64,7 @@ public:
   framed_sink(const framed_sink &) = delete;
   framed_sink &operator=(const framed_sink &) = delete;
 
-  [[nodiscard]] sink as_sink() & noexcept RELOCO_LIFETIMEBOUND {
-    return sink{this, [](void *ctx, string_view sv) noexcept { static_cast<framed_sink *>(ctx)->write(sv); }};
-  }
+  [[nodiscard]] sink as_sink() & noexcept RELOCO_LIFETIMEBOUND { return sink::to<&framed_sink::write>(*this); }
 
   /** @brief Appends @p data; full frames are sent immediately. */
   void write(string_view data) noexcept {
@@ -81,7 +79,7 @@ public:
   void flush() noexcept {
     if (used_ == 0)
       return;
-    send_frame(frame_type_data, string_view(buffer_.data(), used_));
+    send_frame(frame_type_data, string_view(buffer_.as_span().first(used_)));
     total_ += static_cast<std::uint32_t>(used_ & 0xFFFFU);
     used_ = 0;
   }
@@ -92,7 +90,7 @@ public:
     microfmt::array<char, 4> count{};
     for (std::size_t i = 0; i < 4; ++i)
       count[i] = detail::low_byte(total_ >> (8U * i));
-    send_frame(frame_type_end, string_view(count.data(), count.size()));
+    send_frame(frame_type_end, string_view(count.as_span()));
   }
 
   /** @brief Number of payload bytes already sent in data frames. */
@@ -104,13 +102,13 @@ private:
     const microfmt::array<char, 2> sync{detail::low_byte(frame_sync0), detail::low_byte(frame_sync1)};
     const microfmt::array<char, 3> meta{detail::low_byte(type), detail::low_byte(length),
                                         detail::low_byte(length >> 8U)};
-    std::uint16_t crc = detail::crc16_update(0xFFFFU, string_view(meta.data(), meta.size()));
+    std::uint16_t crc = detail::crc16_update(0xFFFFU, string_view(meta.as_span()));
     crc = detail::crc16_update(crc, payload);
     const microfmt::array<char, 2> tail{detail::low_byte(crc), detail::low_byte(static_cast<unsigned>(crc) >> 8U)};
-    downstream_.write(string_view(sync.data(), sync.size()));
-    downstream_.write(string_view(meta.data(), meta.size()));
+    downstream_.write(string_view(sync.as_span()));
+    downstream_.write(string_view(meta.as_span()));
     downstream_.write(payload);
-    downstream_.write(string_view(tail.data(), tail.size()));
+    downstream_.write(string_view(tail.as_span()));
   }
 
   sink downstream_;

@@ -108,8 +108,9 @@ void demo_stream_tokens_with_runtime_join() {
   // alternatives
   microfmt::println("Hex Spec: <{:08x}>", microfmt::join(stream, "><"));
 
-  // Iterator subrange join
-  microfmt::println("Subrange: [{}]", microfmt::join(stream.begin() + 1, stream.begin() + 4, ", "));
+  // Subrange join: a subspan, which checks its bounds (an iterator pair would be unsafe)
+  const microfmt::span<const std::decay_t<decltype(stream[0])>> all(stream);
+  microfmt::println("Subrange: [{}]", microfmt::join(all.subspan(1, 3), ", "));
   microfmt::println();
 }
 

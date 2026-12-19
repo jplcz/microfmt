@@ -39,9 +39,10 @@ Format-string reminders: `{}` auto index, `{N}`/`{N:spec}` zero-based positional
 ### `join(range, delimiter = ", ")` / `join(first, last, delimiter = ", ")`
 - **Include:** `<microfmt/formatters/ranges.hpp>`
 - **Factories:**
-  - `template <class Range> constexpr auto join(const Range &range, string_view delimiter = ", ") noexcept` — any type with `begin()/end()` (via `std::begin/end`); rvalue `Range&&` overload is deleted.
-  - `template <class It, class Sentinel> constexpr auto join(It first, Sentinel last, string_view delimiter = ", ") noexcept` — disabled when `Sentinel` converts to `string_view` (so `join(range, "x")` picks the range overload).
-  - Result type `join_view<It, Sentinel>{first, last, delimiter}` (`RELOCO_POINTER`; delimiter is a non-owning `string_view`).
+  - `template <class Range> constexpr auto join(const Range &range, string_view delimiter = ", ") noexcept` — any type with `begin()/end()` (via `std::begin/end`), borrowed; rvalue `Range&&` overload is deleted.
+  - `template <class T> constexpr auto join(span<T> items, string_view delimiter = ", ") noexcept` — a span (temporaries such as `s.subspan(1, 2)` included) borrows its elements, so it is taken by value.
+  - `template <class It, class Sentinel> constexpr auto join(It first, Sentinel last, string_view delimiter = ", ") noexcept` — **unsafe** (`RELOCO_UNSAFE`): nothing proves the pair is a valid range; prefer `join(s.subspan(...))`. Disabled when `Sentinel` converts to `string_view`.
+  - Result type `join_view<Source>{source, delimiter}` (`RELOCO_POINTER`): `Source` is `span<const T>` for contiguous ranges (C arrays, `std::array`, `std::vector`, spans: one instantiation per element type), `detail::range_ref<Range>` for other ranges, `detail::iterator_range<It, Sentinel>` for a non-pointer iterator pair.
 - **Spec:** `{:<elem-spec>}` — the *entire* spec goes to every element. No delimiter flags (`b/c/n/p` are NOT consumed; `{:b}` just goes to elements). No brackets are emitted; empty range prints nothing.
 
 | Token | Meaning |
@@ -54,7 +55,7 @@ Format-string reminders: `{}` auto index, `{N}`/`{N:spec}` zero-based positional
 std::vector<int> v{10, 255, 7};
 microfmt::format_to(out, "{}", microfmt::join(v));                 // -> 10, 255, 7
 microfmt::format_to(out, "{:04X}", microfmt::join(v, "|"));        // -> 000A|00FF|0007
-microfmt::format_to(out, "{:#x}", microfmt::join(v.begin(), v.end(), " ")); // -> 0xa 0xff 0x7
+microfmt::format_to(out, "{:#x}", microfmt::join(microfmt::span<const int>(v).subspan(1), " ")); // -> 0xff 0x7
 std::vector<std::string_view> s{"a", "b\n"};
 microfmt::format_to(out, "{:?}", microfmt::join(s));               // -> "a", "b\n"
 microfmt::format_to(out, "[{}]", microfmt::join(emptyv));          // -> []
@@ -68,7 +69,7 @@ microfmt::format_to(out, "{:b}", microfmt::join(vt));              // -> [1, 2],
 
 ### `join_as<Delim, ElemSpec = "">(range)` / `join_as<Delim, ElemSpec = "">(first, last)` (C++20 only)
 - **Include:** `<microfmt/formatters/ranges.hpp>` (only exists when `RELOCO_CXX20`).
-- **Factories:** `template <detail::fixed_string Delim, detail::fixed_string ElemSpec = "", class Range> constexpr auto join_as(const Range &)` (rvalue deleted); `template <fixed_string Delim, fixed_string ElemSpec = "", class It, class Sentinel> constexpr auto join_as(It, Sentinel)` (Sentinel not convertible to `string_view`). Result: `join_as_view<It, Sentinel, Delim, ElemSpec>`. Delimiter and element spec are template string-literals (NTTP), no runtime storage.
+- **Factories:** `template <detail::fixed_string Delim, detail::fixed_string ElemSpec = "", class Range> constexpr auto join_as(const Range &)` (rvalue deleted); `template <fixed_string Delim, fixed_string ElemSpec = "", class It, class Sentinel> constexpr auto join_as(It, Sentinel)` (Sentinel not convertible to `string_view`; **unsafe**, as `join(first, last)`); a `span<T>` overload taken by value. Result: `join_as_view<Source, Delim, ElemSpec>` (`Source` as for `join_view`). Delimiter and element spec are template string-literals (NTTP), no runtime storage.
 - **Spec:** `{:<runtime-elem-spec>}` — **used only when the compile-time `ElemSpec` is empty**; if `ElemSpec` is non-empty it wins and the runtime spec is ignored.
 - **Example:**
 
@@ -164,14 +165,15 @@ microfmt::format_to(out, "{:?}",   microfmt::repeat(std::string_view("x"), 2, "+
 
 ## `map_view.hpp` — `key: value` entries
 
-### `map_view(container)` / `map_view(container, key_fn, val_fn)` / `map_view(first, last, key_fn = default_key_fn{}, val_fn = default_val_fn{})`
+### `map_view(container)` / `map_view(container, key_fn, val_fn)` / `map_view(span[, key_fn, val_fn])` / unsafe `map_view(first, last, ...)`
 - **Include:** `<microfmt/formatters/map_view.hpp>`
 - **Factories:**
   - `template <class M> constexpr auto map_view(const M &m) noexcept` (uses `m.begin()/m.end()`; rvalue deleted).
   - `template <class M, class KeyFn, class ValFn> constexpr auto map_view(const M &m, KeyFn&&, ValFn&&) noexcept` (rvalue deleted).
-  - `template <class It, class Sentinel, class KeyFn = default_key_fn, class ValFn = default_val_fn> constexpr auto map_view(It first, Sentinel last, KeyFn&& = {}, ValFn&& = {}) noexcept` — enabled only if `*first` is valid.
-  - Extractor callables take the *element* (`*it`) and return key / value. `default_key_fn`: `.first`, else `.key()`, else the element itself. `default_val_fn`: `.second`, else `.value()`, else the element itself.
-  - Result: `map_range_view<KeyFn, ValFn, It, Sentinel>`; members `open_delim="{" close_delim="}" sep=", " kv_sep=": "` are fixed (no factory param).
+  - `template <class T> constexpr auto map_view(span<T> entries) noexcept`, and with `KeyFn&&, ValFn&&`: a span is held by value, so `map_view(entries.subspan(1))` is fine.
+  - `template <class It, class Sentinel, class KeyFn = default_key_fn, class ValFn = default_val_fn> constexpr auto map_view(It first, Sentinel last, KeyFn&& = {}, ValFn&& = {}) noexcept` — **`RELOCO_UNSAFE`**: the caller vouches `[first, last)` is valid while the view is used. Enabled only if `*first` is valid.
+  - Extractor callables take the *element* and return key / value. `default_key_fn`: `.first`, else `.key()`, else the element itself. `default_val_fn`: `.second`, else `.value()`, else the element itself.
+  - Result: `map_range_view<KeyFn, ValFn, Source>` (`Source` is `detail::range_ref<M>`, `span<T>` or `detail::iterator_range<It, Sentinel>`); members `open_delim="{" close_delim="}" sep=", " kv_sep=": "` are fixed (no factory param).
 - **Spec:** `{:[b|c|n][elem-spec]}` — `b/B`→`[ ]`, `c/C`→`{ }`, `n/N`→none; default `{ }`. **No `p`.** Remainder forwarded to **both keys and values**.
 
 | Token | Meaning |
@@ -194,8 +196,10 @@ microfmt::format_to(out, "{:n?}", microfmt::map_view(m));            // -> "a": 
 microfmt::format_to(out, "{}", microfmt::map_view(m,
     [](const auto &e) -> const int &{ return e.second; },
     [](const auto &e) -> const std::string_view &{ return e.first; })); // -> {1: a, 255: b}
-microfmt::format_to(out, "{}", microfmt::map_view(m.begin(), m.end())); // -> {a: 1, b: 255}
-microfmt::format_to(out, "{}", microfmt::map_view(empty.begin(), empty.end())); // -> {}
+microfmt::format_to(out, "{}", microfmt::map_view(pairs.as_span().subspan(1))); // a span of pairs: no iterators
+RELOCO_UNSAFE("m outlives the view") {
+  microfmt::format_to(out, "{}", microfmt::map_view(std::next(m.begin()), m.end())); // -> {b: 255}
+}
 ```
 
 ---
@@ -738,7 +742,7 @@ format_to(out, "{} {}", rok, rer);   // plain {} on reloco::result without this 
 | paired ranges `(a, b)` | `zip(a, b, "sep")` | `{:<elem>}` |
 | only matching elements | `filter(range, pred)`, `filter(ptr, n, pred)` | `{:[b\|c\|n]<elem>}` default `[ ]` |
 | repeat a value | `repeat(v, n[, "sep"])` | `{:<spec>}` whole spec to value |
-| map `k: v` entries | `map_view(c)`, `map_view(c, kf, vf)`, `map_view(it, end[, kf, vf])` | `{:[b\|c\|n]<elem>}` default `{ }`, elem → keys+values |
+| map `k: v` entries | `map_view(c)`, `map_view(c, kf, vf)`, `map_view(span[, kf, vf])`, unsafe `map_view(it, end[, kf, vf])` | `{:[b\|c\|n]<elem>}` default `{ }`, elem → keys+values |
 | tuple / pair | `std::tuple`, `std::pair` (direct) | `{:[b\|c\|n\|p]<elem>}` default `( )` |
 | vector / 3-vector / matrix | `vec(arr)`, `vec3(x,y,z)`, `mat<T,R,C>(arr)` | `{:<elem>}` |
 | optional / expected / checked | `std::optional`, `reloco::optional`, `expected`, `std::expected`, `checked_value` | `{:<inner>}` → `Some(..)/None`, `Ok(..)/Err(..)`, bare / `<moved-from>` |

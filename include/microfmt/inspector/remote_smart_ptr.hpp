@@ -314,7 +314,6 @@ public:
 
 private:
   RemotePtr ptr_{0};
-  template <typename U, typename RP> friend struct remote_field_traits;
 };
 
 /**
@@ -362,54 +361,74 @@ private:
   RemotePtr ptr_{0};
 };
 
+} // namespace microfmt
+
+// The mirrors hold only the target's pointer (and count) representations: they are valid for every bit pattern when
+// those are, as the fields of a remote struct must be (remote_field_traits reads them out of the target's bytes).
+template <typename T, typename RemotePtr>
+struct RELOCO_UNSAFE("its only fields are RemotePtr values, from bytes whenever RemotePtr is")
+    reloco::is_from_bytes<microfmt::remote_unique_ptr<T, RemotePtr>>
+    : std::bool_constant<reloco::is_from_bytes_v<RemotePtr>> {};
+template <typename T, typename RemotePtr, typename RemoteRefCount>
+struct RELOCO_UNSAFE("its only fields are RemotePtr values, from bytes whenever RemotePtr is")
+    reloco::is_from_bytes<microfmt::remote_shared_ptr<T, RemotePtr, RemoteRefCount>>
+    : std::bool_constant<reloco::is_from_bytes_v<RemotePtr>> {};
+template <typename T, ptrdiff_t RefCountOffset, typename RemotePtr, typename RemoteRefCount>
+struct RELOCO_UNSAFE("its only fields are RemotePtr values, from bytes whenever RemotePtr is")
+    reloco::is_from_bytes<microfmt::remote_intrusive_ptr<T, RefCountOffset, RemotePtr, RemoteRefCount>>
+    : std::bool_constant<reloco::is_from_bytes_v<RemotePtr>> {};
+
+namespace microfmt {
+
 // ============================================================================
 // remote_field_traits Specializations
 // ============================================================================
 
 template <typename T, typename RemotePtr> struct remote_field_traits<remote_unique_ptr<T, RemotePtr>> {
-  static void format(address_space_ref space, const void *field_ptr, span<char> work_buf, const sink &out) noexcept {
-    const auto &uptr = *static_cast<const remote_unique_ptr<T, RemotePtr> *>(field_ptr);
-    uintptr_t obj_addr = uptr.address();
+  static void format(address_space_ref space, span<const std::byte> field, span<char> work_buf,
+                     const sink &out) noexcept {
+    const auto uptr = detail::remote_field_value<remote_unique_ptr<T, RemotePtr>>(field);
+    const uintptr_t obj_addr = uptr.address();
     if (obj_addr == 0) {
       out.write("nullptr");
       return;
     }
-    span<std::byte> scratch_bytes(reinterpret_cast<std::byte *>(work_buf.data()), work_buf.size());
-    // field_ptr points into the local mirror, so use the decoded address instead of re-reading it remotely
-    remote_unique_ptr_view<T, RemotePtr> view(0, space, scratch_bytes, 0);
+    // field holds the loaded copy, so use the decoded address instead of re-reading it remotely
+    remote_unique_ptr_view<T, RemotePtr> view(0, space, work_buf.as_writable_bytes(), 0);
     view.format_resolved(obj_addr, out);
   }
 };
 
 template <typename T, typename RemotePtr, typename RemoteRefCount>
 struct remote_field_traits<remote_shared_ptr<T, RemotePtr, RemoteRefCount>> {
-  static void format(address_space_ref space, const void *field_ptr, span<char> work_buf, const sink &out) noexcept {
-    const auto &sptr = *static_cast<const remote_shared_ptr<T, RemotePtr, RemoteRefCount> *>(field_ptr);
+  static void format(address_space_ref space, span<const std::byte> field, span<char> work_buf,
+                     const sink &out) noexcept {
+    const auto sptr = detail::remote_field_value<remote_shared_ptr<T, RemotePtr, RemoteRefCount>>(field);
     if (sptr.is_null()) {
       out.write("shared_ptr(nullptr)");
       return;
     }
-    span<std::byte> scratch_bytes(reinterpret_cast<std::byte *>(work_buf.data()), work_buf.size());
-    // field_ptr points into the local mirror, so use the decoded addresses instead of re-reading them remotely
-    remote_shared_ptr_view<T, RemotePtr, RemoteRefCount> view(0, space, scratch_bytes, 0, sizeof(RemotePtr), 0,
-                                                              sizeof(RemoteRefCount));
+    // field holds the loaded copy, so use the decoded addresses instead of re-reading them remotely
+    remote_shared_ptr_view<T, RemotePtr, RemoteRefCount> view(0, space, work_buf.as_writable_bytes(), 0,
+                                                              sizeof(RemotePtr), 0, sizeof(RemoteRefCount));
     view.format_resolved(sptr.address(), sptr.control_block_address(), out);
   }
 };
 
 template <typename T, ptrdiff_t RefCountOffset, typename RemotePtr, typename RemoteRefCount>
 struct remote_field_traits<remote_intrusive_ptr<T, RefCountOffset, RemotePtr, RemoteRefCount>> {
-  static void format(address_space_ref space, const void *field_ptr, span<char> work_buf, const sink &out) noexcept {
-    const auto &iptr =
-        *static_cast<const remote_intrusive_ptr<T, RefCountOffset, RemotePtr, RemoteRefCount> *>(field_ptr);
+  static void format(address_space_ref space, span<const std::byte> field, span<char> work_buf,
+                     const sink &out) noexcept {
+    const auto iptr =
+        detail::remote_field_value<remote_intrusive_ptr<T, RefCountOffset, RemotePtr, RemoteRefCount>>(field);
     if (iptr.is_null()) {
       out.write("intrusive_ptr(nullptr)");
       return;
     }
 
-    span<std::byte> scratch_bytes(reinterpret_cast<std::byte *>(work_buf.data()), work_buf.size());
-    // field_ptr points into the local mirror, so use the decoded address instead of re-reading it remotely
-    remote_intrusive_ptr_view<T, RemotePtr, RemoteRefCount> view(0, space, scratch_bytes, 0, RefCountOffset);
+    // field holds the loaded copy, so use the decoded address instead of re-reading it remotely
+    remote_intrusive_ptr_view<T, RemotePtr, RemoteRefCount> view(0, space, work_buf.as_writable_bytes(), 0,
+                                                                 RefCountOffset);
     view.format_resolved(iptr.address(), out);
   }
 };

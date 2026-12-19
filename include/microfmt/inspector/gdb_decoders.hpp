@@ -83,7 +83,7 @@ public:
       args = payload.substr(meta.prefix.size());
     }
 
-    // NOLINTNEXTLINE(reloco-enum-switch): most packets need no per-type handling
+    // most packets need no per-type handling
     switch (type) {
     case packet_type::continue_with_signal:
     case packet_type::step_with_signal:

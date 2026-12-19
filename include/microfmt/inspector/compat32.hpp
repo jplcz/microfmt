@@ -139,4 +139,6 @@ template <typename T, size_t N>
 
 } // namespace microfmt
 /// A 32-bit address is a plain integer: any bits are one, so remote memory may hold it (zerocopy's FromBytes).
-template <typename T> struct reloco::is_from_bytes<microfmt::compat32_ptr<T>> : std::true_type {};
+template <typename T>
+struct RELOCO_UNSAFE("its only field is a uint32_t address, which any bits are")
+    reloco::is_from_bytes<microfmt::compat32_ptr<T>> : std::true_type {};

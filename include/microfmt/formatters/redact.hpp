@@ -79,31 +79,24 @@ MICROFMT_API void set_redaction_policy(const redaction_policy &policy) noexcept;
 /** @brief A value to print redacted (see `redact`). */
 template <typename T> struct redacted_view {
   /** @brief Text is held by value (it is already a view); anything else by reference. */
-  using holder =
-      std::conditional_t<std::is_same_v<T, microfmt::string_view>, microfmt::string_view, value_ptr<const T>>;
+  using holder = std::conditional_t<std::is_same_v<T, microfmt::string_view>, microfmt::string_view, const T &>;
 
   holder value;
   bool has_policy{false};
   redaction_policy policy{};
 
-  [[nodiscard]] constexpr const T &get() const noexcept RELOCO_LIFETIMEBOUND {
-    if constexpr (std::is_same_v<T, microfmt::string_view>) {
-      return value;
-    } else {
-      return *value;
-    }
-  }
+  [[nodiscard]] constexpr const T &get() const noexcept RELOCO_LIFETIMEBOUND { return value; }
 };
 
 /** @brief @p value, printed under the process-wide policy. */
 template <typename T> [[nodiscard]] constexpr redacted_view<T> redact(const T &value RELOCO_LIFETIMEBOUND) noexcept {
-  return redacted_view<T>{std::addressof(value), false, {}};
+  return redacted_view<T>{value, false, {}};
 }
 /** @brief @p value, printed under @p policy. */
 template <typename T>
 [[nodiscard]] constexpr redacted_view<T> redact(const T &value RELOCO_LIFETIMEBOUND,
                                                 const redaction_policy &policy) noexcept {
-  return redacted_view<T>{std::addressof(value), true, policy};
+  return redacted_view<T>{value, true, policy};
 }
 /** @brief Text, printed under the process-wide policy. */
 [[nodiscard]] constexpr redacted_view<microfmt::string_view>
@@ -135,14 +128,13 @@ public:
   constexpr explicit tail_sink(uint8_t keep) noexcept
       : keep_(keep < redaction_policy::max_keep ? keep : redaction_policy::max_keep) {}
 
-  [[nodiscard]] sink as_sink() & noexcept RELOCO_LIFETIMEBOUND {
-    return sink{this, [](void *ctx, microfmt::string_view sv) noexcept {
-                  auto *self = static_cast<tail_sink *>(ctx);
-                  for (const char c : sv) {
-                    self->ring_[self->total_ % redaction_policy::max_keep] = c;
-                    ++self->total_;
-                  }
-                }};
+  [[nodiscard]] sink as_sink() & noexcept RELOCO_LIFETIMEBOUND { return sink::to<&tail_sink::append>(*this); }
+
+  void append(microfmt::string_view sv) noexcept {
+    for (const char c : sv) {
+      ring_[total_ % redaction_policy::max_keep] = c;
+      ++total_;
+    }
   }
 
   /** @brief `***` and the kept tail, which starts at a character boundary; `***` alone for a short text. */
@@ -174,11 +166,9 @@ class hash_sink {
 public:
   constexpr explicit hash_sink(const reloco::siphash_key &key) noexcept : hasher_(key) {}
 
-  [[nodiscard]] sink as_sink() & noexcept RELOCO_LIFETIMEBOUND {
-    return sink{this, [](void *ctx, microfmt::string_view sv) noexcept {
-                  static_cast<hash_sink *>(ctx)->hasher_.write(sv.as_bytes());
-                }};
-  }
+  [[nodiscard]] sink as_sink() & noexcept RELOCO_LIFETIMEBOUND { return sink::to<&hash_sink::append>(*this); }
+
+  void append(microfmt::string_view sv) noexcept { hasher_.write(sv.as_bytes()); }
 
   void write_to(const sink &out) const noexcept {
     microfmt::format_to(out, "#{:08x}", static_cast<uint32_t>(hasher_.finish()));

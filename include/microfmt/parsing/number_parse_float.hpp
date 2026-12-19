@@ -38,7 +38,7 @@ namespace detail {
 inline constexpr std::size_t float_buffer_capacity = 1023;
 
 [[nodiscard]] constexpr char lower_ascii(char ch) noexcept {
-  // NOLINTNEXTLINE(reloco-narrowing-flow): the range check above restricts ch to 'A'..'Z', so the result is 'a'..'z'
+  // the range check above restricts ch to 'A'..'Z', so the result is 'a'..'z'
   return (ch >= 'A' && ch <= 'Z') ? static_cast<char>(ch - 'A' + 'a') : ch;
 }
 

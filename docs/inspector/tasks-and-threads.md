@@ -102,21 +102,31 @@ That part must not be in use while it is painted.
 A kernel checking its own threads' stacks uses the direct forms. They read
 memory in place, need no `address_space_ref` or scratch, allocate and lock
 nothing, use constant stack, and carry `RELOCO_NO_SANITIZE_ADDRESS`, so
-reading unused (poisoned) stack does not trip KASAN or ASan:
+reading unused (poisoned) stack does not trip KASAN or ASan. They are unsafe,
+as reading through a raw pointer is: the block states why the region (and the
+canary) is the thread's own readable memory:
 
 ```cpp
 // Thread exit: full scan.
-const auto r = microfmt::measure_local_stack({t->stack_base, t->stack_size}, options);
+microfmt::stack_usage_report r;
+RELOCO_UNSAFE("t's stack, allocated by the kernel, until t is freed below") {
+  r = microfmt::measure_local_stack({t->stack_base, t->stack_size}, options);
+}
 if (r.overflowed()) { panic(); }
 record_high_water(t, r.high_water);
 
 // Exception or interrupt handler: guard zone, SP and canary only, no scan.
 options.sp = frame->sp;              // or microfmt::approximate_stack_pointer() for the current stack
-const auto q = microfmt::quick_local_stack_check({cur->stack_base, cur->stack_size}, options);
+microfmt::stack_usage_report q;
+RELOCO_UNSAFE("the current thread's own stack") {
+  q = microfmt::quick_local_stack_check({cur->stack_base, cur->stack_size}, options);
+}
 if (q.overflowed()) { /* report after returning to a safe context */ }
 
 // Thread creation:
-(void)microfmt::paint_local_stack({stack_base, stack_size}, microfmt::stack_fill_pattern::freertos());
+RELOCO_UNSAFE("a new thread's stack, not yet running") {
+  (void)microfmt::paint_local_stack({stack_base, stack_size}, microfmt::stack_fill_pattern::freertos());
+}
 ```
 
 `quick_local_stack_check` takes time proportional to `guard_bytes`. Its
@@ -185,10 +195,20 @@ template <> struct microfmt::wait_graph_traits<kernel::task> {
   using thread_type = kernel::task;
   using object_type = kernel::lock_object;
 
-  // Required.
-  static value_ptr<const kernel::lock_object> blocked_on(const kernel::task &t) noexcept { return t.pended_on; }
-  static value_ptr<const kernel::task> owner(const kernel::lock_object &o) noexcept {
-    return o.type == kernel::MUTEX ? o.holder : nullptr;   // semaphores have no owner
+  // Required. They turn the kernel's raw links into borrows: wait_link is unsafe (Rust's ptr.as_ref()),
+  // and the block states why the link is null or points at a live object.
+  static reloco::optional_ref<const kernel::lock_object> blocked_on(const kernel::task &t) noexcept {
+    RELOCO_UNSAFE("read with the scheduler locked: pended_on is null or a live object") {
+      return microfmt::wait_link(t.pended_on);
+    }
+  }
+  static reloco::optional_ref<const kernel::task> owner(const kernel::lock_object &o) noexcept {
+    if (o.type != kernel::MUTEX) {
+      return {};   // semaphores have no owner
+    }
+    RELOCO_UNSAFE("read with the scheduler locked: holder is null or a live task") {
+      return microfmt::wait_link(o.holder);
+    }
   }
   static int32_t effective_priority(const kernel::task &t) noexcept { return t.prio; }
 
@@ -212,18 +232,26 @@ for (kernel::task &t : kernel::all_tasks()) {
 // high (prio 9) -> mutex a -> mid (prio 5) -> mutex b -> low (prio 1): running, priority inversion
 ```
 
+`wait_link` also takes a pointer made from an address, for links a kernel keeps
+as integers: `wait_link(reinterpret_cast<const kernel::task *>(o.holder_addr))`.
+Keeping a link as an address (`uintptr_t`) is how to store one without a
+borrow, as Rust's `*const T` has no lifetime; only reading it back is unsafe.
+The ready-made hooks store theirs that way.
+
 To use other traits for the same type, pass them as the second template
 argument: `analyze_wait_chain<kernel::task, my_traits>(t)` or
 `wait_chain_view<kernel::task, my_traits>(t)`.
 
 For a kernel that keeps no such data, embed the ready-made hooks, which come
-with their traits. Keep them current under the scheduler lock:
+with their traits. Keep them current under the scheduler lock. Linking is
+unsafe: the linked object must stay alive until the link is cleared, which is
+what lets the analysis read the links from safe code:
 
 ```cpp
 struct task  { /* ... */ microfmt::thread_wait_hook wait{"net", 5}; };
 struct mutex { /* ... */ microfmt::wait_object_hook hook{microfmt::wait_object_kind::mutex, "rx_lock"}; };
-//   blocking on m:  current->wait.blocked_on = &m.hook;   (nullptr when woken)
-//   acquiring m:    m.hook.owner = &current->wait;        (nullptr on release)
+//   blocking on m:  RELOCO_UNSAFE("...") { current->wait.unsafe_set_blocked_on(m.hook); }  (clear_blocked_on() when woken)
+//   acquiring m:    RELOCO_UNSAFE("...") { m.hook.unsafe_set_owner(current->wait); }        (clear_owner() on release)
 //   inheritance:    t.wait.effective_priority = boosted;
 auto r = microfmt::analyze_wait_chain(t.wait);
 ```

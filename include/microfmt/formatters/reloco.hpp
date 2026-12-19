@@ -907,36 +907,20 @@ struct formatter<reloco::flat_hash_map<Key, Mapped, Hash, KeyEqual>> {
  * @brief Formatter for `microfmt::value_ptr<T>` (a `reloco::value_ptr<T>`
  * alias).
  *
- * Formats the pointee's value directly, or the literal text `(null)` when
- * empty.
+ * Prints the address, as a raw pointer does (`0x...`, `0x0` when null; the
+ * same width spec): nothing proves the pointee is alive, so reading it is
+ * unsafe, as with Rust's `*const T`, whose formatting shows only the address.
  */
-template <typename T> struct formatter<value_ptr<T>> {
-  detail::element_formatter<std::remove_cv_t<T>> underlying_formatter;
-
-  constexpr void parse(format_parse_context &ctx) noexcept { underlying_formatter.parse(ctx); }
-
-  void format(const value_ptr<T> &ptr, const sink &out) const noexcept {
-    if (!ptr) {
-      out.write("(null)");
-      return;
-    }
-    underlying_formatter.format(*ptr.get(), out);
-  }
+template <typename T> struct formatter<value_ptr<T>> : detail::raw_ptr_format {
+  void format(const value_ptr<T> &ptr, const sink &out) const noexcept { do_format(ptr.get(), out); }
 };
 
 /**
  * @brief Formatter for `microfmt::value_ref<T>` (a `reloco::value_ref<T>`
- * alias).
- *
- * Always non-null by construction, so this formats the referenced value
- * directly with no null case.
+ * alias): its address, as for `value_ptr<T>`.
  */
-template <typename T> struct formatter<value_ref<T>> {
-  detail::element_formatter<std::remove_cv_t<T>> underlying_formatter;
-
-  constexpr void parse(format_parse_context &ctx) noexcept { underlying_formatter.parse(ctx); }
-
-  void format(const value_ref<T> &ref, const sink &out) const noexcept { underlying_formatter.format(*ref, out); }
+template <typename T> struct formatter<value_ref<T>> : detail::raw_ptr_format {
+  void format(const value_ref<T> &ref, const sink &out) const noexcept { do_format(ref.get(), out); }
 };
 
 /**
@@ -955,7 +939,7 @@ template <typename T> struct formatter<reloco::unique_ptr<T>> {
       out.write("(null)");
       return;
     }
-    underlying_formatter.format(*ptr.get(), out);
+    underlying_formatter.format(*ptr, out);
   }
 };
 
@@ -975,7 +959,7 @@ template <typename T> struct formatter<reloco::shared_ptr<T>> {
       out.write("(null)");
       return;
     }
-    underlying_formatter.format(*ptr.get(), out);
+    underlying_formatter.format(*ptr, out);
   }
 };
 
@@ -997,7 +981,7 @@ template <typename T> struct formatter<reloco::weak_ptr<T>> {
       out.write("(expired)");
       return;
     }
-    underlying_formatter.format(*locked.value().get(), out);
+    underlying_formatter.format(*locked.value(), out);
   }
 };
 
@@ -1017,7 +1001,7 @@ template <typename T> struct formatter<reloco::rc<T>> {
       out.write("(null)");
       return;
     }
-    underlying_formatter.format(*ptr.get(), out);
+    underlying_formatter.format(*ptr, out);
   }
 };
 
@@ -1039,7 +1023,7 @@ template <typename T> struct formatter<reloco::weak_rc<T>> {
       out.write("(expired)");
       return;
     }
-    underlying_formatter.format(*locked.value().get(), out);
+    underlying_formatter.format(*locked.value(), out);
   }
 };
 
@@ -1738,7 +1722,7 @@ template <typename Base> struct formatter<reloco::unique_polymorphic_ptr<Base>> 
       out.write("(null)");
       return;
     }
-    underlying_formatter.format(*ptr.get(), out);
+    underlying_formatter.format(*ptr, out);
   }
 };
 

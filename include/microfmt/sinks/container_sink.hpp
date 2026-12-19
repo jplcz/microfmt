@@ -57,18 +57,12 @@ struct is_growable_char_container_impl
     : std::integral_constant<bool, has_data_size_impl<Container>::value &&
                                        (has_std_push_back<Container>::value || has_try_push_back<Container>::value)> {};
 
-template <typename Container, typename = void> struct has_append : std::false_type {};
+// std::string-like: appends a whole std::string_view at once.
+template <typename Container, typename = void> struct has_std_view_append : std::false_type {};
 
 template <typename Container>
-struct has_append<Container, std::void_t<decltype(std::declval<Container &>().append(
-                                 std::declval<const char *>(), std::declval<std::size_t>()))>> : std::true_type {};
-
-template <typename Container, typename = void> struct has_range_insert : std::false_type {};
-
-template <typename Container>
-struct has_range_insert<
-    Container, std::void_t<decltype(std::declval<Container &>().insert(
-                   std::declval<Container &>().end(), std::declval<const char *>(), std::declval<const char *>()))>>
+struct has_std_view_append<
+    Container, std::void_t<decltype(std::declval<Container &>().append(std::declval<std::string_view>()))>>
     : std::true_type {};
 
 } // namespace detail
@@ -84,17 +78,15 @@ template <typename Container, typename std::enable_if<is_growable_char_container
 class RELOCO_POINTER container_sink {
 public:
   explicit constexpr container_sink(Container &target RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept
-      : target_(&target) {}
+      : target_(target) {}
 
   container_sink(const container_sink &) = delete;
   container_sink &operator=(const container_sink &) = delete;
   container_sink(container_sink &&) noexcept = default;
-  container_sink &operator=(container_sink &&) noexcept = default;
+  // A borrow of one container: it cannot be re-pointed at another.
+  container_sink &operator=(container_sink &&) = delete;
 
-  [[nodiscard]] sink as_sink() noexcept RELOCO_LIFETIMEBOUND {
-    return sink{this,
-                [](void *ctx, microfmt::string_view sv) noexcept { static_cast<container_sink *>(ctx)->write(sv); }};
-  }
+  [[nodiscard]] sink as_sink() & noexcept RELOCO_LIFETIMEBOUND { return sink::to<&container_sink::write>(*this); }
 
   void put(char c) noexcept { write(microfmt::string_view(&c, 1)); }
 
@@ -125,12 +117,12 @@ public:
 private:
   void write_fallible(microfmt::string_view sv) noexcept {
     if constexpr (detail::has_try_append<Container>::value) {
-      if (!target_->try_append(sv)) {
+      if (!target_.try_append(sv)) {
         failed_ = true;
       }
     } else {
       for (char c : sv) {
-        if (!target_->try_push_back(c)) {
+        if (!target_.try_push_back(c)) {
           failed_ = true;
           return;
         }
@@ -138,20 +130,18 @@ private:
     }
   }
 
-  // NOLINTNEXTLINE(reloco-noexcept): std container growth may throw; the caller (write) catches and records it
+  // std container growth may throw; the caller (write) catches and records it
   void write_std(microfmt::string_view sv) {
-    if constexpr (detail::has_append<Container>::value) {
-      target_->append(sv.data(), sv.size());
-    } else if constexpr (detail::has_range_insert<Container>::value) {
-      target_->insert(target_->end(), sv.begin(), sv.end());
+    if constexpr (detail::has_std_view_append<Container>::value) {
+      target_.append(sv.to_std());
     } else {
-      for (char c : sv) {
-        target_->push_back(c);
+      for (char c : sv) { // amortized O(1) per byte, as a range insert is
+        target_.push_back(c);
       }
     }
   }
 
-  value_ptr<Container> target_;
+  Container &target_;
   bool failed_ = false;
 };
 
@@ -168,7 +158,7 @@ template <typename Container, typename std::enable_if<is_growable_char_container
 // Appends formatted text to an existing growable character container.
 template <typename Container, typename... Args>
 typename std::enable_if<is_growable_char_container<Container>, void>::type
-// NOLINTNEXTLINE(reloco-noexcept): throws std::bad_alloc on growth failure to preserve the std container contract
+// throws std::bad_alloc on growth failure to preserve the std container contract
 format_to_container(Container &dest, microfmt::string_view fmt_str, const Args &...args) {
   container_sink<Container> cs(dest);
   auto out = cs.as_sink();
@@ -183,7 +173,7 @@ format_to_container(Container &dest, microfmt::string_view fmt_str, const Args &
 // Returns a newly allocated container.
 template <typename Container = std::string, typename... Args>
 [[nodiscard]] typename std::enable_if<is_growable_char_container<Container>, Container>::type
-// NOLINTNEXTLINE(reloco-noexcept): throws std::bad_alloc on growth failure to preserve the std container contract
+// throws std::bad_alloc on growth failure to preserve the std container contract
 format_as_container(microfmt::string_view fmt_str, const Args &...args) {
   Container result;
   format_to_container(result, fmt_str, args...);
@@ -197,7 +187,7 @@ template <typename Container, typename... Args>
 [[nodiscard]] typename std::enable_if<is_growable_char_container<Container> &&
                                           std::is_constructible<Container, reloco::allocator_ref>::value,
                                       reloco::result<Container>>::type
-// NOLINTNEXTLINE(reloco-noexcept): throws std::bad_alloc on growth failure to preserve the std container contract
+// throws std::bad_alloc on growth failure to preserve the std container contract
 try_format_as_container(reloco::allocator_ref alloc RELOCO_LIFETIMEBOUND, microfmt::string_view fmt_str,
                         const Args &...args) {
   Container result(alloc);
@@ -212,7 +202,7 @@ try_format_as_container(reloco::allocator_ref alloc RELOCO_LIFETIMEBOUND, microf
 // Appends to an existing container; the container's own allocator is used.
 template <typename Container, typename... Args>
 [[nodiscard]] typename std::enable_if<is_growable_char_container<Container>, reloco::result<void>>::type
-// NOLINTNEXTLINE(reloco-noexcept): throws std::bad_alloc on growth failure to preserve the std container contract
+// throws std::bad_alloc on growth failure to preserve the std container contract
 try_format_to_container(Container &dest, microfmt::string_view fmt_str, const Args &...args) {
   container_sink<Container> cs(dest);
   format_to(cs.as_sink(), fmt_str, args...);

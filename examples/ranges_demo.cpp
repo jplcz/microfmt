@@ -43,13 +43,14 @@ int main() {
   microfmt::format_to(term, "Active slice      : [{}]\n\n", microfmt::join(sample_slice, ", "));
 
   // ------------------------------------------------------------------------
-  // Raw Iterator Pairs
+  // Part of a range
   // ------------------------------------------------------------------------
-  microfmt::format_to(term, "=== 3. Iterator Pairs ===\n");
+  microfmt::format_to(term, "=== 3. Subranges ===\n");
 
   const char *const sensor_names[] = {"BMP280", "MPU6050", "INA219", "MAX31865"};
-  // Join only first 2 elements using iterator pointers
-  microfmt::format_to(term, "Primary sensors   : {}\n\n", microfmt::join(sensor_names, sensor_names + 2, " & "));
+  // Join only the first 2 elements: a subspan checks its bounds (an iterator pair would be unsafe)
+  const microfmt::span<const char *const> sensors(sensor_names);
+  microfmt::format_to(term, "Primary sensors   : {}\n\n", microfmt::join(sensors.first(2), " & "));
 
   // ------------------------------------------------------------------------
   // Formatting Ranges of Complex / Custom Types

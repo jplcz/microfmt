@@ -200,7 +200,8 @@ constexpr void record_stack_pointer(stack_usage_report &report, const stack_regi
   return p.length != 0 && p.length <= p.bytes.size();
 }
 
-/** @brief Checks @p canary in the caller's own address space. */
+/** @brief Checks @p canary in the caller's own address space. Unsafe: its `size` bytes at `address` are readable. */
+RELOCO_UNSAFE("canary.address is readable for canary.size bytes")
 RELOCO_NO_SANITIZE_ADDRESS inline canary_state check_local_canary(const stack_canary &canary) noexcept {
   if (canary.size == 0 || canary.size > canary.value.size()) {
     return canary_state::not_checked;
@@ -342,9 +343,11 @@ paint_stack(const address_space_ref &space, const stack_region &region, const st
 /**
  * @brief `measure_stack_usage` for a stack in the caller's own address space, read directly: a kernel measuring a
  * thread's stack when the thread exits, or its own. No address space, scratch, allocation or lock, constant
- * stack use, and no sanitizer reports for reading unused (poisoned) stack. @p region must be readable memory.
- * An empty region or pattern gives a report that was not scanned.
+ * stack use, and no sanitizer reports for reading unused (poisoned) stack. An empty region or pattern gives a
+ * report that was not scanned. Unsafe, as reading through a raw pointer is: @p region, and the canary in
+ * @p options when it has one, must be readable memory.
  */
+RELOCO_UNSAFE("region, and the canary when set, are readable memory of this address space")
 [[nodiscard]] RELOCO_NO_SANITIZE_ADDRESS inline stack_usage_report
 measure_local_stack(const stack_region &region, const stack_check_options &options) noexcept {
   stack_usage_report report;
@@ -374,8 +377,10 @@ measure_local_stack(const stack_region &region, const stack_check_options &optio
 /**
  * @brief The quick check for an exception or interrupt handler: the guard zone, the stack pointer and the canary
  * only, in time proportional to `guard_bytes`, without scanning the stack (`scanned` stays false). Same
- * guarantees as `measure_local_stack`; formats nothing, so a handler can test `overflowed()` and report later.
+ * guarantees as `measure_local_stack`, and unsafe for the same reason; formats nothing, so a handler can test
+ * `overflowed()` and report later.
  */
+RELOCO_UNSAFE("region, and the canary when set, are readable memory of this address space")
 [[nodiscard]] RELOCO_NO_SANITIZE_ADDRESS inline stack_usage_report
 quick_local_stack_check(const stack_region &region, const stack_check_options &options) noexcept {
   stack_usage_report report;
@@ -400,8 +405,10 @@ quick_local_stack_check(const stack_region &region, const stack_check_options &o
 /**
  * @brief `paint_stack` for a stack in the caller's own address space, written directly (at kernel thread
  * creation, or below a running thread's stack pointer @p sp less @p margin). Returns false, painting nothing,
- * when the pattern is empty or @p sp is outside the stack.
+ * when the pattern is empty or @p sp is outside the stack. Unsafe: @p region is writable memory that nothing else
+ * uses (below @p sp less @p margin, for a running thread's stack).
  */
+RELOCO_UNSAFE("region is writable memory of this address space that nothing else uses")
 [[nodiscard]] RELOCO_NO_SANITIZE_ADDRESS inline bool paint_local_stack(const stack_region &region,
                                                                        const stack_fill_pattern &pattern,
                                                                        uintptr_t sp = 0, size_t margin = 0) noexcept {

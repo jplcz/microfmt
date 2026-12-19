@@ -115,7 +115,7 @@ public:
       out.write("MESSAGE\n");
       std::uint64_t len = body.size();
       for (int i = 0; i < 8; ++i) {
-        // NOLINTNEXTLINE(reloco-narrowing-flow): a length byte 0..255 is deliberately reinterpreted as a raw char
+        // a length byte 0..255 is deliberately reinterpreted as a raw char
         out.put(static_cast<char>(len & 0xFFU));
         len >>= 8;
       }

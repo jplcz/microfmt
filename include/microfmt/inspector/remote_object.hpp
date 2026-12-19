@@ -13,6 +13,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <reloco/from_bytes.hpp>
 #include <type_traits>
 
 namespace microfmt {
@@ -22,20 +23,35 @@ namespace microfmt {
 // ============================================================================
 
 /**
- * @brief Type-erased function pointer for formatting a single remote object
- * field from a loaded local struct buffer.
+ * @brief Type-erased function formatting one field of a loaded remote object: @p field holds exactly the field's
+ * bytes, copied from the target (see `remote_field_traits`).
  */
-using remote_field_format_fn = void (*)(address_space_ref space, const void *field_ptr, span<char> work_buf,
+using remote_field_format_fn = void (*)(address_space_ref space, span<const std::byte> field, span<char> work_buf,
                                         const sink &out) noexcept;
 
 /**
  * @brief Static descriptor for a single field in a remote structure layout.
  */
 struct MICROFMT_API_CLASS RELOCO_POINTER remote_field_desc {
-  const char *name{};
+  reloco::string_view name{};
   size_t offset{};
+  /** @brief Bytes the field's format function reads (the size of its type). */
+  size_t size{};
   remote_field_format_fn format_fn{};
 };
+
+namespace detail {
+
+/** @brief The `T` a field's bytes hold. `T` must be valid for every bit pattern: the bytes come from the target. */
+template <typename T> [[nodiscard]] T remote_field_value(span<const std::byte> field) noexcept {
+  static_assert(reloco::is_from_bytes_v<T>, "a remote field makes a T from the target's bytes: T must be valid for "
+                                            "every bit pattern (RELOCO_FROM_BYTES, zerocopy's FromBytes)");
+  auto value = reloco::read_from_prefix<T>(field);
+  RELOCO_ASSERT(value.has_value(), "remote field: fewer bytes than its type");
+  return *value;
+}
+
+} // namespace detail
 
 // ============================================================================
 // Remote Field Formatter Traits & Policies (Uniform Extension Point)
@@ -47,8 +63,8 @@ struct MICROFMT_API_CLASS RELOCO_POINTER remote_field_desc {
  * etc.
  */
 template <typename T, typename Enable = void> struct remote_field_traits {
-  static void format(address_space_ref, const void *field_ptr, span<char>, const sink &out) noexcept {
-    const auto &val = *static_cast<const T *>(field_ptr);
+  static void format(address_space_ref, span<const std::byte> field, span<char>, const sink &out) noexcept {
+    const T val = detail::remote_field_value<T>(field);
     formatter<T> fmt;
     fmt.format(val, out);
   }
@@ -56,14 +72,14 @@ template <typename T, typename Enable = void> struct remote_field_traits {
 
 class string_ptr; // forward declaration
 template <> struct remote_field_traits<string_ptr> {
-  // NOLINTNEXTLINE(reloco-no-raw-pointer): the field address is a raw object pointer by the traits contract
-  static void format(address_space_ref space, const void *field_ptr, span<char> work_buf, const sink &out) noexcept;
+  static void format(address_space_ref space, span<const std::byte> field, span<char> work_buf,
+                     const sink &out) noexcept;
 };
 
 class string32_ptr; // forward declaration
 template <> struct remote_field_traits<string32_ptr> {
-  // NOLINTNEXTLINE(reloco-no-raw-pointer): the field address is a raw object pointer by the traits contract
-  static void format(address_space_ref space, const void *field_ptr, span<char> work_buf, const sink &out) noexcept;
+  static void format(address_space_ref space, span<const std::byte> field, span<char> work_buf,
+                     const sink &out) noexcept;
 };
 
 // ============================================================================
@@ -106,9 +122,16 @@ private:
 };
 
 // Implementations of string formatting traits
-inline void remote_field_traits<string_ptr>::format(address_space_ref space, const void *field_ptr, span<char> work_buf,
-                                                    const sink &out) noexcept {
-  const auto &sptr = *static_cast<const string_ptr *>(field_ptr);
+} // namespace microfmt
+
+RELOCO_FROM_BYTES(microfmt::string_ptr);
+RELOCO_FROM_BYTES(microfmt::string32_ptr);
+
+namespace microfmt {
+
+inline void remote_field_traits<string_ptr>::format(address_space_ref space, span<const std::byte> field,
+                                                    span<char> work_buf, const sink &out) noexcept {
+  const string_ptr sptr = detail::remote_field_value<string_ptr>(field);
   if (sptr.is_null()) {
     out.write("(null)");
     return;
@@ -156,9 +179,9 @@ private:
   uint32_t addr_{0};
 };
 
-inline void remote_field_traits<string32_ptr>::format(address_space_ref space, const void *field_ptr,
+inline void remote_field_traits<string32_ptr>::format(address_space_ref space, span<const std::byte> field,
                                                       span<char> work_buf, const sink &out) noexcept {
-  const auto &sptr = *static_cast<const string32_ptr *>(field_ptr);
+  const string32_ptr sptr = detail::remote_field_value<string32_ptr>(field);
   if (sptr.is_null()) {
     out.write("(null)");
     return;
@@ -235,22 +258,35 @@ public:
   [[nodiscard]] constexpr address_space_ref space() const noexcept { return space_; }
   [[nodiscard]] constexpr span<const remote_field_desc> fields() const noexcept RELOCO_LIFETIMEBOUND { return fields_; }
   [[nodiscard]] constexpr size_t struct_size() const noexcept { return struct_size_; }
+  /** @brief The object's alignment in the target (fields are copied out, so the scratch needs none). */
+  [[nodiscard]] constexpr size_t struct_align() const noexcept { return struct_align_; }
   [[nodiscard]] constexpr span<std::byte> scratch() const noexcept RELOCO_LIFETIMEBOUND { return scratch_; }
   [[nodiscard]] constexpr bool is_null() const noexcept { return addr_ == 0; }
 
-  [[nodiscard]] expected<const void *, remote_load_error> load_raw() const noexcept {
+  /** @brief The scratch after the object's bytes, as characters: what field formatters may use. */
+  [[nodiscard]] span<char> work_buffer() const noexcept RELOCO_LIFETIMEBOUND {
+    if (scratch_.size() <= struct_size_) {
+      return {};
+    }
+    return scratch_.subspan(struct_size_).as_chars();
+  }
+
+  /**
+   * @brief Copies the object's bytes from the target into the front of the scratch span and returns them. Fields
+   * are read out of these bytes by copying (`remote_field_traits`), so the scratch needs no alignment.
+   */
+  [[nodiscard]] expected<span<const std::byte>, remote_load_error> load_raw() const noexcept {
     if (addr_ == 0)
       return reloco::unexpected(remote_load_error::null_address);
     if (scratch_.size() < struct_size_)
       return reloco::unexpected(remote_load_error::scratch_too_small);
-    if (struct_align_ > 0 && reinterpret_cast<uintptr_t>(scratch_.data()) % struct_align_ != 0)
-      return reloco::unexpected(remote_load_error::scratch_misaligned);
     if (!space_)
       return reloco::unexpected(remote_load_error::invalid_address_space);
 
-    if (!space_.read_bytes(addr_, scratch_.first(struct_size_)))
+    const span<std::byte> object = scratch_.first(struct_size_);
+    if (!space_.read_bytes(addr_, object))
       return reloco::unexpected(remote_load_error::read_failed);
-    return static_cast<const void *>(scratch_.data());
+    return span<const std::byte>(object);
   }
 
 private:
@@ -284,24 +320,18 @@ template <> struct formatter<remote_object_view> {
     out.write("{ ");
     const auto fields = view.fields();
 
-    const auto scratch = view.scratch();
-    span<char> work_buf;
-    if (scratch.size() > view.struct_size()) {
+    // The scratch beyond the object is the fields' work buffer (strings, pointees).
+    const span<char> work_buf = view.work_buffer();
 
-      work_buf = span<char>(reinterpret_cast<char *>(scratch.data() + view.struct_size()),
-                            scratch.size() - view.struct_size());
-    }
-
-    for (size_t i = 0; i < fields.size(); ++i) {
-      if (i > 0) {
+    bool first = true;
+    for (const remote_field_desc &field : fields) {
+      if (!first) {
         out.write(", ");
       }
-      out.write(fields[i].name);
+      first = false;
+      out.write(field.name);
       out.write(": ");
-
-      const void *field_ptr = reinterpret_cast<const char *>(*obj) + fields[i].offset;
-
-      fields[i].format_fn(view.space(), field_ptr, work_buf, out);
+      field.format_fn(view.space(), obj->subspan(field.offset, field.size), work_buf, out);
     }
     out.write(" }");
   }
@@ -323,12 +353,12 @@ template <> struct formatter<remote_object_view> {
       static constexpr microfmt::remote_field_desc static_fields[] = {
 
 #define MICROFMT_REMOTE_FIELD(Name, ...)                                                                               \
-  {#Name, offsetof(CurrentStruct, Name), &microfmt::remote_field_traits<__VA_ARGS__>::format},
+  {#Name, offsetof(CurrentStruct, Name), sizeof(__VA_ARGS__), &microfmt::remote_field_traits<__VA_ARGS__>::format},
 
 #define MICROFMT_REMOTE_STRUCT_END()                                                                                   \
   }                                                                                                                    \
   ;                                                                                                                    \
-  return {static_fields, sizeof(static_fields) / sizeof(static_fields[0])};                                            \
+  return microfmt::span<const microfmt::remote_field_desc>(static_fields);                                             \
   }                                                                                                                    \
   }                                                                                                                    \
   ;

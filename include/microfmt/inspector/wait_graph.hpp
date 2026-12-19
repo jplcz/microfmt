@@ -20,10 +20,19 @@
  *   using thread_type = kernel::task;
  *   using object_type = kernel::lock_object;
  *
- *   // Required.
- *   static value_ptr<const kernel::lock_object> blocked_on(const kernel::task &t) noexcept { return t.pended_on; }
- *   static value_ptr<const kernel::task> owner(const kernel::lock_object &o) noexcept {
- *     return o.type == kernel::MUTEX ? o.holder : nullptr;                      // semaphores have no owner
+ *   // Required. The kernel's raw links become borrows here: wait_link is unsafe, and the block says why it holds.
+ *   static reloco::optional_ref<const kernel::lock_object> blocked_on(const kernel::task &t) noexcept {
+ *     RELOCO_UNSAFE("read with the scheduler locked: pended_on is null or a live object") {
+ *       return microfmt::wait_link(t.pended_on);
+ *     }
+ *   }
+ *   static reloco::optional_ref<const kernel::task> owner(const kernel::lock_object &o) noexcept {
+ *     if (o.type != kernel::MUTEX) {
+ *       return {};                                                              // semaphores have no owner
+ *     }
+ *     RELOCO_UNSAFE("read with the scheduler locked: holder is null or a live task") {
+ *       return microfmt::wait_link(o.holder);
+ *     }
  *   }
  *   static int32_t effective_priority(const kernel::task &t) noexcept { return t.prio; }
  *
@@ -67,10 +76,13 @@
  *
  * Read while the structures cannot change: with the scheduler lock held, from a debugger with the system
  * halted, or in a panic handler with the other CPUs stopped. Every walk stops after `max_steps`, so a torn or
- * corrupted graph cannot loop forever (`chain_too_long`); a pointer to freed memory is still followed.
+ * corrupted graph cannot loop forever (`chain_too_long`). The walk itself is safe: it reads only the borrows the
+ * traits return, and the unsafe step, turning a kernel's raw link into a borrow (`wait_link`), is in the traits,
+ * which vouch that the link is null or points at a live object (Rust's `ptr.as_ref()`).
  */
 
 #include "../microfmt.hpp"
+#include <reloco/optional_ref.hpp>
 
 #include <cstddef>
 #include <cstdint>
@@ -89,6 +101,26 @@ enum class wait_object_kind : uint8_t { mutex, semaphore, queue, event, conditio
  */
 template <typename Thread> struct wait_graph_traits;
 
+/**
+ * @brief A kernel's raw wait-graph link as a borrow: empty for null. Unsafe, as Rust's `ptr.as_ref()`: @p link is
+ * null or points at an object that stays alive, and is not changed, while the graph is read.
+ */
+template <typename T>
+RELOCO_UNSAFE("link is null or points at an object that stays alive and unchanged while the graph is read")
+[[nodiscard]] constexpr reloco::optional_ref<const T> wait_link(value_ptr<const T> link RELOCO_LIFETIMEBOUND) noexcept {
+  if (!link) {
+    return {};
+  }
+  return reloco::optional_ref<const T>(link.unsafe_deref());
+}
+
+/** @brief The same for a plain pointer field. */
+template <typename T>
+RELOCO_UNSAFE("link is null or points at an object that stays alive and unchanged while the graph is read")
+[[nodiscard]] constexpr reloco::optional_ref<const T> wait_link(T *link) noexcept {
+  return wait_link(value_ptr<const T>(link));
+}
+
 // ---- Ready-made hooks, for kernels that keep no such data ---------------------------------------------------
 
 class thread_wait_hook;
@@ -102,11 +134,26 @@ public:
                                       uintptr_t object_id = 0) noexcept
       : kind(object_kind), name(object_name), id(object_id) {}
 
-  /** @brief The thread holding it (mutexes; null for a free object and for kinds nobody owns). */
-  value_ptr<const thread_wait_hook> owner{};
+  /** @brief The thread holding it (mutexes; empty for a free object and for kinds nobody owns). */
+  [[nodiscard]] reloco::optional_ref<const thread_wait_hook> owner() const noexcept RELOCO_LIFETIMEBOUND;
+
+  /**
+   * @brief Records that @p thread holds it. Unsafe: @p thread stays alive until `clear_owner()` or another
+   * `unsafe_set_owner` (the kernel's own bookkeeping, done under its lock).
+   */
+  RELOCO_UNSAFE("thread stays alive until the owner is cleared or replaced")
+  void unsafe_set_owner(const thread_wait_hook &thread) noexcept {
+    owner_ = reinterpret_cast<uintptr_t>(std::addressof(thread));
+  }
+  constexpr void clear_owner() noexcept { owner_ = 0; }
+
   wait_object_kind kind{wait_object_kind::other};
   reloco::string_view name{};
   uintptr_t id{0};
+
+private:
+  // An address, not a pointer: a link borrows nothing (Rust's *const T); only reading it back is unsafe.
+  uintptr_t owner_{0};
 };
 
 /** @brief Embed in each thread, for kernels without their own blocked-on field. */
@@ -117,24 +164,52 @@ public:
                                       uintptr_t thread_id = 0) noexcept
       : name(thread_name), id(thread_id), base_priority(priority), effective_priority(priority) {}
 
-  /** @brief The object it is blocked on (null: not blocked). */
-  value_ptr<const wait_object_hook> blocked_on{};
+  /** @brief The object it is blocked on (empty: not blocked). */
+  [[nodiscard]] reloco::optional_ref<const wait_object_hook> blocked_on() const noexcept RELOCO_LIFETIMEBOUND {
+    RELOCO_UNSAFE("only unsafe_set_blocked_on links an object, which stays alive until it is cleared or replaced") {
+      return wait_link(reinterpret_cast<const wait_object_hook *>(blocked_on_));
+    }
+  }
+
+  /**
+   * @brief Records that it blocks on @p object. Unsafe: @p object stays alive until `clear_blocked_on()` or another
+   * `unsafe_set_blocked_on` (the kernel's own bookkeeping, done under its lock).
+   */
+  RELOCO_UNSAFE("object stays alive until the link is cleared or replaced")
+  void unsafe_set_blocked_on(const wait_object_hook &object) noexcept {
+    blocked_on_ = reinterpret_cast<uintptr_t>(std::addressof(object));
+  }
+  constexpr void clear_blocked_on() noexcept { blocked_on_ = 0; }
+
   reloco::string_view name{};
   uintptr_t id{0};
   int32_t base_priority{0};
   /** @brief After inheritance. */
   int32_t effective_priority{0};
+
+private:
+  // An address, not a pointer: a link borrows nothing (Rust's *const T); only reading it back is unsafe.
+  uintptr_t blocked_on_{0};
 };
+
+inline reloco::optional_ref<const thread_wait_hook> wait_object_hook::owner() const noexcept {
+  RELOCO_UNSAFE("only unsafe_set_owner links a thread, which stays alive until it is cleared or replaced") {
+    return wait_link(reinterpret_cast<const thread_wait_hook *>(owner_));
+  }
+}
 
 /** @brief Traits for the ready-made hooks. */
 template <> struct wait_graph_traits<thread_wait_hook> {
   using thread_type = thread_wait_hook;
   using object_type = wait_object_hook;
 
-  static constexpr value_ptr<const wait_object_hook> blocked_on(const thread_wait_hook &t) noexcept {
-    return t.blocked_on;
+  static reloco::optional_ref<const wait_object_hook>
+  blocked_on(const thread_wait_hook &t RELOCO_LIFETIMEBOUND) noexcept {
+    return t.blocked_on();
   }
-  static constexpr value_ptr<const thread_wait_hook> owner(const wait_object_hook &o) noexcept { return o.owner; }
+  static reloco::optional_ref<const thread_wait_hook> owner(const wait_object_hook &o RELOCO_LIFETIMEBOUND) noexcept {
+    return o.owner();
+  }
   static constexpr int32_t effective_priority(const thread_wait_hook &t) noexcept { return t.effective_priority; }
   static constexpr int32_t base_priority(const thread_wait_hook &t) noexcept { return t.base_priority; }
   static constexpr reloco::string_view thread_name(const thread_wait_hook &t) noexcept { return t.name; }
@@ -168,7 +243,7 @@ enum class wait_state : uint8_t {
 };
 
 /** @brief The result of `analyze_wait_chain`, for threads read through @p Traits. */
-template <typename Traits> struct wait_chain_report {
+template <typename Traits> struct RELOCO_POINTER wait_chain_report {
   using thread_type = typename Traits::thread_type;
   using object_type = typename Traits::object_type;
 
@@ -180,13 +255,13 @@ template <typename Traits> struct wait_chain_report {
   /** @brief For one thread of each cycle (the one at the lowest address): report the deadlock from here. */
   bool first_in_cycle{false};
   /** @brief The not-blocked owner the chain ends at: the thread everyone along it waits for (waiting). */
-  value_ptr<const thread_type> blocker{};
+  reloco::optional_ref<const thread_type> blocker{};
   /** @brief The object the chain ends at, when nobody owns it (waiting on a semaphore, queue, event). */
-  value_ptr<const object_type> unowned_object{};
+  reloco::optional_ref<const object_type> unowned_object{};
   /** @brief Some owner along the chain runs at a less urgent priority than this thread. */
   bool priority_inversion{false};
   /** @brief The first such owner. */
-  value_ptr<const thread_type> inverted_owner{};
+  reloco::optional_ref<const thread_type> inverted_owner{};
 };
 
 namespace detail::wait_graph {
@@ -196,21 +271,22 @@ template <typename Traits> using object_t = typename Traits::object_type;
 
 /** @brief The next thread along the chain: the owner of what @p t waits on (null where the chain ends). */
 template <typename Traits>
-[[nodiscard]] value_ptr<const thread_t<Traits>>
-next(value_ptr<const thread_t<Traits>> t) noexcept {
+[[nodiscard]] reloco::optional_ref<const thread_t<Traits>>
+next(reloco::optional_ref<const thread_t<Traits>> t) noexcept {
   if (!t) {
-    return nullptr;
+    return {};
   }
-  const value_ptr<const object_t<Traits>> object = Traits::blocked_on(*t);
+  const reloco::optional_ref<const object_t<Traits>> object = Traits::blocked_on(*t);
   if (!object) {
-    return nullptr;
+    return {};
   }
   return Traits::owner(*object);
 }
 
-/** @brief Whether @p a and @p b point at the same object. */
-template <typename T> [[nodiscard]] bool same(value_ptr<const T> a, value_ptr<const T> b) noexcept {
-  return a.get() == b.get();
+/** @brief Whether @p a and @p b refer to the same object (compares addresses only). */
+template <typename T>
+[[nodiscard]] bool same(reloco::optional_ref<const T> a, reloco::optional_ref<const T> b) noexcept {
+  return a.as_ptr() == b.as_ptr();
 }
 
 [[nodiscard]] constexpr bool more_urgent(int32_t a, int32_t b, const wait_analysis_options &options) noexcept {
@@ -321,8 +397,8 @@ template <typename Thread, typename Traits = wait_graph_traits<Thread>>
   if (!Traits::blocked_on(thread)) {
     return report;
   }
-  using thread_ptr = value_ptr<const Thread>;
-  const thread_ptr start = std::addressof(thread);
+  using thread_ptr = reloco::optional_ref<const Thread>;
+  const thread_ptr start = thread;
   const int32_t urgency = Traits::effective_priority(thread);
   const auto check_priority = [&report, urgency, &options](thread_ptr owner) noexcept {
     if (!report.priority_inversion && more_urgent(urgency, Traits::effective_priority(*owner), options)) {
@@ -360,7 +436,7 @@ template <typename Thread, typename Traits = wait_graph_traits<Thread>>
       check_priority(t);
       last = t;
     }
-    const value_ptr<const typename Traits::object_type> object = Traits::blocked_on(*last);
+    const reloco::optional_ref<const typename Traits::object_type> object = Traits::blocked_on(*last);
     if (object) {
       report.unowned_object = object; // the chain ends at an object nobody owns
     } else {
@@ -391,7 +467,7 @@ template <typename Thread, typename Traits = wait_graph_traits<Thread>>
   for (uint32_t i = 0; i < mu + lambda; ++i) {
     t = next<Traits>(t);
     check_priority(t);
-    if (mu == 0 && i + 1 < lambda && std::less<const Thread *>()(t.get(), start.get())) {
+    if (mu == 0 && i + 1 < lambda && std::less<const Thread *>()(t.as_ptr(), start.as_ptr())) {
       lowest = false;
     }
   }
@@ -424,9 +500,9 @@ struct MICROFMT_API_CLASS wait_graph_summary {
 template <typename Thread, typename Traits = wait_graph_traits<Thread>> struct RELOCO_POINTER wait_chain_view {
   constexpr explicit wait_chain_view(const Thread &thread_ref RELOCO_LIFETIMEBOUND,
                                      const wait_analysis_options &analysis = {}) noexcept
-      : thread(std::addressof(thread_ref)), options(analysis) {}
+      : thread(thread_ref), options(analysis) {}
 
-  value_ptr<const Thread> thread;
+  const Thread &thread;
   wait_analysis_options options;
 };
 
@@ -449,7 +525,7 @@ template <typename Thread, typename Traits> struct formatter<wait_chain_view<Thr
   void format(const wait_chain_view<Thread, Traits> &v, const sink &out) const noexcept {
     using detail::wait_graph::write_object;
     using detail::wait_graph::write_thread;
-    const wait_chain_report<Traits> r = analyze_wait_chain<Thread, Traits>(*v.thread, v.options);
+    const wait_chain_report<Traits> r = analyze_wait_chain<Thread, Traits>(v.thread, v.options);
     // Threads to print after the first: up to the end, or around the cycle back to its first thread.
     uint32_t count = r.depth;
     if (r.state == wait_state::deadlocked || r.state == wait_state::behind_deadlock) {
@@ -457,11 +533,11 @@ template <typename Thread, typename Traits> struct formatter<wait_chain_view<Thr
     } else if (r.state == wait_state::chain_too_long) {
       count = v.options.max_steps < 8U ? v.options.max_steps : 8U;
     }
-    value_ptr<const Thread> t = v.thread;
+    reloco::optional_ref<const Thread> t = v.thread;
     write_thread<Traits>(out, *t);
     for (uint32_t i = 0; i < count; ++i) {
-      const value_ptr<const typename Traits::object_type> object = Traits::blocked_on(*t);
-      const value_ptr<const Thread> owner = detail::wait_graph::next<Traits>(t);
+      const reloco::optional_ref<const typename Traits::object_type> object = Traits::blocked_on(*t);
+      const reloco::optional_ref<const Thread> owner = detail::wait_graph::next<Traits>(t);
       if (!object || !owner) {
         break;
       }

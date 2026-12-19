@@ -22,13 +22,11 @@ inline void format_boost_address_v4(const boost::asio::ip::address_v4 &address, 
 }
 
 inline void format_boost_address_v6(const boost::asio::ip::address_v6 &address, const sink &out) noexcept {
-  const auto bytes = address.to_bytes();
-  // NOLINTNEXTLINE(reloco-no-c-array): fixed-size buffer/table for span APIs
-  uint16_t words[8]{};
-  for (std::size_t index = 0; index < 8; ++index) {
-    // NOLINTNEXTLINE(reloco-checked-operator): std::array indices below 16 by loop bound
+  const auto raw = address.to_bytes();
+  const span<const unsigned char> bytes(raw);
+  reloco::array<uint16_t, 8> words{};
+  for (std::size_t index = 0; index < words.size(); ++index) {
     const unsigned high = bytes[index * 2];
-    // NOLINTNEXTLINE(reloco-checked-operator): std::array indices below 16 by loop bound
     const unsigned low = bytes[index * 2 + 1];
     words[index] = static_cast<uint16_t>(((high << 8) | low) & 0xFFFFU);
   }

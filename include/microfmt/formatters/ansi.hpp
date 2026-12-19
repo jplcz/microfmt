@@ -7,6 +7,7 @@
 /** @file ansi.hpp @brief ANSI terminal color and text-style formatting views. */
 
 #include "../microfmt.hpp"
+#include <atomic>
 #include <cstdint>
 #include <string_view>
 
@@ -65,8 +66,9 @@ struct MICROFMT_API_CLASS style {
   color bg{color::none};
   attribute attr{attribute::none};
 
-  // NOLINTNEXTLINE(reloco-mutable-global): process-wide runtime toggle, set once at start-up before formatting
-  static bool colors_enabled; // Runtime toggle for serial/non-TTY sinks; defined in ansi.ipp
+  // Process-wide runtime toggle for serial/non-TTY sinks; defined in ansi.ipp. Atomic (Rust's AtomicBool), so any
+  // thread may flip it: a message being formatted at that moment may mix both settings.
+  static std::atomic<bool> colors_enabled;
 };
 
 // Reset
@@ -139,46 +141,92 @@ MICROFMT_API void emit_reset(const sink &out) noexcept;
 // Styled Value Wrapper
 // ============================================================================
 
+/** @brief A value and its style. Text (`string_view`) is held by value, as it is already a view; anything else by
+ * reference. The factories below turn a `char` array into the text up to its first NUL, as it is formatted. */
 template <typename T> struct RELOCO_POINTER styled_view {
-  const T &value;
+  std::conditional_t<std::is_same_v<T, microfmt::string_view>, microfmt::string_view, const T &> value;
   style st;
 };
 
+} // namespace microfmt::ansi
+
+namespace microfmt::detail {
+
+template <typename T> struct ansi_styled_arg {
+  using type = T;
+  static constexpr const T &get(const T &value RELOCO_LIFETIMEBOUND) noexcept { return value; }
+};
+template <std::size_t N> struct ansi_styled_arg<char[N]> {
+  using type = microfmt::string_view;
+  static constexpr microfmt::string_view get(const char (&text RELOCO_LIFETIMEBOUND)[N]) noexcept {
+    const span<const char> chars(text);
+    std::size_t length = 0;
+    while (length < chars.size() && chars[length] != '\0') {
+      ++length;
+    }
+    return microfmt::string_view(chars.first(length));
+  }
+};
+template <std::size_t N> struct ansi_styled_arg<const char[N]> : ansi_styled_arg<char[N]> {};
+
+template <typename T> using ansi_styled_t = typename ansi_styled_arg<T>::type;
+
+} // namespace microfmt::detail
+
+namespace microfmt::ansi {
+
 template <typename T>
-[[nodiscard]] constexpr styled_view<T> styled(const T &val RELOCO_LIFETIMEBOUND, style st) noexcept {
-  return styled_view<T>{val, st};
+[[nodiscard]] constexpr styled_view<microfmt::detail::ansi_styled_t<T>> styled(const T &val RELOCO_LIFETIMEBOUND,
+                                                                               style st) noexcept {
+  return styled_view<microfmt::detail::ansi_styled_t<T>>{microfmt::detail::ansi_styled_arg<T>::get(val), st};
 }
 
-template <typename T> [[nodiscard]] constexpr styled_view<T> red(const T &val RELOCO_LIFETIMEBOUND) noexcept {
-  return styled_view<T>{val, fg_red};
+template <typename T>
+[[nodiscard]] constexpr styled_view<microfmt::detail::ansi_styled_t<T>>
+red(const T &val RELOCO_LIFETIMEBOUND) noexcept {
+  return styled_view<microfmt::detail::ansi_styled_t<T>>{microfmt::detail::ansi_styled_arg<T>::get(val), fg_red};
 }
 
-template <typename T> [[nodiscard]] constexpr styled_view<T> green(const T &val RELOCO_LIFETIMEBOUND) noexcept {
-  return styled_view<T>{val, fg_green};
+template <typename T>
+[[nodiscard]] constexpr styled_view<microfmt::detail::ansi_styled_t<T>>
+green(const T &val RELOCO_LIFETIMEBOUND) noexcept {
+  return styled_view<microfmt::detail::ansi_styled_t<T>>{microfmt::detail::ansi_styled_arg<T>::get(val), fg_green};
 }
 
-template <typename T> [[nodiscard]] constexpr styled_view<T> yellow(const T &val RELOCO_LIFETIMEBOUND) noexcept {
-  return styled_view<T>{val, fg_yellow};
+template <typename T>
+[[nodiscard]] constexpr styled_view<microfmt::detail::ansi_styled_t<T>>
+yellow(const T &val RELOCO_LIFETIMEBOUND) noexcept {
+  return styled_view<microfmt::detail::ansi_styled_t<T>>{microfmt::detail::ansi_styled_arg<T>::get(val), fg_yellow};
 }
 
-template <typename T> [[nodiscard]] constexpr styled_view<T> blue(const T &val RELOCO_LIFETIMEBOUND) noexcept {
-  return styled_view<T>{val, fg_blue};
+template <typename T>
+[[nodiscard]] constexpr styled_view<microfmt::detail::ansi_styled_t<T>>
+blue(const T &val RELOCO_LIFETIMEBOUND) noexcept {
+  return styled_view<microfmt::detail::ansi_styled_t<T>>{microfmt::detail::ansi_styled_arg<T>::get(val), fg_blue};
 }
 
-template <typename T> [[nodiscard]] constexpr styled_view<T> magenta(const T &val) noexcept {
-  return styled_view<T>{val, fg_magenta};
+template <typename T>
+[[nodiscard]] constexpr styled_view<microfmt::detail::ansi_styled_t<T>>
+magenta(const T &val RELOCO_LIFETIMEBOUND) noexcept {
+  return styled_view<microfmt::detail::ansi_styled_t<T>>{microfmt::detail::ansi_styled_arg<T>::get(val), fg_magenta};
 }
 
-template <typename T> [[nodiscard]] constexpr styled_view<T> cyan(const T &val RELOCO_LIFETIMEBOUND) noexcept {
-  return styled_view<T>{val, fg_cyan};
+template <typename T>
+[[nodiscard]] constexpr styled_view<microfmt::detail::ansi_styled_t<T>>
+cyan(const T &val RELOCO_LIFETIMEBOUND) noexcept {
+  return styled_view<microfmt::detail::ansi_styled_t<T>>{microfmt::detail::ansi_styled_arg<T>::get(val), fg_cyan};
 }
 
-template <typename T> [[nodiscard]] constexpr styled_view<T> white(const T &val) noexcept {
-  return styled_view<T>{val, fg_white};
+template <typename T>
+[[nodiscard]] constexpr styled_view<microfmt::detail::ansi_styled_t<T>>
+white(const T &val RELOCO_LIFETIMEBOUND) noexcept {
+  return styled_view<microfmt::detail::ansi_styled_t<T>>{microfmt::detail::ansi_styled_arg<T>::get(val), fg_white};
 }
 
-template <typename T> [[nodiscard]] constexpr styled_view<T> gray(const T &val RELOCO_LIFETIMEBOUND) noexcept {
-  return styled_view<T>{val, fg_gray};
+template <typename T>
+[[nodiscard]] constexpr styled_view<microfmt::detail::ansi_styled_t<T>>
+gray(const T &val RELOCO_LIFETIMEBOUND) noexcept {
+  return styled_view<microfmt::detail::ansi_styled_t<T>>{microfmt::detail::ansi_styled_arg<T>::get(val), fg_gray};
 }
 
 } // namespace microfmt::ansi

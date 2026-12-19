@@ -27,19 +27,18 @@ public:
   /**
    * @brief Creates a type-erased sink adapter for formatting.
    */
-  [[nodiscard]] sink as_sink() noexcept RELOCO_LIFETIMEBOUND {
-    return sink{this, [](void *ctx, string_view sv) noexcept {
-                  auto *self = static_cast<gdb_packet_writer *>(ctx);
-                  if (self->m_finalized)
-                    return;
+  [[nodiscard]] sink as_sink() & noexcept RELOCO_LIFETIMEBOUND { return sink::to<&gdb_packet_writer::append>(*this); }
 
-                  for (char c : sv) {
-                    if (self->m_pos < self->m_buf.size()) {
-                      self->m_buf[self->m_pos++] = c;
-                      self->m_checksum += static_cast<uint8_t>(c);
-                    }
-                  }
-                }};
+  /** @brief Appends @p sv to the packet body (dropping what does not fit), unless already finalized. */
+  void append(string_view sv) noexcept {
+    if (m_finalized)
+      return;
+    for (char c : sv) {
+      if (m_pos < m_buf.size()) {
+        m_buf[m_pos++] = c;
+        m_checksum = static_cast<uint8_t>(m_checksum + static_cast<uint8_t>(c));
+      }
+    }
   }
 
   /**
@@ -48,7 +47,7 @@ public:
    */
   [[nodiscard]] string_view finalize() noexcept RELOCO_LIFETIMEBOUND {
     if (m_finalized) {
-      return string_view(m_buf.data(), m_total_len);
+      return string_view(span<const char>(m_buf.first(m_total_len)));
     }
 
     // We need 4 bytes for `#XX`
@@ -64,7 +63,7 @@ public:
 
     m_total_len = m_pos;
     m_finalized = true;
-    return string_view(m_buf.data(), m_total_len);
+    return string_view(span<const char>(m_buf.first(m_total_len)));
   }
 
   [[nodiscard]] constexpr bool is_finalized() const noexcept { return m_finalized; }

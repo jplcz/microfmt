@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cstring>
 #include <microfmt/log/sink.hpp>
+#include <reloco/optional_ref.hpp>
 #include <reloco/ring_buffer.hpp>
 
 namespace microfmt::log {
@@ -38,11 +39,11 @@ class RELOCO_POINTER ring_buffer_log_sink {
 public:
   explicit constexpr ring_buffer_log_sink(
       reloco::detail::unowned_ring_base<char> &ring RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept
-      : ring_(&ring) {}
+      : ring_(ring) {}
 
   [[nodiscard]] log_sink as_sink() noexcept RELOCO_LIFETIMEBOUND { return log_sink(ring_buffer_log_sink_tag{}, *this); }
 
-  void log_impl(const log_msg &msg) const noexcept {
+  void log_impl(const log_msg &msg) noexcept {
     // Enforce limits via truncation
     const std::size_t name_len = std::min<std::size_t>(msg.logger_name.size(), 64);
     const std::size_t payload_len =
@@ -57,15 +58,14 @@ public:
       return {true, sizeof(ring_buffer_log_header) + h.logger_name_len + h.payload_len};
     };
 
-    const auto spans = array{reloco::span<const char>(msg.logger_name.data(), name_len),
-                             reloco::span<const char>(msg.payload.data(), payload_len)};
+    const auto spans = array{msg.logger_name.as_span().first(name_len), msg.payload.as_span().first(payload_len)};
 
     // Write atomically and evict oldest if necessary
-    std::ignore = ring_->try_write_frame_evicting(hdr, spans, validator);
+    std::ignore = ring_.try_write_frame_evicting(hdr, spans, validator);
   }
 
 private:
-  reloco::detail::unowned_ring_base<char> *ring_{};
+  reloco::detail::unowned_ring_base<char> &ring_;
 };
 
 inline void log_sink_traits<ring_buffer_log_sink_tag>::log(context_type &ctx,
@@ -87,7 +87,7 @@ struct RELOCO_POINTER split_string_view {
  * @brief RAII Transaction holding an unconsumed log record.
  */
 class RELOCO_POINTER RELOCO_CONSUMABLE(unconsumed) log_record_tx {
-  reloco::detail::unowned_ring_base<char> *ring_{nullptr};
+  reloco::optional_ref<reloco::detail::unowned_ring_base<char>> ring_{};
   level lvl_{level::trace};
   split_string_view logger_name_{};
   split_string_view payload_{};
@@ -95,7 +95,7 @@ class RELOCO_POINTER RELOCO_CONSUMABLE(unconsumed) log_record_tx {
 
   friend class ring_buffer_log_reader;
 
-  log_record_tx(reloco::detail::unowned_ring_base<char> *ring RELOCO_LIFETIMEBOUND, level lvl,
+  log_record_tx(reloco::detail::unowned_ring_base<char> &ring RELOCO_LIFETIMEBOUND, level lvl,
                 split_string_view name RELOCO_LIFETIMEBOUND, split_string_view payload RELOCO_LIFETIMEBOUND,
                 std::size_t total_bytes) noexcept RELOCO_RETURN_TYPESTATE(unconsumed)
       : ring_(ring), lvl_(lvl), logger_name_(name), payload_(payload), total_bytes_(total_bytes) {}
@@ -110,16 +110,16 @@ public:
   log_record_tx(log_record_tx &&other) noexcept RELOCO_RETURN_TYPESTATE(unconsumed)
       : ring_(other.ring_), lvl_(other.lvl_), logger_name_(other.logger_name_), payload_(other.payload_),
         total_bytes_(other.total_bytes_) {
-    other.ring_ = nullptr; // Steal ownership
+    other.ring_.reset(); // Steal ownership
   }
 
   ~log_record_tx() = default; // Implicit rollback on destruction
 
   [[nodiscard]] constexpr explicit operator bool() const noexcept RELOCO_TEST_TYPESTATE(unconsumed) {
-    return ring_ != nullptr;
+    return ring_.has_value();
   }
 
-  [[nodiscard]] constexpr bool is_known() const noexcept RELOCO_TEST_TYPESTATE(unconsumed) { return ring_ != nullptr; }
+  [[nodiscard]] constexpr bool is_known() const noexcept RELOCO_TEST_TYPESTATE(unconsumed) { return ring_.has_value(); }
 
   [[nodiscard]] level get_level() const noexcept RELOCO_CALLABLE_WHEN(unconsumed) { return lvl_; }
   [[nodiscard]] split_string_view logger_name() const noexcept RELOCO_CALLABLE_WHEN(unconsumed) { return logger_name_; }
@@ -129,29 +129,29 @@ public:
    * @brief Consumes the bytes from the underlying ring buffer permanently.
    */
   void commit() noexcept RELOCO_SET_TYPESTATE(consumed) {
-    if (ring_ != nullptr) {
+    if (ring_) {
       ring_->consume(total_bytes_);
-      ring_ = nullptr;
+      ring_.reset();
     }
   }
 
   /**
    * @brief Aborts the transaction without consuming bytes (also happens implicitly on destruction).
    */
-  void rollback() noexcept RELOCO_SET_TYPESTATE(consumed) { ring_ = nullptr; }
+  void rollback() noexcept RELOCO_SET_TYPESTATE(consumed) { ring_.reset(); }
 
   [[nodiscard]] log_record_tx &as_known() & noexcept RELOCO_SET_TYPESTATE(unconsumed) {
-    RELOCO_ASSERT(ring_, "Record consumed");
+    RELOCO_ASSERT(ring_.has_value(), "Record consumed");
     return *this;
   }
 
   [[nodiscard]] const log_record_tx &as_known() const & noexcept RELOCO_SET_TYPESTATE(unconsumed) {
-    RELOCO_ASSERT(ring_, "Record consumed");
+    RELOCO_ASSERT(ring_.has_value(), "Record consumed");
     return *this;
   }
 
   [[nodiscard]] log_record_tx &&as_known() && noexcept RELOCO_SET_TYPESTATE(unconsumed) {
-    RELOCO_ASSERT(ring_, "Record consumed");
+    RELOCO_ASSERT(ring_.has_value(), "Record consumed");
     return std::move(*this);
   }
 };
@@ -166,7 +166,7 @@ public:
 
   explicit constexpr ring_buffer_log_reader(
       reloco::detail::unowned_ring_base<char> &ring RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept
-      : ring_(&ring) {}
+      : ring_(ring) {}
 
   /**
    * @brief Attempts to extract the next log frame.
@@ -175,11 +175,11 @@ public:
   [[nodiscard]] reloco::optional<log_record_tx> try_read() & noexcept {
     constexpr std::size_t header_elems = sizeof(ring_buffer_log_header);
 
-    if (ring_->size() < header_elems) {
+    if (ring_.size() < header_elems) {
       return {};
     }
 
-    auto hdr_opt = ring_->try_peek_object<ring_buffer_log_header>();
+    auto hdr_opt = ring_.try_peek_object<ring_buffer_log_header>();
     if (!hdr_opt) {
       return {};
     }
@@ -187,18 +187,18 @@ public:
     const std::size_t total_bytes = header_elems + hdr_opt->logger_name_len + hdr_opt->payload_len;
 
     // Self-heal from massive corruption dynamically
-    if (total_bytes > ring_->capacity() || hdr_opt->logger_name_len > 64) {
-      ring_->clear();
+    if (total_bytes > ring_.capacity() || hdr_opt->logger_name_len > 64) {
+      ring_.clear();
       return {};
     }
 
     // Wait for the full frame to arrive
-    if (ring_->size() < total_bytes) {
+    if (ring_.size() < total_bytes) {
       return {};
     }
 
     // Read slices exactly up to total_bytes
-    auto [p1, p2] = ring_->read_slices(total_bytes);
+    auto [p1, p2] = ring_.read_slices(total_bytes);
 
     // Helper to perfectly slice out split spans using mathematical offsets
     const auto slice_spans = [p1, p2](std::size_t offset, std::size_t len) {
@@ -208,8 +208,7 @@ public:
       const std::size_t out2_len = len - out1_len;
       const std::size_t s2_offset = (offset > p1.size()) ? offset - p1.size() : 0;
 
-      return split_string_view{reloco::span<const char>(p1.data() + offset, out1_len),
-                               reloco::span<const char>(p2.data() + s2_offset, out2_len)};
+      return split_string_view{p1.subspan(std::min(offset, p1.size()), out1_len), p2.subspan(s2_offset, out2_len)};
     };
 
     return log_record_tx(ring_, static_cast<level>(hdr_opt->lvl), slice_spans(header_elems, hdr_opt->logger_name_len),
@@ -222,7 +221,7 @@ public:
   [[nodiscard]] reloco::optional<log_record_tx> next_impl() noexcept { return try_read(); }
 
 private:
-  reloco::detail::unowned_ring_base<char> *ring_{};
+  reloco::detail::unowned_ring_base<char> &ring_;
 };
 
 } // namespace microfmt::log
@@ -232,10 +231,10 @@ template <> struct microfmt::formatter<microfmt::log::split_string_view> {
 
   static void format(const microfmt::log::split_string_view &val, const microfmt::sink &out) noexcept {
     if (!val.first.empty()) {
-      out.write(microfmt::string_view(val.first.data(), val.first.size()));
+      out.write(microfmt::string_view(val.first));
     }
     if (!val.second.empty()) {
-      out.write(microfmt::string_view(val.second.data(), val.second.size()));
+      out.write(microfmt::string_view(val.second));
     }
   }
 };

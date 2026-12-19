@@ -16,8 +16,7 @@
  * buffer) so records from different loggers stay distinguishable in
  * platform log filters, falling back to the sink's configured default tag
  * when the record carries none. Factoring both into `tagged_log_sink_base`
- * keeps that logic (and its `RELOCO_UNSAFE_BUFFER_USAGE` bookkeeping)
- * written and reviewed exactly once.
+ * keeps that logic written and reviewed exactly once.
  */
 
 #include "../../microfmt.hpp"
@@ -37,18 +36,14 @@ template <std::size_t TagCapacity> class tagged_log_sink_base {
   static_assert(TagCapacity > 0, "Tag capacity must be at least 1 byte");
 
 public:
+  /** @brief Storage `resolve_tag` truncates a logger's name into. */
+  using tag_scratch = reloco::array<char, TagCapacity>;
+
   /**
    * @brief Replaces the default tag used for records whose logger has no
    * name, truncating to fit if necessary.
    */
-  void set_tag(microfmt::string_view tag) noexcept {
-
-    tag_size_ = tag.size() < TagCapacity - 1 ? tag.size() : TagCapacity - 1;
-    for (std::size_t i = 0; i < tag_size_; ++i) {
-      tag_[i] = tag[i];
-    }
-    tag_[tag_size_] = '\0';
-  }
+  void set_tag(microfmt::string_view tag) noexcept { tag_size_ = copy_terminated(tag_, tag); }
 
 protected:
   constexpr tagged_log_sink_base() noexcept = default;
@@ -57,33 +52,32 @@ protected:
   /**
    * @brief Resolves the tag to use for a record whose originating logger is
    * named @p logger_name: that name (truncated into @p scratch) if
-   * non-empty, otherwise this sink's configured default tag.
+   * non-empty, otherwise this sink's configured default tag. Either way a NUL
+   * follows the result in its storage, so `data()` may go to a C API.
    */
   [[nodiscard]] microfmt::string_view
   resolve_tag(microfmt::string_view logger_name,
-              char (&scratch RELOCO_LIFETIMEBOUND)[TagCapacity]) const & noexcept RELOCO_LIFETIMEBOUND {
+              tag_scratch &scratch RELOCO_LIFETIMEBOUND) const & noexcept RELOCO_LIFETIMEBOUND {
     if (logger_name.empty()) {
-      return microfmt::string_view(tag_, tag_size_);
+      return microfmt::string_view(tag_.as_span().first(tag_size_));
     }
-
-    // The index bound is spelled out in the loop condition (not only via a
-    // precomputed n) so GCC on riscv64 -O3 can prove i < TagCapacity - 1 and
-    // does not emit a false -Wstringop-overflow after unrolling.
-    std::size_t n = 0;
-    while (n < TagCapacity - 1 && n < logger_name.size()) {
-      scratch[n] = logger_name[n];
-      ++n;
-    }
-    scratch[n] = '\0';
-
-    return microfmt::string_view(scratch, n);
+    const std::size_t n = copy_terminated(scratch, logger_name);
+    return microfmt::string_view(span<const char>(scratch.as_span().first(n)));
   }
 
   [[nodiscard]] microfmt::string_view resolve_tag(microfmt::string_view logger_name,
-                                                  char (&scratch)[TagCapacity]) const && = delete;
+                                                  tag_scratch &scratch) const && = delete;
 
-  // NOLINTNEXTLINE(reloco-no-c-array): fixed-capacity tag storage, accessed only via bounded copies
-  char tag_[TagCapacity]{};
+private:
+  /** @brief Copies as much of @p text as fits before a NUL into @p out; returns the bytes copied. */
+  static std::size_t copy_terminated(tag_scratch &out, microfmt::string_view text) noexcept {
+    const std::size_t n = text.size() < TagCapacity - 1 ? text.size() : TagCapacity - 1;
+    out.as_span().first(n).copy_from(text.as_span().first(n));
+    out[n] = '\0';
+    return n;
+  }
+
+  tag_scratch tag_{};
   std::size_t tag_size_{0};
 };
 

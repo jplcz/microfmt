@@ -91,16 +91,16 @@ formatter and re-applied on every repetition.
 ## `map_view.hpp`
 
 `map_view(container)` formats standard map-like entries as
-`key: value`. Overloads accept custom key/value extractors and explicit
-iterator/sentinel pairs for non-standard layouts.
+`key: value`. Overloads accept custom key/value extractors, and spans (held
+by value, so `map_view(entries.subspan(1))` works). The iterator/sentinel
+overload is unsafe, as for `join`: nothing proves the pair is a valid range.
 
 ```cpp
 microfmt::format_to(out, "{}", microfmt::map_view(settings));
 ```
 
 Use `b`, `c`, or `n` for delimiters. The remaining specifier is forwarded to
-both keys and values. The iterator overload requires a dereferenceable
-iterator. See `examples/map_view_demo.cpp`.
+both keys and values. See `examples/map_view_demo.cpp`.
 
 ## `tuple.hpp`
 
