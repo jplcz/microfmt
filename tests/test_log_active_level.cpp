@@ -10,7 +10,8 @@
 
 namespace {
 
-std::size_t sink_count = 0;
+// The counting backend is a plain function: it counts per thread (Rust: thread_local!).
+thread_local std::size_t sink_count = 0;
 
 struct counting_tag {};
 
@@ -29,8 +30,8 @@ template <> struct log_sink_traits<counting_tag> {
 #define MICROFMT_ACTIVE_LEVEL 3
 #define MICROFMT_DEFAULT_LOGGER active_level_logger
 namespace {
-microfmt::log::logger active_level_logger("active_level",
-                                          microfmt::log::log_sink(counting_tag{}, microfmt::log::level::trace));
+const microfmt::log::logger active_level_logger("active_level",
+                                                microfmt::log::log_sink(counting_tag{}, microfmt::log::level::trace));
 } // namespace
 #include <microfmt/log/macros.hpp>
 

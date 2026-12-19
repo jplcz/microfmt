@@ -33,50 +33,51 @@ TEST(BitfieldTest, EmptyFieldsList) {
 
 TEST(BitfieldTest, FlagsOnlyNoBitsSet) {
   microfmt::buffer_sink<64> buf;
-  static constexpr microfmt::bit_field fields[] = {MICROFMT_BIT_FLAG(0, "FLAG0"), MICROFMT_BIT_FLAG(1, "FLAG1")};
+  static constexpr reloco::array fields{MICROFMT_BIT_FLAG(0, "FLAG0"), MICROFMT_BIT_FLAG(1, "FLAG1")};
 
-  microfmt::format_to(buf.as_sink(), "{}", microfmt::bits(0, microfmt::span(fields)));
+  microfmt::format_to(buf.as_sink(), "{}", microfmt::bits(0, reloco::span<const microfmt::bit_field>(fields)));
   EXPECT_EQ(buf.view(), "0x00000000 [NONE]");
 }
 
 TEST(BitfieldTest, SingleAndMultipleFlags) {
   microfmt::buffer_sink<128> buf;
-  static constexpr microfmt::bit_field fields[] = {MICROFMT_BIT_FLAG(0, "READY"), MICROFMT_BIT_FLAG(2, "INT_EN"),
-                                                   MICROFMT_BIT_FLAG(5, "BUSY")};
+  static constexpr reloco::array fields{MICROFMT_BIT_FLAG(0, "READY"), MICROFMT_BIT_FLAG(2, "INT_EN"),
+                                        MICROFMT_BIT_FLAG(5, "BUSY")};
 
   // Single flag set
   buf.reset();
-  microfmt::format_to(buf.as_sink(), "{}", microfmt::bits(1u << 2, microfmt::span(fields)));
+  microfmt::format_to(buf.as_sink(), "{}", microfmt::bits(1u << 2, reloco::span<const microfmt::bit_field>(fields)));
   EXPECT_EQ(buf.view(), "0x00000004 [INT_EN]");
 
   // Multiple flags set
   buf.reset();
-  microfmt::format_to(buf.as_sink(), "{}", microfmt::bits((1u << 0) | (1u << 5), microfmt::span(fields)));
+  microfmt::format_to(buf.as_sink(), "{}",
+                      microfmt::bits((1u << 0) | (1u << 5), reloco::span<const microfmt::bit_field>(fields)));
   EXPECT_EQ(buf.view(), "0x00000021 [READY | BUSY]");
 }
 
 TEST(BitfieldTest, MultiBitValueFieldsDecimalAndHex) {
   microfmt::buffer_sink<128> buf;
-  static constexpr microfmt::bit_field fields[] = {MICROFMT_BIT_VALUE_DEC(0x07u << 0, 0, "MODE"),
-                                                   MICROFMT_BIT_VALUE_HEX(0xFFu << 8, 8, "CRC")};
+  static constexpr reloco::array fields{MICROFMT_BIT_VALUE_DEC(0x07u << 0, 0, "MODE"),
+                                        MICROFMT_BIT_VALUE_HEX(0xFFu << 8, 8, "CRC")};
 
   // MODE = 5, CRC = 0xAB (171)
   const uint32_t val = (5u << 0) | (0xABu << 8);
 
-  microfmt::format_to(buf.as_sink(), "{}", microfmt::bits(val, microfmt::span(fields)));
+  microfmt::format_to(buf.as_sink(), "{}", microfmt::bits(val, reloco::span<const microfmt::bit_field>(fields)));
   EXPECT_EQ(buf.view(), "0x0000ab05 [MODE=5 | CRC=0xab]");
 }
 
 TEST(BitfieldTest, CustomFormattingOptions) {
   microfmt::buffer_sink<128> buf;
-  static constexpr microfmt::bit_field fields[] = {MICROFMT_BIT_FLAG(0, "A"), MICROFMT_BIT_FLAG(1, "B"),
-                                                   MICROFMT_BIT_FLAG(2, "C")};
+  static constexpr reloco::array fields{MICROFMT_BIT_FLAG(0, "A"), MICROFMT_BIT_FLAG(1, "B"),
+                                        MICROFMT_BIT_FLAG(2, "C")};
 
   const uint32_t val = (1u << 0) | (1u << 2);
 
   // Hide raw hex and use custom separator ", "
   microfmt::format_to(buf.as_sink(), "{}",
-                      microfmt::bits(val, microfmt::span(fields),
+                      microfmt::bits(val, reloco::span<const microfmt::bit_field>(fields),
                                      /*show_raw_hex=*/false, ", "));
 
   EXPECT_EQ(buf.view(), "[A, C]");
@@ -84,11 +85,11 @@ TEST(BitfieldTest, CustomFormattingOptions) {
 
 TEST(BitfieldTest, IgnoreUnmatchedBits) {
   microfmt::buffer_sink<128> buf;
-  static constexpr microfmt::bit_field fields[] = {MICROFMT_BIT_FLAG(1, "FLAG1")};
+  static constexpr reloco::array fields{MICROFMT_BIT_FLAG(1, "FLAG1")};
 
   // Bit 0 and Bit 31 are set, but only Bit 1 is tracked
   const uint32_t val = (1u << 0) | (1u << 31);
-  microfmt::format_to(buf.as_sink(), "{}", microfmt::bits(val, microfmt::span(fields)));
+  microfmt::format_to(buf.as_sink(), "{}", microfmt::bits(val, reloco::span<const microfmt::bit_field>(fields)));
   EXPECT_EQ(buf.view(), "0x80000001 [NONE]");
 }
 

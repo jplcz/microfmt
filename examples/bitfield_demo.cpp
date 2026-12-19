@@ -3,16 +3,14 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
 #include <cstdint>
-#include <cstdio>
 #include <microfmt/formatters/bitfield.hpp>
 #include <microfmt/microfmt.hpp>
-#include <string_view>
+#include <microfmt/sinks/stdio.hpp>
 
-// Hardware callback example: streams output directly to stdout/UART
-static void terminal_write(void * /*ctx*/, microfmt::string_view sv) noexcept {
-
-  std::fwrite(sv.data(), 1, sv.size(), stdout);
-}
+// Hardware callback example: streams output directly to a UART (here stdout).
+struct terminal {
+  void write(reloco::string_view sv) const noexcept { (void)microfmt::c_file::out().write(sv); }
+};
 
 // ============================================================================
 // Synthesize Strongly-Typed Register Descriptors via Macros
@@ -45,7 +43,8 @@ MICROFMT_DEFINE_REGISTER_TYPE(SpiStatus, uint8_t,
 // ============================================================================
 
 int main() {
-  microfmt::sink term{nullptr, terminal_write};
+  const terminal uart;
+  const microfmt::sink term = microfmt::sink::to<&terminal::write>(uart);
 
   // ------------------------------------------------------------------------
   // Scenario A: First-Class Synthesized Register Types
@@ -73,7 +72,7 @@ int main() {
   // ------------------------------------------------------------------------
   microfmt::format_to(term, "=== 2. Ad-hoc Bitfield Inspection ===\n");
 
-  static constexpr microfmt::bit_field GPIO_MODER_FIELDS[] = {
+  static constexpr reloco::array GPIO_MODER_FIELDS{
       MICROFMT_BIT_VALUE_DEC(0x3u << 0, 0, "PIN0"), MICROFMT_BIT_VALUE_DEC(0x3u << 2, 2, "PIN1"),
       MICROFMT_BIT_VALUE_DEC(0x3u << 4, 4, "PIN2"), MICROFMT_BIT_FLAG(31, "LOCK")};
 
@@ -81,11 +80,12 @@ int main() {
   const uint32_t gpio_val = (1u << 0) | (2u << 2) | (3u << 4) | (1u << 31);
 
   // Format with standard raw hex prefix
-  microfmt::format_to(term, "GPIO_MODER: {}\n", microfmt::bits(gpio_val, microfmt::span(GPIO_MODER_FIELDS)));
+  microfmt::format_to(term, "GPIO_MODER: {}\n",
+                      microfmt::bits(gpio_val, reloco::span<const microfmt::bit_field>(GPIO_MODER_FIELDS)));
 
   // Format without raw hex prefix and with custom separator
   microfmt::format_to(term, "Flags only: {}\n",
-                      microfmt::bits(gpio_val, microfmt::span(GPIO_MODER_FIELDS),
+                      microfmt::bits(gpio_val, reloco::span<const microfmt::bit_field>(GPIO_MODER_FIELDS),
                                      /*show_raw_hex=*/false, ", "));
 
   // ------------------------------------------------------------------------
@@ -94,7 +94,7 @@ int main() {
   microfmt::format_to(term, "\n=== 3. Format into Fixed Stack Buffer ===\n");
   auto log_entry = microfmt::format<128>("ISR Snapshot: {}", isr_active);
 
-  std::fwrite(log_entry.view().data(), 1, log_entry.size(), stdout);
+  microfmt::format_to(term, "{}", log_entry.view());
 
   microfmt::format_to(term, "\n");
 

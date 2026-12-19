@@ -181,8 +181,8 @@ TEST(BinaryTimeFormatter, ConvertsFractionalBoundaries) {
 }
 
 TEST(EscapedFormatter, CoversEveryControlEscapeAndQuoteMode) {
-  const char controls[] = {'\0', '\a', '\b', '\t', '\n', '\v', '\f', '\r', '\\', '"', '\x1F', '\x7F'};
-  const auto view = microfmt::escaped(microfmt::string_view(controls, sizeof(controls)));
+  const reloco::array<char, 12> controls{'\0', '\a', '\b', '\t', '\n', '\v', '\f', '\r', '\\', '"', '\x1F', '\x7F'};
+  const auto view = microfmt::escaped(reloco::string_view(reloco::span<const char>(controls)));
   {
     const auto result18 = microfmt::format<128>("{}", view);
     EXPECT_EQ(result18.view(), "\"\\0\\a\\b\\t\\n\\v\\f\\r\\\\\\\"\\x1f\\x7f\"");
@@ -262,7 +262,7 @@ TEST(FormatHelpers, FormatsAddressRangesAlignmentAndJoins) {
     EXPECT_EQ(result2.view(), "long");
   }
 
-  const int values[] = {1, 2, 3};
+  const reloco::array<int, 3> values{1, 2, 3};
   {
     const auto result1 = microfmt::format<32>("{}", microfmt::join(microfmt::span<const int>(values), "|"));
     EXPECT_EQ(result1.view(), "1|2|3");
@@ -274,7 +274,7 @@ TEST(FormatHelpers, FormatsAddressRangesAlignmentAndJoins) {
 }
 
 TEST(GridFormatter, FormatsRowsTitlesDefaultsAndNullViews) {
-  const uint16_t values[] = {1, 0xAF, 0};
+  const reloco::array<uint16_t, 3> values{1, 0xAF, 0};
   const microfmt::reg_grid_desc<uint16_t, 3> description{"REGS", 2, {"CTRL", "STATUS", "X"}};
   {
     const auto result18 = microfmt::format<128>("{}", microfmt::make_reg_grid(values, description));
@@ -296,7 +296,7 @@ TEST(GridFormatter, FormatsRowsTitlesDefaultsAndNullViews) {
 }
 
 TEST(HexdumpFormatter, FormatsDirectMemoryAndOptions) {
-  const uint8_t bytes[] = {'A', 0, 0x7F};
+  const reloco::array<uint8_t, 3> bytes{'A', 0, 0x7F};
   auto dump = microfmt::hexdump(microfmt::span<const uint8_t>(bytes), 0, 4);
   dump.show_address = false;
   {
@@ -350,7 +350,7 @@ TEST(HexdumpFormatter, ClampsAnOverReportingReader) {
 }
 
 TEST(NetworkFormatter, FormatsMac48AndEui64Variants) {
-  const uint8_t mac48[] = {0x00, 0x1A, 0x2B, 0xCC, 0xDD, 0xEF};
+  const reloco::array<uint8_t, 6> mac48{0x00, 0x1A, 0x2B, 0xCC, 0xDD, 0xEF};
   {
     const auto result12 = microfmt::format<32>("{}", microfmt::mac(mac48));
     EXPECT_EQ(result12.view(), "00:1a:2b:cc:dd:ef");
@@ -374,7 +374,7 @@ TEST(NetworkFormatter, FormatsMac48AndEui64Variants) {
     EXPECT_EQ(result8.view(), "00_01_02_03_04_05_06_07");
   }
 
-  const uint8_t invalid[] = {1, 2, 3};
+  const reloco::array<uint8_t, 3> invalid{1, 2, 3};
   {
     const auto result7 = microfmt::format<32>("{}", microfmt::mac(microfmt::span<const uint8_t>(invalid)));
     EXPECT_EQ(result7.view(), "00:00:00:00:00:00");
@@ -481,8 +481,8 @@ TEST(StringFormatter, FormatsOwningStringsAlignmentAndPrecision) {
 }
 
 TEST(StringFormatter, DebugEscapesControlsAndUsesChunkedFill) {
-  const char raw[] = {'a', '\n', '\r', '\t', '\\', '"', '\0', '\x01', '\x7F'};
-  const auto escaped = microfmt::as_string(microfmt::string_view(raw, sizeof(raw)));
+  const reloco::array<char, 9> raw{'a', '\n', '\r', '\t', '\\', '"', '\0', '\x01', '\x7F'};
+  const auto escaped = microfmt::as_string(reloco::string_view(reloco::span<const char>(raw)));
   {
     const auto result0 = microfmt::format<64>("{:?}", escaped);
     EXPECT_EQ(result0.view(), "\"a\\n\\r\\t\\\\\\\"\\0\\x01\\x7f\"");

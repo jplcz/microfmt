@@ -33,11 +33,11 @@ TEST(MemoryDiffViewTest, CollapsesFullyIdenticalRegionsIntoSummary) {
 }
 
 TEST(MemoryDiffViewTest, EmitsRowsForEveryDivergentByte) {
-  const uint8_t old_buf[8] = {0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07};
-  const uint8_t new_buf[8] = {0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff};
+  const reloco::array<uint8_t, 8> old_buf{0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07};
+  const reloco::array<uint8_t, 8> new_buf{0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff};
 
-  microfmt::span<const uint8_t> old_span(old_buf, 8);
-  microfmt::span<const uint8_t> new_span(new_buf, 8);
+  reloco::span<const uint8_t> old_span(old_buf);
+  reloco::span<const uint8_t> new_span(new_buf);
 
   auto diff = microfmt::mem_diff(old_span, new_span, 0x2000);
   diff.bytes_per_row = 8;
@@ -51,13 +51,13 @@ TEST(MemoryDiffViewTest, EmitsRowsForEveryDivergentByte) {
 }
 
 TEST(MemoryDiffViewTest, CollapsesLeadingAndTrailingIdenticalRowsAroundDivergence) {
-  uint8_t old_buf[12] = {0};
-  uint8_t new_buf[12] = {0};
+  reloco::array<uint8_t, 12> old_buf{};
+  reloco::array<uint8_t, 12> new_buf{};
   // Row 1 (bytes 4-7) diverges; rows 0 and 2 stay identical.
   new_buf[4] = 0xAA;
 
-  microfmt::span<const uint8_t> old_span(old_buf, 12);
-  microfmt::span<const uint8_t> new_span(new_buf, 12);
+  reloco::span<const uint8_t> old_span(old_buf);
+  reloco::span<const uint8_t> new_span(new_buf);
 
   auto diff = microfmt::mem_diff(old_span, new_span, 0);
   diff.bytes_per_row = 4;
@@ -71,11 +71,11 @@ TEST(MemoryDiffViewTest, CollapsesLeadingAndTrailingIdenticalRowsAroundDivergenc
 }
 
 TEST(MemoryDiffViewTest, TruncatesToShorterOfTheTwoRegions) {
-  const uint8_t old_buf[8] = {1, 2, 3, 4, 5, 6, 7, 8};
-  const uint8_t new_buf[4] = {1, 2, 3, 9};
+  const reloco::array<uint8_t, 8> old_buf{1, 2, 3, 4, 5, 6, 7, 8};
+  const reloco::array<uint8_t, 4> new_buf{1, 2, 3, 9};
 
-  microfmt::span<const uint8_t> old_span(old_buf, 8);
-  microfmt::span<const uint8_t> new_span(new_buf, 4);
+  reloco::span<const uint8_t> old_span(old_buf);
+  reloco::span<const uint8_t> new_span(new_buf);
 
   auto diff = microfmt::mem_diff(old_span, new_span, 0);
   diff.bytes_per_row = 4;
@@ -88,7 +88,7 @@ TEST(MemoryDiffViewTest, TruncatesToShorterOfTheTwoRegions) {
 }
 
 TEST(MemoryDiffViewTest, HandlesEmptyRegions) {
-  microfmt::span<const uint8_t> empty_span(nullptr, size_t{0});
+  const reloco::span<const uint8_t> empty_span{};
 
   microfmt::buffer_sink<64> output;
   microfmt::format_to(output.as_sink(), "{}", microfmt::mem_diff(empty_span, empty_span, 0x1000));
@@ -97,12 +97,12 @@ TEST(MemoryDiffViewTest, HandlesEmptyRegions) {
 }
 
 TEST(MemoryDiffViewTest, TreatsZeroBytesPerRowAsDefaultRowSize) {
-  const uint8_t old_buf[16] = {0};
-  uint8_t new_buf[16] = {0};
+  const reloco::array<uint8_t, 16> old_buf{};
+  reloco::array<uint8_t, 16> new_buf{};
   new_buf[0] = 1;
 
-  microfmt::span<const uint8_t> old_span(old_buf, 16);
-  microfmt::span<const uint8_t> new_span(new_buf, 16);
+  reloco::span<const uint8_t> old_span(old_buf);
+  reloco::span<const uint8_t> new_span(new_buf);
 
   auto diff = microfmt::mem_diff(old_span, new_span, 0);
   diff.bytes_per_row = 0; // Falls back to 16 bytes/row.
@@ -131,11 +131,11 @@ TEST(MemoryDiffViewTest, ConstructsFromMatchingTemplateSpanTypes) {
 }
 
 TEST(MemoryDiffViewTest, ConstructsFromMixedSpanElementTypes) {
-  const uint32_t old_words[2] = {0x03020100, 0x07060504};
-  const uint32_t new_words[2] = {0x03020100, 0xffffffff};
+  const reloco::array<uint32_t, 2> old_words{0x03020100, 0x07060504};
+  const reloco::array<uint32_t, 2> new_words{0x03020100, 0xffffffff};
 
-  microfmt::span<const uint32_t> old_span(old_words, 2);
-  microfmt::span<const std::byte> new_span(reinterpret_cast<const std::byte *>(new_words), sizeof(new_words));
+  reloco::span<const uint32_t> old_span(old_words);
+  reloco::span<const std::byte> new_span = reloco::span<const uint32_t>(new_words).as_bytes();
 
   auto diff = microfmt::mem_diff(old_span, new_span, 0);
 

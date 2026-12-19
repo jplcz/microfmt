@@ -7,7 +7,7 @@
 // values live in a string pool.
 
 #include <cstdint>
-#include <cstdio>
+#include <microfmt/sinks/stdio.hpp>
 #include <string>
 
 #include <microfmt/microfmt.hpp>
@@ -27,7 +27,7 @@ struct slow_reader {
     n = n < 5 ? n : 5;
     n = n < out.size() ? n : out.size();
     for (size_t i = 0; i < n; ++i) {
-      out[i] = data[pos + i];
+      out[i] = data.at(pos + i);
     }
     pos += n;
     return n;
@@ -84,7 +84,11 @@ int main() {
   for (int i = 0; i < 3000; ++i) {
     text += "k" + std::to_string(i % 10) + " = ";
     text += (i % 3 == 0) ? "\"line\\none\"" : std::to_string(i);
-    text += (i == 1000 || i == 2000) ? " oops\n" : ";\n"; // two missing semicolons
+    if (i == 1000 || i == 2000) {
+      text += " oops\n"; // two missing semicolons
+    } else {
+      text += ";\n";
+    }
   }
 
   slow_reader reader{text};
@@ -94,12 +98,12 @@ int main() {
   const microfmt::string_pool_ref strings = pool.ref(); // what the stream interns into
 
   microfmt::lexer_rules rules;
-  static constexpr microfmt::string_view kOps[] = {"="};
+  static constexpr reloco::array<reloco::string_view, 1> kOps{"="};
   rules.operators = kOps;
   microfmt::token_stream ts{window.ref(), rules, strings};
 
   microfmt::error_list<8> errors;
-  static constexpr microfmt::token_sync kSync[] = {{microfmt::token_kind::punctuation, ";"}};
+  static constexpr reloco::array<microfmt::token_sync, 1> kSync{{{microfmt::token_kind::punctuation, ";"}}};
 
   size_t parsed = 0;
   size_t peak = 0;
@@ -120,11 +124,11 @@ int main() {
     ts.discard_consumed();
   }
 
-  std::printf("input:        %zu bytes\n", text.size());
-  std::printf("parsed:       %zu statements, %zu errors\n", parsed, errors.total());
-  std::printf("window peak:  %zu bytes of 512\n", peak);
-  std::printf("pool:         %zu strings, %zu bytes\n", pool.size(), pool.bytes());
-  std::printf("window moved: %zu bytes discarded\n", window.ref().base());
+  microfmt::println("input:        {} bytes", text.size());
+  microfmt::println("parsed:       {} statements, {} errors", parsed, errors.total());
+  microfmt::println("window peak:  {} bytes of 512", peak);
+  microfmt::println("pool:         {} strings, {} bytes", pool.size(), pool.bytes());
+  microfmt::println("window moved: {} bytes discarded", window.ref().base());
 
   // The errors were stored as plain data, so they can still be printed long after their text left the window.
   // `report` notices the text is gone and prints just "message (line:column)".
@@ -135,7 +139,7 @@ int main() {
                         microfmt::report(kept[i], ts.source(), ts.source_base()));
   }
 
-  std::printf("%.*s", static_cast<int>(out.view().size()), out.view().data());
+  microfmt::print("{}", out.view());
 
   return 0;
 }

@@ -38,14 +38,16 @@ struct fake_transport {
       return reloco::unexpected(s.err);
     }
     const auto n = static_cast<std::size_t>(s.result) < data.size() ? static_cast<std::size_t>(s.result) : data.size();
-    received.append(data.data(), n);
+    received += data.substr(0, n).to_std();
     return n;
   }
 };
 
+// The transport hooks are plain functions, so the fake lives per thread (Rust: thread_local!): each test sees only
+// its own thread's calls.
 fake_transport &transport() {
-  static fake_transport state;
-  RELOCO_UNSAFE("test code: tests run on one thread, one at a time") { return state; }
+  thread_local fake_transport state;
+  return state;
 }
 
 // The descriptor system the fd sinks write through.
@@ -87,11 +89,13 @@ void script(std::initializer_list<step> list) {
   }
 }
 
-std::string debug_chunks;
-std::size_t debug_chunk_count = 0;
+// What the debug-output callback (a plain function) received, per thread.
+thread_local std::string debug_chunks;
+thread_local std::size_t debug_chunk_count = 0;
 
+// Stands in for OutputDebugStringA, which takes a C string.
 void capture_debug(const char *text) noexcept {
-  debug_chunks += text;
+  RELOCO_UNSAFE("win_debug_sink passes a NUL-terminated chunk of its own buffer") { debug_chunks += text; }
   debug_chunks += '|';
   ++debug_chunk_count;
 }

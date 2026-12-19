@@ -10,6 +10,7 @@ microfmt is being ported to reloco's Rust-style memory safety (checked by reloco
 - `fuzz/`: libFuzzer harnesses for runtime format strings, printf, `scan`, number parsing (against
   `std::from_chars`) and the lexer and expression parser; `scripts/run-fuzzers.sh`. See `docs/fuzzing.md`.
 - `make_remote_string32`/`make_remote_ref32` take a span as scratch, besides a C array.
+- `MICROFMT_DEFINE_REGISTER_TYPE`: the type's `fields` is a `reloco::array<bit_field, N>`, not a C array.
 - `remote_page_table_layout_ref::bind<Describe, Decode>(levels, state)`: typed callbacks taking `const State &`.
   The untyped `(state, callbacks)` constructor is now unsafe.
 

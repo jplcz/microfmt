@@ -303,8 +303,8 @@ TEST(RelocoFormattersTest, FormatsSsoFlatMap) {
 }
 
 TEST(RelocoFormattersTest, FormatsOutlineVector) {
-  alignas(alignof(int)) std::byte storage[3 * sizeof(int)];
-  reloco::outline_vector<int> vec(reloco::span<std::byte>(storage, sizeof(storage)));
+  alignas(alignof(int)) reloco::array<std::byte, 3 * sizeof(int)> storage{};
+  reloco::outline_vector<int> vec{reloco::span<std::byte>(storage)};
   ASSERT_TRUE(vec.try_push_back(1));
   ASSERT_TRUE(vec.try_push_back(2));
   ASSERT_TRUE(vec.try_push_back(3));
@@ -350,8 +350,8 @@ TEST(RelocoFormattersTest, FormatsInlineVecDeque) {
 }
 
 TEST(RelocoFormattersTest, FormatsOutlineVecDeque) {
-  alignas(alignof(int)) std::byte storage[3 * sizeof(int)];
-  reloco::outline_vec_deque<int> deque(reloco::span<std::byte>(storage, sizeof(storage)));
+  alignas(alignof(int)) reloco::array<std::byte, 3 * sizeof(int)> storage{};
+  reloco::outline_vec_deque<int> deque{reloco::span<std::byte>(storage)};
   ASSERT_TRUE(deque.try_push_back(1).has_value());
   ASSERT_TRUE(deque.try_push_front(0).has_value());
   ASSERT_TRUE(deque.try_push_back(2).has_value());
@@ -603,14 +603,14 @@ TEST(RelocoFormattersTest, FormatsTreeSetAndMap) {
 }
 
 TEST(RelocoFormattersTest, FormatsExternalVectorAndRing) {
-  int storage[4];
+  reloco::array<int, 4> storage{};
   reloco::external_vector<int> ev{reloco::span<int>(storage)};
   ASSERT_TRUE(ev.try_push_back(7));
   ASSERT_TRUE(ev.try_push_back(8));
   EXPECT_EQ(microfmt::format_as<std::string>("{}", ev), "[7, 8]");
 
   reloco::inline_ring_buffer<int, 4> ring;
-  const int data[] = {1, 2, 3};
+  const reloco::array<int, 3> data{1, 2, 3};
   ASSERT_TRUE(ring.try_write(reloco::span<const int>(data)));
   EXPECT_EQ(microfmt::format_as<std::string>("{}", ring), "[1, 2, 3]");
 }
@@ -737,8 +737,8 @@ TEST(RelocoFormattersTest, FormatsDigraph) {
 }
 
 TEST(RelocoFormattersTest, FormatsBytes) {
-  const std::byte raw[] = {std::byte{0xde}, std::byte{0xad}, std::byte{0x01}};
-  auto bytes = reloco::bytes::try_copy_from(reloco::span<const std::byte>(raw, 3));
+  const reloco::array<std::byte, 3> raw{std::byte{0xde}, std::byte{0xad}, std::byte{0x01}};
+  auto bytes = reloco::bytes::try_copy_from(reloco::span<const std::byte>(raw));
   ASSERT_TRUE(bytes);
   EXPECT_EQ(microfmt::format_as<std::string>("{}|{}", *bytes, reloco::bytes{}), "dead01|");
 }

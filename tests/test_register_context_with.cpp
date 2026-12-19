@@ -26,7 +26,7 @@ enum : uint32_t {
 struct registers {
   uint32_t pc;
   struct {
-    uint32_t child[2];
+    reloco::array<uint32_t, 2> child;
   } other;
 };
 
@@ -40,11 +40,12 @@ struct stack_fields {
     return index == reg_sp || index == reg_ssp || index == reg_usp;
   }
 
-  [[nodiscard]] static constexpr const value_type *get(const state_type &state, uint32_t index) noexcept {
+  [[nodiscard]] static constexpr const value_type *get(const state_type &state RELOCO_LIFETIMEBOUND,
+                                                       uint32_t index) noexcept {
     return index == reg_usp ? &state.other.child[1] : &state.other.child[0];
   }
 
-  [[nodiscard]] static constexpr value_type *get(state_type &state, uint32_t index) noexcept {
+  [[nodiscard]] static constexpr value_type *get(state_type &state RELOCO_LIFETIMEBOUND, uint32_t index) noexcept {
     return index == reg_usp ? &state.other.child[1] : &state.other.child[0];
   }
 };
@@ -61,7 +62,8 @@ struct arm_registers {
 
 struct select_arm_frame_pointer {
   template <typename Registers>
-  [[nodiscard]] constexpr auto operator()(Registers &state, uint32_t) const noexcept -> decltype(&state.r7) {
+  [[nodiscard]] constexpr auto operator()(Registers &state RELOCO_LIFETIMEBOUND, uint32_t) const noexcept
+      -> decltype(&state.r7) {
     constexpr uint32_t thumb_bit = UINT32_C(1) << 5;
     return (state.cpsr & thumb_bit) != 0 ? &state.r7 : &state.r11;
   }
@@ -120,7 +122,8 @@ bool write_fallback(fallback_state &state, microfmt::address_space_ref, uint32_t
 
 TEST(RegisterContextRefWith, BindsMembersAliasesAndNestedSelections) {
   registers state{0x1000, {{0x2000, 0x3000}}};
-  std::byte scratch[16]{};
+  reloco::array<std::byte, 16> scratch_storage{};
+  const reloco::span<std::byte> scratch(scratch_storage);
   microfmt::register_context_ref_with<registers, pc_field, stack_fields> mapped(state, {}, scratch);
   microfmt::register_context_ref context = mapped.ref();
 
@@ -143,7 +146,8 @@ TEST(RegisterContextRefWith, BindsMembersAliasesAndNestedSelections) {
 
 TEST(RegisterContextRefWith, RejectsWrongWidthsAndConstWrites) {
   const registers state{0x1000, {{0x2000, 0x3000}}};
-  std::byte scratch[8]{};
+  reloco::array<std::byte, 8> scratch_storage{};
+  const reloco::span<std::byte> scratch(scratch_storage);
   microfmt::register_context_ref_with<registers, pc_field, stack_fields> mapped(state, {}, scratch);
   auto context = mapped.ref();
 
@@ -156,7 +160,8 @@ TEST(RegisterContextRefWith, RejectsWrongWidthsAndConstWrites) {
 TEST(RegisterContextRefWith, ChainsToFallbackContext) {
   registers state{0x1000, {{0x2000, 0x3000}}};
   fallback_state fallback_state_value{0x5000};
-  std::byte scratch[16]{};
+  reloco::array<std::byte, 16> scratch_storage{};
+  const reloco::span<std::byte> scratch(scratch_storage);
   auto fallback = microfmt::make_register_context_ref<read_fallback, write_fallback>(fallback_state_value, {}, scratch);
   microfmt::register_context_ref_with<registers, pc_field, stack_fields> mapped(state, {}, scratch, fallback);
   auto context = mapped.ref();
@@ -173,7 +178,8 @@ TEST(RegisterContextRefWith, ChainsToFallbackContext) {
 TEST(RegisterContextRefWith, ChainsMappedContextsInOrder) {
   registers lower_state{0x1111, {{0x2222, 0x3333}}};
   registers upper_state{0xaaaa, {{0xbbbb, 0xcccc}}};
-  std::byte scratch[16]{};
+  reloco::array<std::byte, 16> scratch_storage{};
+  const reloco::span<std::byte> scratch(scratch_storage);
 
   microfmt::register_context_ref_with<registers, stack_fields> lower(lower_state, {}, scratch);
   microfmt::register_context_ref_with<registers, pc_field> upper(upper_state, {}, scratch, lower.ref());
@@ -189,15 +195,19 @@ TEST(RegisterContextRefWith, ChainsMappedContextsInOrder) {
 TEST(RegisterContextRefWith, SelectsFieldsFromSourceRegisterState) {
   constexpr uint32_t thumb_bit = UINT32_C(1) << 5;
   arm_registers state{thumb_bit, 0x7000, 0xb000};
-  std::byte scratch[8]{};
+  reloco::array<std::byte, 8> scratch_storage{};
+  const reloco::span<std::byte> scratch(scratch_storage);
+  uint32_t value = 0;
+  {
+    microfmt::register_context_ref_with<arm_registers, arm_frame_pointer_field> mapped(state, {}, scratch);
+    EXPECT_TRUE(mapped.ref().read(reg_frame_pointer, value));
+    EXPECT_EQ(value, 0x7000U);
+  }
+
+  // The context borrows state mutably: change the state only once it is gone, then map it again.
+  state.cpsr = 0;
   microfmt::register_context_ref_with<arm_registers, arm_frame_pointer_field> mapped(state, {}, scratch);
   auto context = mapped.ref();
-
-  uint32_t value = 0;
-  EXPECT_TRUE(context.read(reg_frame_pointer, value));
-  EXPECT_EQ(value, 0x7000U);
-
-  state.cpsr = 0;
   EXPECT_TRUE(context.read(reg_frame_pointer, value));
   EXPECT_EQ(value, 0xb000U);
 
@@ -209,7 +219,8 @@ TEST(RegisterContextRefWith, SelectsFieldsFromSourceRegisterState) {
 
 TEST(RegisterContextRefWith, QueriesHardwareAndHonorsReadOnlyCallbacks) {
   hardware_registers state{0x1234, 0x5678, 0};
-  std::byte scratch[8]{};
+  reloco::array<std::byte, 8> scratch_storage{};
+  const reloco::span<std::byte> scratch(scratch_storage);
   microfmt::register_context_ref_with<hardware_registers, hardware_status_field, hardware_control_field> mapped(
       state, {}, scratch);
   auto context = mapped.ref();

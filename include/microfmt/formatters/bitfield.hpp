@@ -76,14 +76,16 @@ template <> struct formatter<bitfield_view> {
     constexpr TypeName(UnderlyingType v) noexcept : value(v) {}                                                        \
     constexpr explicit operator UnderlyingType() const noexcept { return value; }                                      \
                                                                                                                        \
-    static constexpr ::microfmt::bit_field fields[] = {__VA_ARGS__};                                                   \
+    static constexpr ::reloco::array fields{__VA_ARGS__}; /* every field is a ::microfmt::bit_field */                 \
   };                                                                                                                   \
                                                                                                                        \
   template <> struct microfmt::formatter<TypeName> {                                                                   \
     constexpr void parse(::microfmt::format_parse_context &) noexcept {}                                               \
     void format(const TypeName &reg, const ::microfmt::sink &out) const noexcept {                                     \
       ::microfmt::formatter<::microfmt::bitfield_view> f;                                                              \
-      f.format(::microfmt::bits(static_cast<uint32_t>(reg.value), ::microfmt::span(TypeName::fields)), out);           \
+      f.format(::microfmt::bits(static_cast<uint32_t>(reg.value),                                                      \
+                                ::reloco::span<const ::microfmt::bit_field>(TypeName::fields)),                        \
+               out);                                                                                                   \
     }                                                                                                                  \
   };
 
