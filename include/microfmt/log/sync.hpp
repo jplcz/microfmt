@@ -37,6 +37,7 @@
 #include "../microfmt_config.hpp"
 #include <cstdint>
 #include <reloco/mutex.hpp>
+#include <reloco/send_sync.hpp>
 #include <reloco/unique_lock.hpp>
 
 namespace microfmt::log {
@@ -44,8 +45,8 @@ namespace microfmt::log {
 namespace detail {
 
 /**
- * @brief No-op mutex used as `basic_logger`'s default `Mutex` so
- * single-threaded usage pays zero synchronization cost.
+ * @brief No-op mutex for a single-threaded `basic_logger` (`Mutex = null_mutex`), which pays no
+ * synchronization cost and is not Sync.
  */
 struct MICROFMT_API_CLASS null_mutex {
   constexpr void lock() noexcept {}
@@ -54,6 +55,14 @@ struct MICROFMT_API_CLASS null_mutex {
 };
 
 } // namespace detail
+} // namespace microfmt::log
+
+/** @brief `null_mutex` excludes nothing, so what it guards is not Sync (as `reloco::null_mutex`). */
+template <>
+struct RELOCO_UNSAFE("a negative impl: it states less than the derivation, which sees an empty, Sync struct")
+    reloco::is_sync<microfmt::log::detail::null_mutex> : std::false_type {};
+
+namespace microfmt::log {
 
 /** @brief `timeout_us` value meaning "wait without a deadline". */
 inline constexpr std::uint64_t wait_forever = ~std::uint64_t{0};

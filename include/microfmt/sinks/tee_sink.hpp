@@ -29,9 +29,7 @@ public:
   tee_sink(tee_sink &&) noexcept = default;
   tee_sink &operator=(tee_sink &&) noexcept = default;
 
-  [[nodiscard]] sink as_sink() & noexcept RELOCO_LIFETIMEBOUND {
-    return sink{this, [](void *ctx, microfmt::string_view sv) noexcept { static_cast<tee_sink *>(ctx)->write(sv); }};
-  }
+  [[nodiscard]] sink as_sink() & noexcept RELOCO_LIFETIMEBOUND { return sink::to<&tee_sink::write>(*this); }
 
   bool add_target(sink s RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept {
     if (count_ >= N) {

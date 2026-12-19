@@ -38,9 +38,7 @@ public:
   async_queue_sink &operator=(const async_queue_sink &) = delete;
 
   /** @brief Returns a type-erased `microfmt::sink` view; use it from the producer context only. */
-  [[nodiscard]] sink as_sink() & noexcept RELOCO_LIFETIMEBOUND {
-    return sink{this, [](void *ctx, string_view sv) noexcept { static_cast<async_queue_sink *>(ctx)->write(sv); }};
-  }
+  [[nodiscard]] sink as_sink() & noexcept RELOCO_LIFETIMEBOUND { return sink::to<&async_queue_sink::write>(*this); }
 
   /** @brief Producer: queues as much of @p data as fits and counts the rest as dropped. */
   void write(string_view data) noexcept {

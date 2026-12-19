@@ -41,6 +41,10 @@ microfmt is being ported to reloco's Rust-style memory safety (checked by reloco
   functions stays safe.
 - Breaking: `measure_local_stack`, `quick_local_stack_check` and `paint_local_stack` are unsafe: they read and write
   the caller's addresses in place.
+- Breaking: `basic_logger` and `extended_logger` lock with `reloco::mutex` by default and keep their sinks in a `reloco::guarded_mutex`, so a shared logger is safe; `null_mutex` loggers are single-threaded (not Sync).
+- Breaking: `set_default_logger` is unsafe (the logger must outlive every use through the default); the default slot is atomic.
+- Breaking: `hexdump_checked` takes a `hexdump_reader` (`function_ref<size_t(uintptr_t, span<uint8_t>)>`) instead of a C callback and `void *`; `memory_reader_fn_t` and `memory_scanner_context`'s `dump_view`/`reader_space` are gone.
+- `json_lines_log_sink`/`cbor_log_sink` take their metadata as `optional_ref<const log_meta>`; `rtt_control_block::id` is a `reloco::array<char, 16>`.
 - `ansi::style::colors_enabled` is a `std::atomic<bool>`, safe to set from any thread; `ansi::red("text")` and friends hold a `string_view`, not a reference to the array.
 - Breaking: `map_view(first, last, ...)` is unsafe, as `join(first, last)` is; `map_view(span)` slices instead.
 - Breaking: `value_ptr` and `value_ref` format as their address, as raw pointers do (reading the pointee is unsafe).

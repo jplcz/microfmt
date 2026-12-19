@@ -155,10 +155,10 @@ println("{}", StatusReg{});        // -> 0x00000000 [NONE]
 ### `hexdump_view` via `hexdump(...)`, `hexdump_checked(...)`, `hexdump_to(...)`, `format_hexdump(...)`
 - **Include:** `<microfmt/formatters/hexdump.hpp>`
 - **Types / factories:**
-  - `using memory_reader_fn_t = size_t (*)(void* ctx, uintptr_t src_addr, uint8_t* dst_buf, size_t max_len) noexcept;` (returns bytes actually read; fewer than requested ⇒ rest shown as `??`)
-  - `struct hexdump_view { uintptr_t base_addr{0}; span<const uint8_t> direct_data{}; void* reader_ctx{nullptr}; memory_reader_fn_t reader_fn{nullptr}; size_t total_len{0}; uint8_t bytes_per_line{16}; bool show_ascii{true}; bool show_address{true}; bool uppercase{false}; }` (public; `show_address`/`uppercase` only settable by mutating the view)
+  - `using hexdump_reader = reloco::function_ref<size_t(uintptr_t src_addr, span<uint8_t> destination)>;` (a borrowed callable; returns leading bytes actually read, clamped to `destination.size()`; fewer ⇒ rest shown as `??`)
+  - `struct hexdump_view { uintptr_t base_addr{0}; span<const uint8_t> direct_data{}; reloco::optional<hexdump_reader> reader{}; size_t total_len{0}; uint8_t bytes_per_line{16}; bool show_ascii{true}; bool show_address{true}; bool uppercase{false}; }` (public; `show_address`/`uppercase` only settable by mutating the view)
   - `constexpr hexdump_view hexdump(span<const uint8_t> data, uintptr_t base_addr = 0, uint8_t bytes_per_line = 16, bool show_ascii = true)` (0 bpl → 16)
-  - `constexpr hexdump_view hexdump_checked(uintptr_t base_addr, size_t total_len, memory_reader_fn_t reader, void* ctx = nullptr, uint8_t bytes_per_line = 16, bool show_ascii = true)`
+  - `constexpr hexdump_view hexdump_checked(uintptr_t base_addr, size_t total_len, hexdump_reader reader, uint8_t bytes_per_line = 16, bool show_ascii = true)` (borrows the callable: name it first)
   - `inline void hexdump_to(const sink& out, span<const uint8_t> data, uintptr_t base_address = 0)` (defaults: 16 B/line, ASCII on)
   - `void format_hexdump(const hexdump_view& h, span<uint8_t> line_buffer, const sink& out) noexcept` — caller-owned line storage; effective bytes/line = min(requested, 32, line_buffer.size()).
 - **Spec:** no spec accepted. Config only through factory arguments / view fields.

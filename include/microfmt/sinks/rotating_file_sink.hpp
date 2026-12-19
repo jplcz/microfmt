@@ -35,15 +35,15 @@
 
 #include "../microfmt.hpp"
 #include "posix_fd_sink.hpp"
-#include <reloco/c_fd.hpp>
-#include <reloco/optional.hpp>
 #include <cstddef>
 #include <cstdint>
+#include <reloco/c_fd.hpp>
+#include <reloco/optional.hpp>
 
 #if RELOCO_HAS_POSIX_FD
-#include <reloco/error_errno.hpp>
 #include <cerrno>
 #include <cstdio>
+#include <reloco/error_errno.hpp>
 #include <sys/stat.h>
 #endif
 

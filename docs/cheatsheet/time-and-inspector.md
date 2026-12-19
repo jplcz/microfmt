@@ -465,7 +465,9 @@ body
 ## include/microfmt/log/ (logging)
 
 No `formatter<>` specializations live here; log calls use the normal microfmt format-string syntax.
-- `microfmt::log::basic_logger<MaxSinks, BufSize>(name, sinks...)`; level methods `trace/debug/info/warn/error/critical(fmt, args...)`, `log(level, fmt, args...)`, `set_level`, `flush`. The format argument is either a runtime `microfmt::string_view` or a compile-time `MICROFMT_STRING("...")` (a `compile_string_holder`), both accepted by every level method.
+- `microfmt::log::basic_logger<MaxSinks, BufSize, Mutex = reloco::mutex>(name, sinks...)`: the sinks sit in a `reloco::guarded_mutex<..., Mutex>`, so a logger may be shared between threads (`logger` is Sync). `Mutex = log::detail::null_mutex` locks nothing and makes a single-threaded logger that is not Sync.
+- `set_default_logger(logger *)` is **`RELOCO_UNSAFE`**: the logger must outlive every use through the default slot on every thread (static storage always does). `default_logger()` returns `logger *`; the free helpers and `MICROFMT_LOG_*` use it.
+- Level methods `trace/debug/info/warn/error/critical(fmt, args...)`, `log(level, fmt, args...)`, `set_level`, `flush`. The format argument is either a runtime `microfmt::string_view` or a compile-time `MICROFMT_STRING("...")` (a `compile_string_holder`), both accepted by every level method.
 - Source-location-aware macros (`<microfmt/log/macros.hpp>`, C++17): `MICROFMT_LOGGER_{TRACE,DEBUG,INFO,WARN,ERROR,CRITICAL}(logger, fmt, ...)` and `MICROFMT_LOG_*` (need `MICROFMT_DEFAULT_LOGGER` or `MICROFMT_ENABLE_DEFAULT_LOGGER`). They record the call site in `log_msg::loc`, a `reloco::call_location_ref` (`file`/`line`; empty when `RELOCO_ENABLE_CALL_LOCATION` is 0). `log_loc` also accepts a `std::source_location` in C++20.
 - Arguments may be any formattable value, including hexdump and the inspector views above.
 

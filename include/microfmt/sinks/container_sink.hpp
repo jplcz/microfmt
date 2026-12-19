@@ -61,8 +61,8 @@ struct is_growable_char_container_impl
 template <typename Container, typename = void> struct has_std_view_append : std::false_type {};
 
 template <typename Container>
-struct has_std_view_append<
-    Container, std::void_t<decltype(std::declval<Container &>().append(std::declval<std::string_view>()))>>
+struct has_std_view_append<Container,
+                           std::void_t<decltype(std::declval<Container &>().append(std::declval<std::string_view>()))>>
     : std::true_type {};
 
 } // namespace detail

@@ -10,6 +10,8 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <reloco/function_ref.hpp>
+#include <reloco/optional.hpp>
 #include <string_view>
 
 namespace microfmt {
@@ -19,16 +21,11 @@ namespace microfmt {
 // ============================================================================
 
 /**
- * @brief Function signature for a safe/probed memory reader.
- *
- * @param ctx       Opaque context pointer (e.g. page table or VM handle).
- * @param src_addr  Virtual or physical target address to read from.
- * @param dst_buf   Local destination buffer to fill.
- * @param max_len   Number of bytes requested.
- * @return size_t   Number of bytes successfully read without faulting (0 on
- * error).
+ * @brief A borrowed fault-checked memory reader (Rust's `&dyn Fn(usize, &mut [u8]) -> usize`): called with a target
+ * address and the bytes to fill, it returns how many leading bytes it read without faulting (0 on error); the rest
+ * print as `??`. Bind a named callable, a function, or `reloco::nontype<&T::method>` with an object.
  */
-using memory_reader_fn_t = size_t (*)(void *ctx, uintptr_t src_addr, uint8_t *dst_buf, size_t max_len) noexcept;
+using hexdump_reader = reloco::function_ref<size_t(uintptr_t src_addr, span<uint8_t> destination)>;
 
 // ============================================================================
 // Hex Dump Configuration & Descriptor
@@ -37,8 +34,7 @@ using memory_reader_fn_t = size_t (*)(void *ctx, uintptr_t src_addr, uint8_t *ds
 struct MICROFMT_API_CLASS RELOCO_POINTER hexdump_view {
   uintptr_t base_addr{0};
   span<const uint8_t> direct_data{};
-  void *reader_ctx{nullptr};
-  memory_reader_fn_t reader_fn{nullptr};
+  reloco::optional<hexdump_reader> reader{}; ///< Set by hexdump_checked: reads target memory instead of direct_data.
   size_t total_len{0};
   uint8_t bytes_per_line{16};
   bool show_ascii{true};
@@ -51,20 +47,22 @@ struct MICROFMT_API_CLASS RELOCO_POINTER hexdump_view {
  */
 [[nodiscard]] constexpr hexdump_view hexdump(span<const uint8_t> data RELOCO_LIFETIMEBOUND, uintptr_t base_addr = 0,
                                              uint8_t bytes_per_line = 16, bool show_ascii = true) noexcept {
-  return hexdump_view{base_addr,  data,        nullptr,
-                      nullptr,    data.size(), bytes_per_line == 0 ? static_cast<uint8_t>(16) : bytes_per_line,
-                      show_ascii, true,        false};
+  return hexdump_view{base_addr, data, {}, data.size(), bytes_per_line == 0 ? static_cast<uint8_t>(16) : bytes_per_line,
+                      show_ascii};
 }
 
 /**
  * @brief Helper for dumping memory via a fault-checked accessor probe.
  */
-[[nodiscard]] constexpr hexdump_view hexdump_checked(uintptr_t base_addr, size_t total_len, memory_reader_fn_t reader,
-                                                     void *ctx RELOCO_LIFETIMEBOUND = nullptr,
+[[nodiscard]] constexpr hexdump_view hexdump_checked(uintptr_t base_addr, size_t total_len,
+                                                     hexdump_reader reader RELOCO_LIFETIMEBOUND,
                                                      uint8_t bytes_per_line = 16, bool show_ascii = true) noexcept {
-  return hexdump_view{base_addr,  {},        ctx,
-                      reader,     total_len, bytes_per_line == 0 ? static_cast<uint8_t>(16) : bytes_per_line,
-                      show_ascii, true,      false};
+  return hexdump_view{base_addr,
+                      {},
+                      reloco::optional<hexdump_reader>(reader),
+                      total_len,
+                      bytes_per_line == 0 ? static_cast<uint8_t>(16) : bytes_per_line,
+                      show_ascii};
 }
 
 // ============================================================================
@@ -94,8 +92,8 @@ template <> struct formatter<hexdump_view> {
   constexpr void parse(format_parse_context &ctx) noexcept { (void)ctx; }
 
   void format(const hexdump_view &h, const sink &out) const noexcept {
-    uint8_t line_buffer[32] = {}; // Bounded scratch buffer on stack
-    format_hexdump(h, {line_buffer, sizeof(line_buffer)}, out);
+    reloco::array<uint8_t, 32> line_buffer{}; // Bounded scratch buffer on stack
+    format_hexdump(h, line_buffer.as_span(), out);
   }
 };
 

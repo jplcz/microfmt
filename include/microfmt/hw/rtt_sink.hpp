@@ -41,11 +41,14 @@ struct RELOCO_POINTER rtt_up_buffer {
 
 /** @brief RTT control block with a single up buffer and no down buffers. */
 struct RELOCO_POINTER rtt_control_block {
-  char id[16]{}; // the probe scans RAM for this exact 16-byte layout
+  reloco::array<char, 16> id{}; // the probe scans RAM for this exact 16-byte layout
   std::int32_t max_up_buffers{0};
   std::int32_t max_down_buffers{0};
   rtt_up_buffer up{};
 };
+
+static_assert(sizeof(reloco::array<char, 16>) == 16 && alignof(reloco::array<char, 16>) == 1,
+              "the control block id must have the layout of char[16]");
 
 /** @brief RTT sink with @p BufferSize bytes of up-buffer storage (one byte is always kept free). */
 template <std::size_t BufferSize> class RELOCO_OWNER rtt_sink {
@@ -56,24 +59,23 @@ public:
     storage_.fill(0);
     block_.max_up_buffers = 1;
     block_.max_down_buffers = 0;
-    block_.up.name = "microfmt";
-    block_.up.buffer = storage_.data();
+    RELOCO_UNSAFE("the probe reads these addresses: a string literal, and storage_, which lives as long as "
+                  "block_ and is never moved (the sink is neither copyable nor movable)") {
+      block_.up.name = "microfmt";
+      block_.up.buffer = storage_.data();
+    }
     block_.up.size = static_cast<std::uint32_t>(BufferSize);
     block_.up.flags = 1; // trim: write what fits
     // The id is written last so a probe never sees a half-initialised block.
     constexpr string_view id = "SEGGER RTT";
-    for (std::size_t i = 0; i < id.size(); ++i) {
-      block_.id[i] = id[i];
-    }
+    block_.id.as_span().first(id.size()).copy_from(span<const char>(id));
   }
 
   rtt_sink(const rtt_sink &) = delete;
   rtt_sink &operator=(const rtt_sink &) = delete;
 
   /** @brief Returns a type-erased `microfmt::sink` view over this instance. */
-  [[nodiscard]] sink as_sink() & noexcept RELOCO_LIFETIMEBOUND {
-    return sink{this, [](void *ctx, string_view sv) noexcept { static_cast<rtt_sink *>(ctx)->write(sv); }};
-  }
+  [[nodiscard]] sink as_sink() & noexcept RELOCO_LIFETIMEBOUND { return sink::to<&rtt_sink::write>(*this); }
 
   /** @brief Copies as much of @p data as fits into the ring; counts the rest as dropped. */
   void write(string_view data) noexcept {
@@ -105,9 +107,7 @@ public:
   const rtt_control_block &control_block() const && = delete;
 
   /** @brief Raw view of the up-buffer storage, for inspection. */
-  [[nodiscard]] string_view storage() const & noexcept RELOCO_LIFETIMEBOUND {
-    return string_view(storage_.data(), BufferSize);
-  }
+  [[nodiscard]] string_view storage() const & noexcept RELOCO_LIFETIMEBOUND { return string_view(storage_.as_span()); }
   string_view storage() const && = delete;
 
 private:

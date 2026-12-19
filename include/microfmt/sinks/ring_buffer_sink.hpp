@@ -33,10 +33,7 @@ public:
   // microfmt::sink Bridge
   // ==========================================================================
 
-  [[nodiscard]] sink as_sink() & noexcept RELOCO_LIFETIMEBOUND {
-    return sink{this,
-                [](void *ctx, microfmt::string_view sv) noexcept { static_cast<ring_buffer_sink *>(ctx)->write(sv); }};
-  }
+  [[nodiscard]] sink as_sink() & noexcept RELOCO_LIFETIMEBOUND { return sink::to<&ring_buffer_sink::write>(*this); }
 
   // ==========================================================================
   // Writing (Overwrite on overflow)

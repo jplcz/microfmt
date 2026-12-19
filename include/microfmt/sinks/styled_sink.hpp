@@ -48,10 +48,7 @@ public:
   transform_sink &operator=(transform_sink &&) noexcept = default;
 
   /** Return a type-erased sink suitable for @ref format_to. */
-  [[nodiscard]] sink as_sink() & noexcept RELOCO_LIFETIMEBOUND {
-    return sink{this,
-                [](void *ctx, microfmt::string_view sv) noexcept { static_cast<transform_sink *>(ctx)->write(sv); }};
-  }
+  [[nodiscard]] sink as_sink() & noexcept RELOCO_LIFETIMEBOUND { return sink::to<&transform_sink::write>(*this); }
 
   /** Change the transformation applied to subsequent output. */
   void set_transform(char_transform t) noexcept { transform_ = t; }
@@ -110,9 +107,7 @@ public:
   prefix_sink &operator=(prefix_sink &&) noexcept = default;
 
   /** Return a type-erased sink suitable for @ref format_to. */
-  [[nodiscard]] sink as_sink() & noexcept RELOCO_LIFETIMEBOUND {
-    return sink{this, [](void *ctx, microfmt::string_view sv) noexcept { static_cast<prefix_sink *>(ctx)->write(sv); }};
-  }
+  [[nodiscard]] sink as_sink() & noexcept RELOCO_LIFETIMEBOUND { return sink::to<&prefix_sink::write>(*this); }
 
   /** Change the prefix used for subsequent lines. */
   void set_prefix(microfmt::string_view p RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept { prefix_ = p; }
@@ -156,9 +151,7 @@ public:
   limit_sink &operator=(limit_sink &&) noexcept = default;
 
   /** Return a type-erased sink suitable for @ref format_to. */
-  [[nodiscard]] sink as_sink() & noexcept RELOCO_LIFETIMEBOUND {
-    return sink{this, [](void *ctx, microfmt::string_view sv) noexcept { static_cast<limit_sink *>(ctx)->write(sv); }};
-  }
+  [[nodiscard]] sink as_sink() & noexcept RELOCO_LIFETIMEBOUND { return sink::to<&limit_sink::write>(*this); }
 
   void put(char c) noexcept {
     if (remaining_ > 0) {

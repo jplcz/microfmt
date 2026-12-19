@@ -66,16 +66,19 @@ TEST(MicrofmtSharedObjects, ColorToggleSetHereReachesPlugins) {
 }
 
 TEST(MicrofmtSharedObjects, DefaultLoggerSetHereReceivesPluginLogs) {
-  microfmt::log::logger application("application", microfmt::log::log_sink(capture_tag{}, microfmt::log::level::trace));
-  g_captured = {};
-  microfmt::log::set_default_logger(&application);
-  a_log_info(1);
-  b_log_info(2);
-  microfmt::log::set_default_logger(nullptr);
-  EXPECT_EQ(2, g_captured.count);
-  EXPECT_EQ("plugin 2", g_captured.last);
-  a_log_info(3); // no default logger any more: dropped
-  EXPECT_EQ(2, g_captured.count);
+  RELOCO_UNSAFE("the logger outlives its use as the default: the test clears the default before it returns") {
+    microfmt::log::logger application("application",
+                                      microfmt::log::log_sink(capture_tag{}, microfmt::log::level::trace));
+    g_captured = {};
+    microfmt::log::set_default_logger(&application);
+    a_log_info(1);
+    b_log_info(2);
+    microfmt::log::set_default_logger(nullptr);
+    EXPECT_EQ(2, g_captured.count);
+    EXPECT_EQ("plugin 2", g_captured.last);
+    a_log_info(3); // no default logger any more: dropped
+    EXPECT_EQ(2, g_captured.count);
+  }
 }
 
 #if !defined(_WIN32)

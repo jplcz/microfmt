@@ -42,9 +42,7 @@ public:
   chunked_sink &operator=(const chunked_sink &) = delete;
 
   /** @brief Returns a type-erased `microfmt::sink` view over this instance. */
-  [[nodiscard]] sink as_sink() & noexcept RELOCO_LIFETIMEBOUND {
-    return sink{this, [](void *ctx, string_view sv) noexcept { static_cast<chunked_sink *>(ctx)->write(sv); }};
-  }
+  [[nodiscard]] sink as_sink() & noexcept RELOCO_LIFETIMEBOUND { return sink::to<&chunked_sink::write>(*this); }
 
   /** @brief Appends @p data, sending every time a chunk fills (and on newline if configured). */
   void write(string_view data) noexcept {

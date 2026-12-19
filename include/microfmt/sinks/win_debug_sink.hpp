@@ -48,9 +48,7 @@ public:
   explicit constexpr win_debug_sink(write_fn_t write_fn) noexcept : write_fn_(write_fn) {}
 
   /** @brief Returns a type-erased `microfmt::sink` view over this instance. */
-  [[nodiscard]] sink as_sink() & noexcept RELOCO_LIFETIMEBOUND {
-    return sink{this, [](void *ctx, string_view sv) noexcept { static_cast<win_debug_sink *>(ctx)->write(sv); }};
-  }
+  [[nodiscard]] sink as_sink() & noexcept RELOCO_LIFETIMEBOUND { return sink::to<&win_debug_sink::write>(*this); }
 
   /** @brief Sends @p data in NUL-terminated chunks of at most `Capacity - 1` bytes. */
   void write(string_view data) noexcept {

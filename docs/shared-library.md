@@ -296,7 +296,7 @@ defined only by the `MICROFMT_SHARED_BUILD` translation unit
 (`microfmt_compile.hpp`), so every module sees the same one, also on Windows
 and with `-Bsymbolic`:
 
-- the process-default logger (`log::default_logger`/`set_default_logger`,
+- the process-default logger (`log::default_logger`/`set_default_logger`, an atomic slot,
   `log/logger.ipp`). Whether the built-in fallback logger exists is decided by
   how the library was built (`MICROFMT_ENABLE_DEFAULT_LOGGER`);
 - `ansi::style::colors_enabled`, defined in `ansi.ipp`;

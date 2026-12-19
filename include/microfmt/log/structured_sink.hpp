@@ -41,6 +41,7 @@
 
 #include <reloco/cbor.hpp>
 #include <reloco/json.hpp>
+#include <reloco/optional_ref.hpp>
 
 #include <cstddef>
 #include <cstdint>
@@ -50,8 +51,8 @@ namespace microfmt::log {
 namespace detail {
 
 template <typename W>
-void write_log_record(W &w, const log_msg &msg, const log_meta *meta, microfmt::string_view payload,
-                      bool truncated) noexcept {
+void write_log_record(W &w, const log_msg &msg, reloco::optional_ref<const log_meta> meta,
+                      microfmt::string_view payload, bool truncated) noexcept {
   w.begin_object();
   w.key("t_us").value(msg.time.duration_since(reloco::instant()).as_micros());
   w.key("level").value(to_string_view(msg.lvl));
@@ -71,14 +72,15 @@ void write_log_record(W &w, const log_msg &msg, const log_meta *meta, microfmt::
     w.key("file").value(microfmt::string_view(loc.file));
     w.key("line").value(loc.line);
   }
-  if (meta != nullptr) {
-    w.key("pid").value(meta->pid);
-    w.key("tid").value(meta->tid);
-    if (meta->cpu != no_cpu) {
-      w.key("cpu").value(meta->cpu);
+  if (meta.has_value()) {
+    const log_meta &m = meta.value();
+    w.key("pid").value(m.pid);
+    w.key("tid").value(m.tid);
+    if (m.cpu != no_cpu) {
+      w.key("cpu").value(m.cpu);
     }
-    if (meta->flags != 0) {
-      w.key("flags").value(meta->flags);
+    if (m.flags != 0) {
+      w.key("flags").value(m.flags);
     }
   }
   w.end_object();
@@ -95,7 +97,8 @@ void write_log_record(W &w, const log_msg &msg, const log_meta *meta, microfmt::
 
 /** @brief Builds @p msg as one JSON line (`Json`) or one CBOR item in @p out. */
 template <bool Json>
-[[nodiscard]] reloco::result<void> build_log_record(reloco::buffer_sink &out, const log_msg &msg, const log_meta *meta,
+[[nodiscard]] reloco::result<void> build_log_record(reloco::buffer_sink &out, const log_msg &msg,
+                                                    reloco::optional_ref<const log_meta> meta,
                                                     microfmt::string_view payload, bool truncated) noexcept {
   if constexpr (Json) {
     reloco::json_writer w(out);
@@ -113,7 +116,7 @@ template <bool Json>
 
 /** @brief Writes @p msg as one JSON line (`Json`) or one CBOR item to @p target, in a single `write`. */
 template <bool Json, std::size_t Capacity>
-void emit_log_record(const sink &target, const log_msg &msg, const log_meta *meta) noexcept {
+void emit_log_record(const sink &target, const log_msg &msg, reloco::optional_ref<const log_meta> meta) noexcept {
   reloco::array<std::byte, Capacity> buf{};
   const microfmt::string_view payload = msg.payload;
   {
@@ -173,7 +176,7 @@ public:
     return extended_log_sink(json_lines_log_sink_tag<Capacity>{}, *this, lvl);
   }
 
-  void log_impl(const log_msg &msg, const log_meta *meta = nullptr) noexcept {
+  void log_impl(const log_msg &msg, reloco::optional_ref<const log_meta> meta = {}) noexcept {
     if (msg.lvl != level::off) {
       detail::emit_log_record<true, Capacity>(target_, msg, meta);
     }
@@ -200,7 +203,7 @@ public:
     return extended_log_sink(cbor_log_sink_tag<Capacity>{}, *this, lvl);
   }
 
-  void log_impl(const log_msg &msg, const log_meta *meta = nullptr) noexcept {
+  void log_impl(const log_msg &msg, reloco::optional_ref<const log_meta> meta = {}) noexcept {
     if (msg.lvl != level::off) {
       detail::emit_log_record<false, Capacity>(target_, msg, meta);
     }
@@ -217,7 +220,7 @@ template <std::size_t Capacity> struct log_sink_traits<json_lines_log_sink_tag<C
 
 template <std::size_t Capacity> struct extended_log_sink_traits<json_lines_log_sink_tag<Capacity>> {
   using context_type = json_lines_log_sink<Capacity>;
-  static void log(context_type &ctx, const extended_log_msg &msg) noexcept { ctx.log_impl(msg, &msg.meta); }
+  static void log(context_type &ctx, const extended_log_msg &msg) noexcept { ctx.log_impl(msg, msg.meta); }
 };
 
 template <std::size_t Capacity> struct log_sink_traits<cbor_log_sink_tag<Capacity>> {
@@ -227,7 +230,7 @@ template <std::size_t Capacity> struct log_sink_traits<cbor_log_sink_tag<Capacit
 
 template <std::size_t Capacity> struct extended_log_sink_traits<cbor_log_sink_tag<Capacity>> {
   using context_type = cbor_log_sink<Capacity>;
-  static void log(context_type &ctx, const extended_log_msg &msg) noexcept { ctx.log_impl(msg, &msg.meta); }
+  static void log(context_type &ctx, const extended_log_msg &msg) noexcept { ctx.log_impl(msg, msg.meta); }
 };
 
 } // namespace microfmt::log

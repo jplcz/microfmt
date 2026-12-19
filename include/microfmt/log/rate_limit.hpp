@@ -214,21 +214,21 @@ private:
 
 #define MICROFMT_LOG_ONCE(lvl, ...)                                                                                    \
   do {                                                                                                                 \
-    if (auto *microfmt_default_logger = ::microfmt::log::default_logger()) {                                           \
-      MICROFMT_LOGGER_LOG_ONCE(*microfmt_default_logger, lvl, __VA_ARGS__);                                            \
+    if (const auto microfmt_default_logger = ::microfmt::log::detail::default_logger_ref()) {                          \
+      MICROFMT_LOGGER_LOG_ONCE(microfmt_default_logger.value(), lvl, __VA_ARGS__);                                     \
     }                                                                                                                  \
   } while (0)
 #define MICROFMT_LOG_EVERY_N(lvl, n, ...)                                                                              \
   do {                                                                                                                 \
-    if (auto *microfmt_default_logger = ::microfmt::log::default_logger()) {                                           \
-      MICROFMT_LOGGER_LOG_EVERY_N(*microfmt_default_logger, lvl, n, __VA_ARGS__);                                      \
+    if (const auto microfmt_default_logger = ::microfmt::log::detail::default_logger_ref()) {                          \
+      MICROFMT_LOGGER_LOG_EVERY_N(microfmt_default_logger.value(), lvl, n, __VA_ARGS__);                               \
     }                                                                                                                  \
   } while (0)
 #if RELOCO_DETAIL_INSTANT_HAS_NOW
 #define MICROFMT_LOG_RATE_LIMITED(lvl, burst, period, ...)                                                             \
   do {                                                                                                                 \
-    if (auto *microfmt_default_logger = ::microfmt::log::default_logger()) {                                           \
-      MICROFMT_LOGGER_LOG_RATE_LIMITED(*microfmt_default_logger, lvl, burst, period, __VA_ARGS__);                     \
+    if (const auto microfmt_default_logger = ::microfmt::log::detail::default_logger_ref()) {                          \
+      MICROFMT_LOGGER_LOG_RATE_LIMITED(microfmt_default_logger.value(), lvl, burst, period, __VA_ARGS__);              \
     }                                                                                                                  \
   } while (0)
 #endif

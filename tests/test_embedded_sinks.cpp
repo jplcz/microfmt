@@ -66,7 +66,7 @@ TEST(RttSinkTest, ControlBlockHasSeggerIdAndLayout) {
   microfmt::rtt_sink<16> rtt;
   const auto &cb = rtt.control_block();
 
-  EXPECT_EQ(std::string(cb.id, 10), "SEGGER RTT");
+  EXPECT_EQ(microfmt::string_view(cb.id.as_span().first(10)).to_std(), "SEGGER RTT");
   EXPECT_EQ(cb.max_up_buffers, 1);
   EXPECT_EQ(cb.max_down_buffers, 0);
   EXPECT_EQ(cb.up.size, 16U);

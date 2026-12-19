@@ -65,38 +65,38 @@
 
 #define MICROFMT_LOG_TRACE(...)                                                                                        \
   do {                                                                                                                 \
-    if (auto *microfmt_default_logger = ::microfmt::log::default_logger()) {                                           \
-      MICROFMT_LOGGER_TRACE(*microfmt_default_logger, __VA_ARGS__);                                                    \
+    if (const auto microfmt_default_logger = ::microfmt::log::detail::default_logger_ref()) {                          \
+      MICROFMT_LOGGER_TRACE(microfmt_default_logger.value(), __VA_ARGS__);                                             \
     }                                                                                                                  \
   } while (0)
 #define MICROFMT_LOG_DEBUG(...)                                                                                        \
   do {                                                                                                                 \
-    if (auto *microfmt_default_logger = ::microfmt::log::default_logger()) {                                           \
-      MICROFMT_LOGGER_DEBUG(*microfmt_default_logger, __VA_ARGS__);                                                    \
+    if (const auto microfmt_default_logger = ::microfmt::log::detail::default_logger_ref()) {                          \
+      MICROFMT_LOGGER_DEBUG(microfmt_default_logger.value(), __VA_ARGS__);                                             \
     }                                                                                                                  \
   } while (0)
 #define MICROFMT_LOG_INFO(...)                                                                                         \
   do {                                                                                                                 \
-    if (auto *microfmt_default_logger = ::microfmt::log::default_logger()) {                                           \
-      MICROFMT_LOGGER_INFO(*microfmt_default_logger, __VA_ARGS__);                                                     \
+    if (const auto microfmt_default_logger = ::microfmt::log::detail::default_logger_ref()) {                          \
+      MICROFMT_LOGGER_INFO(microfmt_default_logger.value(), __VA_ARGS__);                                              \
     }                                                                                                                  \
   } while (0)
 #define MICROFMT_LOG_WARN(...)                                                                                         \
   do {                                                                                                                 \
-    if (auto *microfmt_default_logger = ::microfmt::log::default_logger()) {                                           \
-      MICROFMT_LOGGER_WARN(*microfmt_default_logger, __VA_ARGS__);                                                     \
+    if (const auto microfmt_default_logger = ::microfmt::log::detail::default_logger_ref()) {                          \
+      MICROFMT_LOGGER_WARN(microfmt_default_logger.value(), __VA_ARGS__);                                              \
     }                                                                                                                  \
   } while (0)
 #define MICROFMT_LOG_ERROR(...)                                                                                        \
   do {                                                                                                                 \
-    if (auto *microfmt_default_logger = ::microfmt::log::default_logger()) {                                           \
-      MICROFMT_LOGGER_ERROR(*microfmt_default_logger, __VA_ARGS__);                                                    \
+    if (const auto microfmt_default_logger = ::microfmt::log::detail::default_logger_ref()) {                          \
+      MICROFMT_LOGGER_ERROR(microfmt_default_logger.value(), __VA_ARGS__);                                             \
     }                                                                                                                  \
   } while (0)
 #define MICROFMT_LOG_CRITICAL(...)                                                                                     \
   do {                                                                                                                 \
-    if (auto *microfmt_default_logger = ::microfmt::log::default_logger()) {                                           \
-      MICROFMT_LOGGER_CRITICAL(*microfmt_default_logger, __VA_ARGS__);                                                 \
+    if (const auto microfmt_default_logger = ::microfmt::log::detail::default_logger_ref()) {                          \
+      MICROFMT_LOGGER_CRITICAL(microfmt_default_logger.value(), __VA_ARGS__);                                          \
     }                                                                                                                  \
   } while (0)
 

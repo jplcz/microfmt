@@ -24,13 +24,13 @@ MICROFMT_API void format_hexdump(const hexdump_view &h, span<uint8_t> line_buffe
     size_t bytes_valid = 0;
 
     // Read memory into line buffer safely
-    if (h.reader_fn != nullptr) {
-      bytes_valid = h.reader_fn(h.reader_ctx, current_addr, line_buffer.data(), chunk_len);
+    if (h.reader.has_value()) {
+      bytes_valid = std::min(h.reader.value()(current_addr, line_buffer.first(chunk_len)), chunk_len);
     } else if (!h.direct_data.empty()) {
       const size_t avail = (offset < h.direct_data.size()) ? (h.direct_data.size() - offset) : 0;
       bytes_valid = std::min(chunk_len, avail);
       if (bytes_valid > 0) {
-        std::copy_n(h.direct_data.data() + offset, bytes_valid, line_buffer.data());
+        line_buffer.first(bytes_valid).copy_from(h.direct_data.subspan(offset, bytes_valid));
       }
     }
 

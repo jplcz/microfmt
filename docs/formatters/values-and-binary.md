@@ -195,13 +195,16 @@ See `examples/hash_demo.cpp`.
 ## `hexdump.hpp`
 
 `hexdump(data, base_address)` creates a direct byte-span dump.
-`hexdump_checked(...)` reads through a `memory_reader_fn_t` callback for
-fault-aware target memory. Both produce `hexdump_view`.
+`hexdump_checked(...)` reads through a `hexdump_reader`, a borrowed callable
+(`reloco::function_ref`) that fills a span and returns how many bytes it read,
+for fault-aware target memory. Both produce `hexdump_view`.
 
 ```cpp
-uint8_t line_storage[16];
-auto view = microfmt::hexdump_checked(address, length, reader, reader_context);
-microfmt::format_hexdump(view, line_storage, out);
+microfmt::array<uint8_t, 16> line_storage{};
+const auto read = [&space](uintptr_t address, microfmt::span<uint8_t> destination) noexcept -> size_t {
+  return space.read_bytes(address, destination.as_writable_bytes()) ? destination.size() : 0;
+};
+microfmt::format_hexdump(microfmt::hexdump_checked(address, length, read), line_storage.as_span(), out);
 ```
 
 `format_hexdump` accepts caller-owned line storage and caps the effective line

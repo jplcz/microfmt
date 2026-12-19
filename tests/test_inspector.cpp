@@ -818,7 +818,7 @@ TEST(MemoryScanner, ScansRawAddressesAndSuppressesUnsafeRegions) {
   microfmt::buffer_sink<1024> output;
   auto symbol_scratch = std::make_unique<char[]>(32);
   auto scanner_context = std::make_unique<microfmt::memory_scanner_context>();
-  space_context.expected_read_buffer = scanner_context->dump_line_buffer;
+  space_context.expected_read_buffer = scanner_context->dump_line_buffer.data();
   microfmt::symbol_resolver<scanner_symbol_tag> symbol_owner{
       scanner_symbol_context{.data_address = data_address,
                              .code_address = code_address,

@@ -38,12 +38,12 @@ inline void pmr_append(std::pmr::vector<char> &out, microfmt::string_view sv) no
 // ============================================================================
 
 template <typename... Args>
-[[nodiscard]] std::pmr::string format(std::pmr::memory_resource *mr RELOCO_LIFETIMEBOUND,
-                                      microfmt::string_view fmt_str, const Args &...args) {
+[[nodiscard]] std::pmr::string format(std::pmr::memory_resource *mr RELOCO_LIFETIMEBOUND, microfmt::string_view fmt_str,
+                                      const Args &...args) {
   std::pmr::string result(mr);
-  format_to(sink::to<static_cast<void (*)(std::pmr::string &, microfmt::string_view) noexcept>(&detail::pmr_append)>(
-                result),
-            fmt_str, args...);
+  format_to(
+      sink::to<static_cast<void (*)(std::pmr::string &, microfmt::string_view) noexcept>(&detail::pmr_append)>(result),
+      fmt_str, args...);
   return result;
 }
 

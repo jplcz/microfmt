@@ -44,18 +44,16 @@ struct checked_reader_context {
   size_t readable;
 };
 
-size_t checked_reader(void *ctx, uintptr_t address, uint8_t *destination, size_t requested) noexcept {
-  auto &reader = *static_cast<checked_reader_context *>(ctx);
+size_t checked_reader(const checked_reader_context &reader, uintptr_t address,
+                      microfmt::span<uint8_t> destination) noexcept {
   const size_t offset = static_cast<size_t>(address - reader.base);
   if (offset >= reader.readable) {
     return 0;
   }
 
   const size_t available = reader.readable - offset;
-  const size_t count = requested < available ? requested : available;
-  for (size_t i = 0; i < count; ++i) {
-    destination[i] = reader.bytes[offset + i];
-  }
+  const size_t count = destination.size() < available ? destination.size() : available;
+  destination.first(count).copy_from(microfmt::span<const uint8_t>(reader.bytes).subspan(offset, count));
   return count;
 }
 
@@ -319,8 +317,11 @@ TEST(HexdumpFormatter, FormatsDirectMemoryAndOptions) {
 }
 
 TEST(HexdumpFormatter, MarksUnreadableCheckedMemory) {
-  checked_reader_context reader{0x1000, {0x10, 0x11, 0x12, 0x13}, 2};
-  auto dump = microfmt::hexdump_checked(reader.base, reader.bytes.size(), checked_reader, &reader, 4, true);
+  const checked_reader_context reader{0x1000, {0x10, 0x11, 0x12, 0x13}, 2};
+  const auto read = [&reader](uintptr_t address, microfmt::span<uint8_t> destination) noexcept {
+    return checked_reader(reader, address, destination);
+  };
+  auto dump = microfmt::hexdump_checked(reader.base, reader.bytes.size(), read, 4, true);
   dump.show_address = false;
   {
     const auto result13 = microfmt::format<64>("{}", dump);
@@ -328,11 +329,24 @@ TEST(HexdumpFormatter, MarksUnreadableCheckedMemory) {
   }
 
   microfmt::buffer_sink<16> output;
-  uint8_t scratch[4] = {};
-  microfmt::format_hexdump(microfmt::hexdump_checked(0, 0, checked_reader, &reader), microfmt::span<uint8_t>(scratch),
-                           output.as_sink());
+  microfmt::array<uint8_t, 4> scratch{};
+  microfmt::format_hexdump(microfmt::hexdump_checked(0, 0, read), scratch.as_span(), output.as_sink());
   microfmt::format_hexdump(dump, microfmt::span<uint8_t>{}, output.as_sink());
   EXPECT_TRUE(output.view().empty());
+}
+
+// A reader that reports more bytes than it was given is clamped to what it was given.
+TEST(HexdumpFormatter, ClampsAnOverReportingReader) {
+  const auto read = [](uintptr_t, microfmt::span<uint8_t> destination) noexcept {
+    for (uint8_t &b : destination) {
+      b = 0xAB;
+    }
+    return destination.size() + 100;
+  };
+  auto dump = microfmt::hexdump_checked(0, 3, read, 4, false);
+  dump.show_address = false;
+  const auto out = microfmt::format<64>("{}", dump);
+  EXPECT_EQ(out.view(), "ab ab ab    \n");
 }
 
 TEST(NetworkFormatter, FormatsMac48AndEui64Variants) {

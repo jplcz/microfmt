@@ -16,13 +16,13 @@
 #include "../log/detail/record_line.hpp"
 #include "../log/sink.hpp"
 #include "../microfmt.hpp"
-#include <reloco/c_fd.hpp>
 #include <cstddef>
 #include <cstdint>
+#include <reloco/c_fd.hpp>
 
 #if RELOCO_HAS_POSIX_FD
-#include <reloco/error_errno.hpp>
 #include <cerrno>
+#include <reloco/error_errno.hpp>
 #include <sys/socket.h>
 #include <sys/types.h>
 #endif

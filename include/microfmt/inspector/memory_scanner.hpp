@@ -56,10 +56,19 @@ public:
   [[nodiscard]] constexpr explicit operator bool() const noexcept { return next_fn_ != nullptr; }
 
 private:
-  template <typename Tag> static bool next_entry(const void *context, uintptr_t &out_addr) noexcept {
+  // The context a constructor stored for Tag's entry: Tag's own context_type.
+  template <typename Tag>
+  [[nodiscard]] static const typename address_source_traits<Tag>::context_type &
+  context_of(const void *context RELOCO_LIFETIMEBOUND) noexcept {
     using context_type = typename address_source_traits<Tag>::context_type;
-    const auto &typed_context = *static_cast<const context_type *>(context);
-    return address_source_traits<Tag>::next(typed_context, out_addr);
+    RELOCO_UNSAFE("next_entry<Tag> is paired only with a context_type of Tag, stored by the constructor, which keeps "
+                  "it borrowed (lifetime_capture_by) for as long as the handle lives") {
+      return *static_cast<const context_type *>(context);
+    }
+  }
+
+  template <typename Tag> static bool next_entry(const void *context, uintptr_t &out_addr) noexcept {
+    return address_source_traits<Tag>::next(context_of<Tag>(context), out_addr);
   }
 
   value_ptr<const void> ctx_{};
@@ -118,9 +127,8 @@ struct MICROFMT_API_CLASS RELOCO_POINTER memory_scanner_context {
   memory_region_info region_info{};
   raw_resolved_symbol raw_symbol{};
   resolved_symbol_info resolved_symbol{};
-  hexdump_view dump_view{};
-  uint8_t dump_line_buffer[16]{};
-  address_space_ref reader_space{};
+  /// One hex-dump line, read from the target (the dump itself is described on the stack).
+  reloco::array<uint8_t, 16> dump_line_buffer{};
 };
 
 /**
@@ -247,16 +255,10 @@ private:
         bytes_to_dump = bytes_in_region;
     }
 
-    const auto reader = [](void *reader_context, uintptr_t source_address, uint8_t *buffer,
-                           size_t size) noexcept -> size_t {
-      if (reader_context == nullptr)
-        return 0;
-      const auto &target_space = *static_cast<const address_space_ref *>(reader_context);
-      return target_space.read_bytes(source_address, span<uint8_t>(buffer, size).as_writable_bytes()) ? size : 0;
+    const auto reader = [&space](uintptr_t source_address, span<uint8_t> destination) noexcept -> size_t {
+      return space.read_bytes(source_address, destination.as_writable_bytes()) ? destination.size() : 0;
     };
-    context.reader_space = space;
-    context.dump_view = hexdump_checked(addr, bytes_to_dump, reader, &context.reader_space, 16, true);
-    format_hexdump(context.dump_view, {context.dump_line_buffer, sizeof(context.dump_line_buffer)}, out);
+    format_hexdump(hexdump_checked(addr, bytes_to_dump, reader, 16, true), context.dump_line_buffer.as_span(), out);
   }
 
   [[nodiscard]] static constexpr bool is_symbolic_region(memory_region_type type) noexcept {

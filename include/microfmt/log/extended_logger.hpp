@@ -68,7 +68,7 @@ private:
  * logger.info("boot {}", 1);
  * @endcode
  */
-template <std::size_t MaxSinks = 4, std::size_t MsgBufferCapacity = 256, typename Mutex = detail::null_mutex>
+template <std::size_t MaxSinks = 4, std::size_t MsgBufferCapacity = 256, typename Mutex = reloco::mutex>
 class extended_logger : public basic_logger<MaxSinks, MsgBufferCapacity, Mutex, extended_log_sink, meta_decorator> {
   using base = basic_logger<MaxSinks, MsgBufferCapacity, Mutex, extended_log_sink, meta_decorator>;
 

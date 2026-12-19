@@ -23,7 +23,7 @@ namespace microfmt {
  * Borrows the range; do not let it outlive the range (rvalue ranges are rejected).
  */
 template <typename Range> struct RELOCO_POINTER enumerate_view {
-  const Range *range;
+  const Range &range;
   microfmt::string_view delimiter{", "};
 };
 
@@ -31,15 +31,15 @@ template <typename Range> struct RELOCO_POINTER enumerate_view {
  * @brief Non-owning view printing `(a, b)` for each pair of elements; stops at the shorter range.
  */
 template <typename R1, typename R2> struct RELOCO_POINTER zip_view {
-  const R1 *first;
-  const R2 *second;
+  const R1 &first;
+  const R2 &second;
   microfmt::string_view delimiter{", "};
 };
 
 template <typename Range, std::enable_if_t<detail::is_range<Range>::value, int> = 0>
 [[nodiscard]] constexpr auto enumerate(const Range &range RELOCO_LIFETIMEBOUND,
                                        microfmt::string_view delimiter RELOCO_LIFETIMEBOUND = ", ") noexcept {
-  return enumerate_view<Range>{&range, delimiter};
+  return enumerate_view<Range>{range, delimiter};
 }
 
 template <typename Range,
@@ -51,7 +51,7 @@ template <typename R1, typename R2,
           std::enable_if_t<detail::is_range<R1>::value && detail::is_range<R2>::value, int> = 0>
 [[nodiscard]] constexpr auto zip(const R1 &a RELOCO_LIFETIMEBOUND, const R2 &b RELOCO_LIFETIMEBOUND,
                                  microfmt::string_view delimiter RELOCO_LIFETIMEBOUND = ", ") noexcept {
-  return zip_view<R1, R2>{&a, &b, delimiter};
+  return zip_view<R1, R2>{a, b, delimiter};
 }
 
 template <typename R1, typename R2,
@@ -78,7 +78,7 @@ template <typename Range> struct formatter<enumerate_view<Range>> {
     element_fmt.parse(elem_ctx);
 
     size_t index = 0;
-    for (const auto &element : *view.range) {
+    for (const auto &element : view.range) {
       if (index != 0) {
         out.write(view.delimiter);
       }
@@ -112,10 +112,10 @@ template <typename R1, typename R2> struct formatter<zip_view<R1, R2>> {
     first_fmt.parse(first_ctx);
     second_fmt.parse(second_ctx);
 
-    auto a = std::begin(*view.first);
-    auto b = std::begin(*view.second);
-    const auto a_end = std::end(*view.first);
-    const auto b_end = std::end(*view.second);
+    auto a = std::begin(view.first);
+    auto b = std::begin(view.second);
+    const auto a_end = std::end(view.first);
+    const auto b_end = std::end(view.second);
     bool is_first = true;
     for (; a != a_end && b != b_end; ++a, ++b) {
       if (!is_first) {

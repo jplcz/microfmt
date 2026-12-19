@@ -39,9 +39,7 @@ public:
       : ctx_(ctx), tx_ready_(tx_ready), put_byte_(put_byte), translate_crlf_(translate_crlf), max_spins_(max_spins) {}
 
   /** @brief Returns a type-erased `microfmt::sink` view over this instance. */
-  [[nodiscard]] sink as_sink() & noexcept RELOCO_LIFETIMEBOUND {
-    return sink{this, [](void *ctx, string_view sv) noexcept { static_cast<uart_sink *>(ctx)->write(sv); }};
-  }
+  [[nodiscard]] sink as_sink() & noexcept RELOCO_LIFETIMEBOUND { return sink::to<&uart_sink::write>(*this); }
 
   /** @brief Sends @p data byte by byte; drops the unsent remainder if the transmitter stays busy. */
   void write(string_view data) noexcept {
