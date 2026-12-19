@@ -160,7 +160,9 @@ TEST(StructuredLogSinkTest, JsonLines) {
 TEST(StructuredLogSinkTest, ExtendedRecordsCarryTheirMetadata) {
   microfmt::buffer_sink<512> out;
   microfmt::log::json_lines_log_sink<> jsonl(out.as_sink());
-  auto sink = jsonl.as_extended_sink();
+  // The JSON sink writes a plain, single-thread sink, so its extended handle stays on this thread.
+  microfmt::log::extended_log_sink sink;
+  RELOCO_UNSAFE("the handle is used only on this test's thread") { sink = jsonl.as_extended_sink(); }
   microfmt::log::extended_log_msg m(record("irq"));
   m.meta.pid = 7;
   m.meta.tid = 9;

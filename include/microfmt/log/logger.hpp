@@ -81,13 +81,14 @@ public:
     return true;
   }
 
-  void set_level(level l) noexcept { level_ = l; }
-  [[nodiscard]] constexpr level get_level() const noexcept { return level_; }
+  /** @brief Sets the threshold. Safe on a shared logger: other threads see the new level on their next call. */
+  void set_level(level l) const noexcept { level_.store(l, std::memory_order_relaxed); }
+  [[nodiscard]] level get_level() const noexcept { return level_.load(std::memory_order_relaxed); }
   [[nodiscard]] constexpr microfmt::string_view name() const & noexcept RELOCO_LIFETIMEBOUND { return name_; }
 
   [[nodiscard]] constexpr microfmt::string_view name() const && = delete;
 
-  [[nodiscard]] bool should_log(level l) const noexcept { return l >= level_; }
+  [[nodiscard]] bool should_log(level l) const noexcept { return l >= get_level(); }
 
   /**
    * @brief Dispatches a caller-built @ref log_msg directly to attached sinks.
@@ -254,7 +255,8 @@ protected:
 
 private:
   microfmt::string_view name_{};
-  level level_{level::info};
+  // Atomic so the level can change while other threads log, as the log crate's max level.
+  mutable std::atomic<level> level_{level::info};
   // Logging is const (Rust's &self): the sinks it writes through are reached under the lock.
   reloco::guarded_mutex<sink_array, Mutex> sinks_{};
   size_t sink_count_{0};
@@ -320,7 +322,7 @@ namespace microfmt::log {
  * `MICROFMT_API` (logger.ipp): under `MICROFMT_SHARED` one process-default logger serves every module, so a
  * logger set by the program is the one a plugin's `MICROFMT_LOG_*` calls reach. With `MICROFMT_SHARED`, whether the
  * built-in fallback exists is decided by how the library was built (`MICROFMT_ENABLE_DEFAULT_LOGGER`). */
-[[nodiscard]] MICROFMT_API logger *default_logger() noexcept;
+[[nodiscard]] MICROFMT_API const logger *default_logger() noexcept;
 
 /**
  * @brief Sets (or, with @c nullptr, clears) the process-default logger used by the free helpers and the
@@ -329,7 +331,7 @@ namespace microfmt::log {
  * static storage duration always does. The logger must be Sync (the default `logger` is).
  */
 RELOCO_UNSAFE("instance outlives every use through default_logger(), on every thread")
-MICROFMT_API void set_default_logger(logger *instance) noexcept;
+MICROFMT_API void set_default_logger(const logger *instance) noexcept;
 
 namespace detail {
 

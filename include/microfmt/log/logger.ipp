@@ -11,15 +11,15 @@
 namespace detail {
 
 /** @brief The configured logger: atomic, as any thread may read it while another sets it. */
-[[nodiscard]] inline std::atomic<logger *> &configured_default_logger() noexcept {
-  static std::atomic<logger *> instance{nullptr};
+[[nodiscard]] inline std::atomic<const logger *> &configured_default_logger() noexcept {
+  static std::atomic<const logger *> instance{nullptr};
   return instance;
 }
 
 } // namespace detail
 
-MICROFMT_API logger *default_logger() noexcept {
-  logger *configured = detail::configured_default_logger().load(std::memory_order_acquire);
+MICROFMT_API const logger *default_logger() noexcept {
+  const logger *configured = detail::configured_default_logger().load(std::memory_order_acquire);
   if (configured != nullptr) {
     return configured;
   }
@@ -31,6 +31,6 @@ MICROFMT_API logger *default_logger() noexcept {
 #endif
 }
 
-MICROFMT_API void set_default_logger(logger *instance) noexcept {
+MICROFMT_API void set_default_logger(const logger *instance) noexcept {
   detail::configured_default_logger().store(instance, std::memory_order_release);
 }

@@ -21,20 +21,18 @@ namespace microfmt::log {
  * Fills pid/tid/cpu and, most importantly, @ref log_flag::can_wait, which
  * tells sinks whether the caller may block when a sink is full. It runs on
  * every record on the emitting context, so it must be cheap and
- * context-safe (no allocation, no blocking).
+ * context-safe (no allocation, no blocking). A plain function, with no
+ * user pointer: it runs on every thread that logs, as Rust's `fn(&LogMsg) -> LogMeta`.
  */
-using log_meta_callback = log_meta (*)(void *user, const log_msg &msg) noexcept;
+using log_meta_callback = log_meta (*)(const log_msg &msg) noexcept;
 
 /** @brief Decorator turning a plain @ref log_msg into an @ref extended_log_msg. */
-class RELOCO_POINTER meta_decorator {
+class meta_decorator {
 public:
-  void set_callback(log_meta_callback cb, void *user RELOCO_LIFETIME_CAPTURE_BY_THIS = nullptr) noexcept {
-    cb_ = cb;
-    user_ = user;
-  }
+  void set_callback(log_meta_callback cb) noexcept { cb_ = cb; }
 
   [[nodiscard]] extended_log_msg operator()(const log_msg &msg) const noexcept {
-    return extended_log_msg(msg, cb_ != nullptr ? cb_(user_, msg) : log_meta{});
+    return extended_log_msg(msg, cb_ != nullptr ? cb_(msg) : log_meta{});
   }
 
   // Caller-built extended records already carry their metadata.
@@ -44,7 +42,6 @@ public:
 
 private:
   log_meta_callback cb_{nullptr};
-  void *user_{nullptr};
 };
 
 /**
@@ -53,7 +50,7 @@ private:
  *
  * @code
  * // Describe the current context; decides whether a full sink may be waited on.
- * microfmt::log::log_meta describe_context(void *, const microfmt::log::log_msg &) noexcept {
+ * microfmt::log::log_meta describe_context(const microfmt::log::log_msg &) noexcept {
  *   microfmt::log::log_meta m;
  *   m.pid = current_pid();
  *   m.tid = current_tid();
@@ -76,9 +73,7 @@ public:
   using base::base;
   using base::log;
 
-  void set_meta_callback(log_meta_callback cb, void *user = nullptr) noexcept {
-    this->decorator().set_callback(cb, user);
-  }
+  void set_meta_callback(log_meta_callback cb) noexcept { this->decorator().set_callback(cb); }
 
   /** @brief Dispatches a caller-built record with explicit metadata. */
   void log(const extended_log_msg &msg) const noexcept {

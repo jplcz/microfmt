@@ -2,7 +2,6 @@
 //
 // SPDX-License-Identifier: BSD-2-Clause
 
-#include <iostream>
 #include <microfmt/inspector/address_space.hpp>
 #include <microfmt/inspector/symbol_resolver.hpp>
 #include <microfmt/sinks/stdio.hpp>

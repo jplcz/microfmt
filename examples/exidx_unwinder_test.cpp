@@ -2,9 +2,6 @@
 //
 // SPDX-License-Identifier: BSD-2-Clause
 
-#include <array>
-#include <cstring>
-#include <iostream>
 #include <microfmt/inspector/address_space.hpp>
 #include <microfmt/inspector/arm_exidx_unwinder.hpp>
 #include <microfmt/inspector/frame_pointer.hpp>
@@ -18,20 +15,20 @@
 
 struct simulated_space_tag {};
 
+// The target's memory; a target address is an offset into it.
 struct simulated_space_context {
-  uintptr_t buffer_base;
-  size_t buffer_size;
+  microfmt::span<const uint8_t> memory;
 };
 
 struct arm_register_file {
-  std::array<uint64_t, 96> values{};
+  microfmt::array<uint64_t, 96> values{};
 };
 
 bool read_arm_register(const arm_register_file &registers, microfmt::address_space_ref, uint32_t dwarf_reg,
                        microfmt::span<std::byte> out_value) noexcept {
   if (dwarf_reg >= registers.values.size() || out_value.size() > sizeof(uint64_t))
     return false;
-  out_value.copy_from(reloco::from_ref(registers.values.at(dwarf_reg)).as_bytes().first(out_value.size()));
+  out_value.copy_from(reloco::from_ref(registers.values[dwarf_reg]).as_bytes().first(out_value.size()));
   return true;
 }
 
@@ -39,7 +36,7 @@ bool write_arm_register(arm_register_file &registers, microfmt::address_space_re
                         microfmt::span<const std::byte> in_value) noexcept {
   if (dwarf_reg >= registers.values.size() || in_value.size() > sizeof(uint64_t))
     return false;
-  reloco::from_ref(registers.values.at(dwarf_reg)).as_writable_bytes().first(in_value.size()).copy_from(in_value);
+  reloco::from_ref(registers.values[dwarf_reg]).as_writable_bytes().first(in_value.size()).copy_from(in_value);
   return true;
 }
 
@@ -47,35 +44,25 @@ template <> struct microfmt::address_space_traits<simulated_space_tag> {
   using context_type = simulated_space_context;
 
   static bool read_bytes(const context_type &context, uintptr_t addr, microfmt::span<std::byte> dest) noexcept {
-    if (addr == 0 || !dest.data())
+    if (addr == 0 || addr > context.memory.size() || dest.size() > context.memory.size() - addr)
       return false;
-    if (addr + dest.size() > context.buffer_size)
-      return false;
-
-    std::memcpy(dest.data(), reinterpret_cast<const void *>(context.buffer_base + addr), dest.size());
+    dest.copy_from(context.memory.subspan(addr, dest.size()).as_bytes());
     return true;
   }
 
-  static bool read_string(const context_type &context, uintptr_t addr, microfmt::span<char> dest,
-                          size_t &out_len, bool &null_term) noexcept {
-    if (addr == 0 || !dest.data() || dest.size() == 0)
+  static bool read_string(const context_type &context, uintptr_t addr, microfmt::span<char> dest, size_t &out_len,
+                          bool &null_term) noexcept {
+    if (addr == 0 || dest.empty() || addr >= context.memory.size())
       return false;
-    if (addr >= context.buffer_size)
-      return false;
-
-    const auto *src = reinterpret_cast<const char *>(context.buffer_base + addr);
-    size_t avail = context.buffer_size - addr;
-    size_t limit = (dest.size() < avail) ? dest.size() : avail;
-
-    size_t i = 0;
-    while (i < limit) {
-      dest.data()[i] = src[i];
-      if (dest.data()[i] == '\0') {
+    const microfmt::span<const uint8_t> src = context.memory.subspan(addr);
+    const size_t limit = dest.size() < src.size() ? dest.size() : src.size();
+    for (size_t i = 0; i < limit; ++i) {
+      dest[i] = static_cast<char>(src[i]);
+      if (dest[i] == '\0') {
         out_len = i;
         null_term = true;
         return true;
       }
-      ++i;
     }
     out_len = limit;
     null_term = false;
@@ -108,55 +95,56 @@ template <> struct microfmt::symbol_resolver_traits<exidx_demo_sym_tag> {
   }
 };
 
+// Stores a 32-bit word at `offset` of the simulated memory.
+void store32(microfmt::span<uint8_t> memory, uintptr_t offset, uint32_t value) {
+  memory.subspan(offset, sizeof(value)).as_writable_bytes().copy_from(reloco::from_ref(value).as_bytes());
+}
+
 int main() {
   microfmt::println("==================================================================");
   microfmt::println(" ARM EXIDX Unwinder & Bytecode Decoder Test Application");
   microfmt::println("==================================================================");
 
-  alignas(8) uint8_t target_memory[4096];
-  std::memset(target_memory, 0, sizeof(target_memory));
+  alignas(8) microfmt::array<uint8_t, 4096> target_memory{};
 
   // ==========================================================================
   // Setup Mock .ARM.exidx Table at Offset 0x100
   // ==========================================================================
   uintptr_t exidx_table_base = 0x100;
-  auto *exidx_region = static_cast<uint32_t *>(static_cast<void *>(&target_memory[exidx_table_base]));
 
   // Entry 0: Function at 0x08001000 (SensorData_Process)
   uintptr_t fn0_target = 0x0800'1000;
   int32_t prel31_0 = static_cast<int32_t>(fn0_target - exidx_table_base);
-  exidx_region[0] = static_cast<uint32_t>(prel31_0);
+  store32(target_memory, exidx_table_base + 0, static_cast<uint32_t>(prel31_0));
   // Compact model (ARM EHABI #6.3): bit 31 set, personality index 0 in bits
   // 27:24, inline opcode bytes in bits 23:0 (0x84 0x80 0xB0 => pop R11/LR,
   // then finish).
-  exidx_region[1] = 0x8084'80B0;
+  store32(target_memory, exidx_table_base + 4, 0x8084'80B0);
 
   // Entry 1: Function at 0x08002000 (System_MainLoop)
   uintptr_t entry1_addr = exidx_table_base + 8;
   uintptr_t fn1_target = 0x0800'2000;
   int32_t prel31_1 = static_cast<int32_t>(fn1_target - entry1_addr);
-  exidx_region[2] = static_cast<uint32_t>(prel31_1);
-  exidx_region[3] = 0x1; // EXIDX_CANTUNWIND
+  store32(target_memory, exidx_table_base + 8, static_cast<uint32_t>(prel31_1));
+  store32(target_memory, exidx_table_base + 12, 0x1); // EXIDX_CANTUNWIND
 
   // ==========================================================================
   // Setup Simulated Stack Frames at Offset 0x500 (RAM)
   // ==========================================================================
   uintptr_t stack_base = 0x500;
-  auto *stack_region = static_cast<uint32_t *>(static_cast<void *>(&target_memory[stack_base]));
 
   // Frame 0 (SensorData_Process active frame)
-  stack_region[0] = static_cast<uint32_t>(stack_base + 16); // Caller FP (points to Frame 1)
-  stack_region[1] = 0x0800'2011;                            // Thumb return PC in System_MainLoop
+  store32(target_memory, stack_base + 0, static_cast<uint32_t>(stack_base + 16)); // Caller FP (points to Frame 1)
+  store32(target_memory, stack_base + 4, 0x0800'2011);                            // Thumb return PC in System_MainLoop
 
   // Frame 1 (System_MainLoop caller frame)
-  stack_region[4] = 0;           // Terminator FP
-  stack_region[5] = 0x0800'2011; // Thumb PC inside System_MainLoop
+  store32(target_memory, stack_base + 16, 0);           // Terminator FP
+  store32(target_memory, stack_base + 20, 0x0800'2011); // Thumb PC inside System_MainLoop
 
   // ==========================================================================
   // Configure Simulated Address Space & Unwinder Context
   // ==========================================================================
-  simulated_space_context sctx{.buffer_base = reinterpret_cast<uintptr_t>(target_memory),
-                               .buffer_size = sizeof(target_memory)};
+  const simulated_space_context sctx{.memory = target_memory};
   microfmt::address_space_ref space(simulated_space_tag{}, sctx);
   microfmt::symbol_resolver_ref resolver = microfmt::symbol_resolver_ref::make<exidx_demo_sym_tag>();
 
@@ -176,7 +164,7 @@ int main() {
 
   microfmt::frame_unwinder_ref unwinder(microfmt::arm_exidx_unwinder_tag<>{}, exidx_ctx);
 
-  char scratch[64];
+  microfmt::array<char, 64> scratch{};
   microfmt::symbol_resolution_cell symbol_context{microfmt::symbol_resolution_context{scratch}};
   uintptr_t initial_fp = stack_base;
   uintptr_t initial_pc = 0x0800'1081;
@@ -184,22 +172,19 @@ int main() {
   // ==========================================================================
   // Run EXIDX Unwinder Iteration & Formatting
   // ==========================================================================
-  arm_register_file register_file;
-  register_file.values[microfmt::dwarf::arm32::fp] = initial_fp;
-  register_file.values[microfmt::dwarf::arm32::sp] = initial_fp;
-  std::byte register_scratch[sizeof(uint64_t)]{};
-  auto register_context = microfmt::make_register_context_ref<read_arm_register, write_arm_register>(
-      register_file, space, register_scratch);
-  microfmt::frame_pointer_iterator it(unwinder, register_context, initial_fp, initial_pc);
-  microfmt::remote_backtrace_view bt(it, resolver, symbol_context);
-
-  microfmt::println("\nUnwound Backtrace Result:\n{}", bt);
-
-  register_file.values[microfmt::dwarf::arm32::fp] = initial_fp;
-  register_file.values[microfmt::dwarf::arm32::sp] = initial_fp;
-  microfmt::frame_pointer_iterator verbose_it(unwinder, register_context, initial_fp, initial_pc);
-  microfmt::remote_backtrace_view verbose_bt(verbose_it, resolver, symbol_context);
-  microfmt::println("\nVerbose Backtrace Result:\n{:#}", verbose_bt);
+  // Each walk starts from fresh registers: the unwinder writes the caller's registers as it goes.
+  const auto print_backtrace = [&](auto print) {
+    arm_register_file register_file;
+    register_file.values[microfmt::dwarf::arm32::fp] = initial_fp;
+    register_file.values[microfmt::dwarf::arm32::sp] = initial_fp;
+    microfmt::array<std::byte, sizeof(uint64_t)> register_scratch{};
+    auto register_context = microfmt::make_register_context_ref<read_arm_register, write_arm_register>(
+        register_file, space, register_scratch);
+    microfmt::frame_pointer_iterator it(unwinder, register_context, initial_fp, initial_pc);
+    print(microfmt::remote_backtrace_view(it, resolver, symbol_context));
+  };
+  print_backtrace([](const auto &bt) { microfmt::println("\nUnwound Backtrace Result:\n{}", bt); });
+  print_backtrace([](const auto &bt) { microfmt::println("\nVerbose Backtrace Result:\n{:#}", bt); });
 
   microfmt::println("\n[Test Success]: EXIDX binary search completed cleanly "
                     "over simulated address space.");

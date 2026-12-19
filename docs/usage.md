@@ -538,7 +538,7 @@ CBOR map, so host tools can parse logs without regular expressions:
 #include <microfmt/log/structured_sink.hpp>
 
 microfmt::log::json_lines_log_sink<> jsonl(uart.as_sink());
-auto sink = jsonl.as_sink();          // or as_extended_sink(), which adds log_meta
+auto sink = jsonl.as_sink();          // or as_extended_sink() (unsafe: one thread at a time), which adds log_meta
 // {"t_us":1532000,"level":"info","logger":"net","msg":"link up","file":"net.cpp","line":42}
 
 microfmt::log::cbor_log_sink<> cbor(radio.as_sink()); // a CBOR sequence, for binary links

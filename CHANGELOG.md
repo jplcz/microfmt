@@ -9,6 +9,7 @@ microfmt is being ported to reloco's Rust-style memory safety (checked by reloco
 
 - `fuzz/`: libFuzzer harnesses for runtime format strings, printf, `scan`, number parsing (against
   `std::from_chars`) and the lexer and expression parser; `scripts/run-fuzzers.sh`. See `docs/fuzzing.md`.
+- `make_remote_string32`/`make_remote_ref32` take a span as scratch, besides a C array.
 
 ### Changed
 
@@ -70,6 +71,12 @@ microfmt is being ported to reloco's Rust-style memory safety (checked by reloco
 - Breaking: parser combinators take the pool as an argument: `pooled(rule)` makes a `(token_stream &, Pool &)`
   rule, run with `parse_choice(ts, pool, ...)`, `attempt(ts, pool, rule)` or `parse_optional(ts, pool, rule)`
   (`pooled(pool, rule)` is gone). `node_pool::get` returns a reference and `try_get` an `optional_ref`.
+- Breaking: extended sinks are Sync. `extended_log_sink_traits` entries take `const context_type &`, the context
+  must be Sync (`extended_log_sink::unsynchronized` is the unsafe way around it), and `json_lines`/`cbor`
+  `as_extended_sink()` is unsafe. Wait-channel members are `const`. The meta callback is a plain
+  `log_meta (*)(const log_msg &)`, without the `void *` user pointer.
+- Breaking: a logger is Sync. Its level is atomic and `set_level` is `const`; `get_level` is no longer `constexpr`.
+  `default_logger()` returns, and `set_default_logger` takes, `const logger *`; declare a shared logger `const`.
 - Breaking: `uart_sink`, `chunked_sink` and `itm_sink`'s custom-access constructor take `reloco::function_ref`
   callbacks (bind a device with `function_ref(reloco::nontype<&my_uart::ready>, uart)`) instead of a `void *`
   context and function pointers. `register_traits::find_by_gdb`/`find_by_dwarf`/`find_by_name` return

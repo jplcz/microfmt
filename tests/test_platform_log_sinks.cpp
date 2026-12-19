@@ -4,7 +4,6 @@
 
 #include <gtest/gtest.h>
 
-#include <array>
 #include <cstddef>
 
 #include <microfmt/log/log_msg.hpp>
@@ -15,46 +14,51 @@
 
 namespace {
 
+// Text a fake backend received, cut to N characters.
+template <std::size_t N> struct captured_text {
+  microfmt::array<char, N> chars{};
+  std::size_t size{0};
+
+  void assign(microfmt::string_view text) noexcept {
+    size = text.size() < N ? text.size() : N;
+    microfmt::span<char>(chars).first(size).copy_from(microfmt::span<const char>(text).first(size));
+  }
+  [[nodiscard]] microfmt::string_view view() const noexcept RELOCO_LIFETIMEBOUND {
+    return microfmt::string_view(microfmt::span<const char>(chars).first(size));
+  }
+};
+
 #if defined(MICROFMT_COMPILE_WITH_SYSLOG)
 struct syslog_record {
   int priority{0};
-  std::array<char, 128> message{};
-  std::size_t message_size{0};
+  captured_text<128> message{};
 };
 #endif
 
 struct android_record {
   int priority{0};
-  std::array<char, 64> tag{};
-  std::size_t tag_size{0};
-  std::array<char, 128> message{};
-  std::size_t message_size{0};
+  captured_text<64> tag{};
+  captured_text<128> message{};
 };
 
+// The fake backends are plain functions, as the system calls they stand for, so what they receive goes to a
+// per-thread record (Rust: thread_local!): each test reads only what its own thread logged.
 #if defined(MICROFMT_COMPILE_WITH_SYSLOG)
-syslog_record captured_syslog;
+thread_local syslog_record captured_syslog;
 #endif
-android_record captured_android_log;
-
-void copy_to_buffer(microfmt::string_view text, char *destination, std::size_t capacity, std::size_t &size) noexcept {
-  size = text.size() < capacity ? text.size() : capacity;
-  for (std::size_t i = 0; i < size; ++i) {
-    destination[i] = text[i];
-  }
-}
+thread_local android_record captured_android_log;
 
 #if defined(MICROFMT_COMPILE_WITH_SYSLOG)
 void capture_syslog(int priority, microfmt::string_view message) noexcept {
   captured_syslog.priority = priority;
-  copy_to_buffer(message, captured_syslog.message.data(), captured_syslog.message.size(), captured_syslog.message_size);
+  captured_syslog.message.assign(message);
 }
 #endif
 
 void capture_android_log(int priority, microfmt::string_view tag, microfmt::string_view message) noexcept {
   captured_android_log.priority = priority;
-  copy_to_buffer(tag, captured_android_log.tag.data(), captured_android_log.tag.size(), captured_android_log.tag_size);
-  copy_to_buffer(message, captured_android_log.message.data(), captured_android_log.message.size(),
-                 captured_android_log.message_size);
+  captured_android_log.tag.assign(tag);
+  captured_android_log.message.assign(message);
 }
 
 } // namespace
@@ -73,8 +77,7 @@ TEST(PlatformLogSinkTest, SyslogMapsLevelAndIncludesLoggerName) {
   output.log(message);
 
   EXPECT_EQ(captured_syslog.priority, LOG_WARNING);
-  EXPECT_EQ(microfmt::string_view(captured_syslog.message.data(), captured_syslog.message_size),
-            "[daemon] connection lost");
+  EXPECT_EQ(captured_syslog.message.view(), "[daemon] connection lost");
 }
 #endif
 
@@ -89,7 +92,7 @@ TEST(PlatformLogSinkTest, AndroidMapsLevelsAndHonorsSinkThreshold) {
       .lvl = microfmt::log::level::info,
       .payload = "ready",
   });
-  EXPECT_EQ(captured_android_log.message_size, 0U);
+  EXPECT_EQ(captured_android_log.message.size, 0U);
 
   output.log(microfmt::log::log_msg{
       .logger_name = "sensor",
@@ -99,8 +102,8 @@ TEST(PlatformLogSinkTest, AndroidMapsLevelsAndHonorsSinkThreshold) {
 
   EXPECT_EQ(captured_android_log.priority, ANDROID_LOG_ERROR);
   // The originating logger's name is forwarded as the logcat tag.
-  EXPECT_EQ(microfmt::string_view(captured_android_log.tag.data(), captured_android_log.tag_size), "sensor");
-  EXPECT_EQ(microfmt::string_view(captured_android_log.message.data(), captured_android_log.message_size), "overheat");
+  EXPECT_EQ(captured_android_log.tag.view(), "sensor");
+  EXPECT_EQ(captured_android_log.message.view(), "overheat");
 }
 
 TEST(PlatformLogSinkTest, AndroidFallsBackToSinkTagWhenLoggerNameIsEmpty) {
@@ -113,5 +116,5 @@ TEST(PlatformLogSinkTest, AndroidFallsBackToSinkTagWhenLoggerNameIsEmpty) {
       .payload = "no logger name",
   });
 
-  EXPECT_EQ(microfmt::string_view(captured_android_log.tag.data(), captured_android_log.tag_size), "microfmt");
+  EXPECT_EQ(captured_android_log.tag.view(), "microfmt");
 }

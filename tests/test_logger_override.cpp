@@ -4,7 +4,6 @@
 
 #include <gtest/gtest.h>
 
-#include <array>
 #include <cstddef>
 
 #include <microfmt/log/logger.hpp>
@@ -13,21 +12,26 @@ namespace {
 
 struct captured_log {
   microfmt::log::level level{microfmt::log::level::off};
-  std::array<char, 64> message{};
+  microfmt::array<char, 64> message{};
   std::size_t message_size{0};
   std::size_t count{0};
 };
 
-captured_log captured;
+// Per thread, as Rust's thread_local!: the logger is global, but each test thread reads what it logged itself.
+thread_local captured_log captured;
 
 void capture_log(const microfmt::log::log_msg &message) noexcept {
   captured.level = message.lvl;
   captured.message_size =
       message.payload.size() < captured.message.size() ? message.payload.size() : captured.message.size();
-  for (std::size_t i = 0; i < captured.message_size; ++i) {
-    captured.message[i] = message.payload[i];
-  }
+  microfmt::span<char>(captured.message)
+      .first(captured.message_size)
+      .copy_from(microfmt::span<const char>(message.payload).first(captured.message_size));
   ++captured.count;
+}
+
+microfmt::string_view captured_text() noexcept {
+  return microfmt::string_view(microfmt::span<const char>(captured.message).first(captured.message_size));
 }
 
 // Tag selecting `capture_log` as a stateless `log_sink` backend, following
@@ -47,8 +51,9 @@ template <> struct log_sink_traits<capture_log_tag> {
 
 namespace {
 
-microfmt::log::logger application_logger("application",
-                                         microfmt::log::log_sink(capture_log_tag{}, microfmt::log::level::trace));
+// Shared by every thread, so const (Rust: a `static`): logging and set_level work through a shared logger.
+const microfmt::log::logger application_logger("application",
+                                               microfmt::log::log_sink(capture_log_tag{}, microfmt::log::level::trace));
 
 } // namespace
 
@@ -63,7 +68,7 @@ TEST(LoggerConfigurationTest, DefaultMacrosUseApplicationLoggerOverride) {
 
   EXPECT_EQ(captured.count, 1U);
   EXPECT_EQ(captured.level, microfmt::log::level::info);
-  EXPECT_EQ(microfmt::string_view(captured.message.data(), captured.message_size), "value=42");
+  EXPECT_EQ(captured_text(), "value=42");
 }
 
 TEST(LoggerConfigurationTest, CompileTimeFormatStringsUseLoggerOverloads) {
@@ -75,7 +80,7 @@ TEST(LoggerConfigurationTest, CompileTimeFormatStringsUseLoggerOverloads) {
 
     EXPECT_EQ(captured.count, 1U);
     EXPECT_EQ(captured.level, microfmt::log::level::info);
-    EXPECT_EQ(microfmt::string_view(captured.message.data(), captured.message_size), "value=002a");
+    EXPECT_EQ(captured_text(), "value=002a");
 
     captured = {};
     microfmt::log::set_default_logger(&application_logger);
@@ -83,21 +88,21 @@ TEST(LoggerConfigurationTest, CompileTimeFormatStringsUseLoggerOverloads) {
 
     EXPECT_EQ(captured.count, 1U);
     EXPECT_EQ(captured.level, microfmt::log::level::warn);
-    EXPECT_EQ(microfmt::string_view(captured.message.data(), captured.message_size), "enabled=true");
+    EXPECT_EQ(captured_text(), "enabled=true");
 
     captured = {};
     MICROFMT_LOGGER_ERROR(application_logger, "code={:02X}", 0x2a);
 
     EXPECT_EQ(captured.count, 1U);
     EXPECT_EQ(captured.level, microfmt::log::level::err);
-    EXPECT_EQ(microfmt::string_view(captured.message.data(), captured.message_size), "code=2A");
+    EXPECT_EQ(captured_text(), "code=2A");
 
     captured = {};
     MICROFMT_LOGGER_DEBUG(application_logger, "ready");
 
     EXPECT_EQ(captured.count, 1U);
     EXPECT_EQ(captured.level, microfmt::log::level::debug);
-    EXPECT_EQ(microfmt::string_view(captured.message.data(), captured.message_size), "ready");
+    EXPECT_EQ(captured_text(), "ready");
 
     microfmt::log::set_default_logger(nullptr);
   }
@@ -115,7 +120,7 @@ TEST(LoggerConfigurationTest, LogAcceptsPreBuiltLogMsgForAdvancedUsage) {
 
   EXPECT_EQ(captured.count, 1U);
   EXPECT_EQ(captured.level, microfmt::log::level::warn);
-  EXPECT_EQ(microfmt::string_view(captured.message.data(), captured.message_size), "relayed payload");
+  EXPECT_EQ(captured_text(), "relayed payload");
 
   // Still honors the logger's configured level threshold.
   captured = {};
@@ -144,7 +149,7 @@ TEST(LoggerConfigurationTest, DefaultLoggerCanBeSetOrCleared) {
     microfmt::log::info("configured={}", true);
     EXPECT_EQ(captured.count, 1U);
     EXPECT_EQ(captured.level, microfmt::log::level::info);
-    EXPECT_EQ(microfmt::string_view(captured.message.data(), captured.message_size), "configured=true");
+    EXPECT_EQ(captured_text(), "configured=true");
 
     microfmt::log::set_default_logger(nullptr);
   }

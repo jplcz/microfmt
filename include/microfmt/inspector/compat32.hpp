@@ -122,6 +122,14 @@ make_remote_string32(compat32_ptr<const char> ptr, address_space_ref space RELOC
   return remote_string_view(ptr.to_uintptr(), space, scratch, max_limit);
 }
 
+/** @brief Builds a @ref remote_string_view over a 32-bit string pointer, with a span as scratch. */
+[[nodiscard]] constexpr remote_string_view make_remote_string32(compat32_ptr<const char> ptr,
+                                                                address_space_ref space RELOCO_LIFETIMEBOUND,
+                                                                span<char> scratch RELOCO_LIFETIMEBOUND,
+                                                                size_t max_limit = 4096) noexcept {
+  return remote_string_view(ptr.to_uintptr(), space, scratch, max_limit);
+}
+
 /**
  * @brief Builds a @ref remote_ref over a 32-bit object pointer.
  * @tparam T Referenced remote object type.
@@ -132,8 +140,16 @@ make_remote_string32(compat32_ptr<const char> ptr, address_space_ref space RELOC
  * @return A @ref remote_ref bound to the pointer.
  */
 template <typename T, size_t N>
-[[nodiscard]] constexpr auto make_remote_ref32(compat32_ptr<T> ptr, address_space_ref space,
-                                               std::byte (&scratch)[N]) noexcept {
+[[nodiscard]] constexpr auto make_remote_ref32(compat32_ptr<T> ptr, address_space_ref space RELOCO_LIFETIMEBOUND,
+                                               std::byte (&scratch RELOCO_LIFETIMEBOUND)[N]) noexcept {
+  return remote_ref<T>(ptr.to_uintptr(), space, scratch);
+}
+
+/** @brief Builds a @ref remote_ref over a 32-bit pointer, with a span as scratch. */
+template <typename T>
+[[nodiscard]] constexpr remote_ref<T> make_remote_ref32(compat32_ptr<T> ptr,
+                                                        address_space_ref space RELOCO_LIFETIMEBOUND,
+                                                        span<std::byte> scratch RELOCO_LIFETIMEBOUND) noexcept {
   return remote_ref<T>(ptr.to_uintptr(), space, scratch);
 }
 

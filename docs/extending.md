@@ -586,7 +586,11 @@ where the context decides whether it may block (`can_wait`).
 Advanced sinks (`extended_log_sink`, `log/extended_sink.hpp`) are separate
 from legacy `log_sink` and do not share its API. Specialize
 `extended_log_sink_traits<Tag>` with a mandatory `log` and optional `full`
-and `flush`.
+and `flush`, each taking `const context_type &`: every thread and IRQ writes
+through the same handle, so the context is Sync (its own lock, atomics). A
+context that is not Sync binds only through the unsafe
+`extended_log_sink::unsynchronized`. The metadata callback is a plain
+`log_meta (*)(const log_msg &)`.
 
 `fanout_log_sink<N, Channel>` holds up to N advanced sinks, orders thread
 writers FIFO without busy-waiting, and applies back-pressure:

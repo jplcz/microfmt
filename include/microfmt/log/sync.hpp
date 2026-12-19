@@ -15,16 +15,17 @@
  *
  * @code
  * struct my_wait_channel {
- *   void lock() noexcept;     // outer lock; held while checking the predicate
- *   void unlock() noexcept;
+ *   // Every member is const: writers on several threads share the channel (it is Sync).
+ *   void lock() const noexcept;     // outer lock; held while checking the predicate
+ *   void unlock() const noexcept;
  *
  *   // Called with the lock held. Sleeps (releasing the lock while asleep)
  *   // until pred() is true or timeout_us microseconds passed
  *   // (`wait_forever`: no deadline). Re-evaluates
  *   // pred() with the lock held. Returns the final pred() value.
- *   template <typename Pred> bool wait_for(std::uint64_t timeout_us, Pred pred) noexcept;
+ *   template <typename Pred> bool wait_for(std::uint64_t timeout_us, Pred pred) const noexcept;
  *
- *   void wake_all() noexcept; // wakes every sleeper; safe with the lock held
+ *   void wake_all() const noexcept; // wakes every sleeper; safe with the lock held
  * };
  *
  * // FreeBSD kernel sketch (not compiled here):
@@ -74,15 +75,15 @@ inline constexpr std::uint64_t wait_forever = ~std::uint64_t{0};
  * predicate once. Use for single-threaded or "discard when full" setups.
  */
 struct null_wait_channel {
-  constexpr void lock() noexcept {}
+  constexpr void lock() const noexcept {}
   RELOCO_UNSAFE("the calling thread holds the lock (the channel contract, as lock_api's RawMutex::unlock)")
-  constexpr void unlock() noexcept {}
+  constexpr void unlock() const noexcept {}
   template <typename Pred>
   RELOCO_UNSAFE("the calling thread holds the lock (the channel contract)")
-  [[nodiscard]] constexpr bool wait_for(std::uint64_t, Pred pred) noexcept {
+  [[nodiscard]] constexpr bool wait_for(std::uint64_t, Pred pred) const noexcept {
     return static_cast<bool>(pred());
   }
-  constexpr void wake_all() noexcept {}
+  constexpr void wake_all() const noexcept {}
 };
 
 /**
@@ -95,15 +96,15 @@ struct null_wait_channel {
  */
 class condition_variable_wait_channel {
 public:
-  void lock() noexcept { mutex_.lock(); }
+  void lock() const noexcept { mutex_.lock(); }
   RELOCO_UNSAFE("the calling thread holds the lock (the channel contract, as lock_api's RawMutex::unlock)")
-  void unlock() noexcept {
+  void unlock() const noexcept {
     RELOCO_UNSAFE("the caller holds mutex_, by this function's contract") { mutex_.unlock(); }
   }
 
   template <typename Pred>
   RELOCO_UNSAFE("the calling thread holds the lock (the channel contract)")
-  [[nodiscard]] bool wait_for(std::uint64_t timeout_us, Pred pred) noexcept {
+  [[nodiscard]] bool wait_for(std::uint64_t timeout_us, Pred pred) const noexcept {
     bool ok = true;
     // The caller already owns mutex_; adopt it for the wait and hand it back.
     RELOCO_UNSAFE("the caller holds mutex_, by this function's contract, so adopting it is sound; release() hands "
@@ -120,10 +121,13 @@ public:
     return ok;
   }
 
-  void wake_all() noexcept { cv_.notify_all(); }
+  void wake_all() const noexcept { cv_.notify_all(); }
 
 private:
-  reloco::mutex mutex_{};
+  // mutable only because the condition variable waits on a unique_lock<mutex>: reloco::mutex itself locks
+  // through const access.
+  RELOCO_UNSAFE("the channel's lock: its own operations synchronize, and every const member function uses it")
+  mutable reloco::mutex mutex_{};
   reloco::condition_variable cv_{};
 };
 

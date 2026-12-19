@@ -16,6 +16,7 @@ below compile cleanly under the project's strict warning set
 
 | Rule | Why |
 |---|---|
+| The sink is Sync: the traits take `const context_type &`, and the context guards its state (own lock, atomics) | Every CPU and IRQ writes through the same handle |
 | `log(ctx, msg)` never blocks on anything but the sink's own short lock, never allocates | IRQ writers call it directly, with no queue in front |
 | When full and `msg.meta.can_wait()` is **clear** (IRQ): overwrite the oldest data, or drop | IRQ writers have priority and cannot sleep |
 | When full and `msg.meta.can_wait()` is **set** (thread): drop (the fan-out already waited) | The only way to get here is a race with an IRQ writer |
@@ -37,6 +38,7 @@ Common includes and namespace for every template:
 
 ```cpp
 #include <microfmt/log/extended_logger.hpp>   // also pulls in extended_sink.hpp
+#include <reloco/guarded_mutex.hpp>
 #include <reloco/spin_lock.hpp>               // or your IRQ-safe lock
 
 namespace tpl {
@@ -59,62 +61,69 @@ struct slot {
   reloco::array<char, 120> text{};
 };
 
+// Copies the record into a slot, cutting its text to fit.
+inline void fill(slot &s, const extended_log_msg &msg) noexcept {
+  s.lvl = msg.lvl;
+  s.pid = msg.meta.pid;
+  s.tid = msg.meta.tid;
+  s.cpu = msg.meta.cpu;
+  const std::size_t n = msg.payload.size() < s.text.size() ? msg.payload.size() : s.text.size();
+  reloco::span<char>(s.text).first(n).copy_from(reloco::span<const char>(msg.payload).first(n));
+  s.len = static_cast<std::uint16_t>(n);
+}
+
+// Writers on every CPU and IRQ share the pin, so it is Sync: its state sits behind its own lock and every
+// member the traits call is const.
 template <std::size_t Slots, typename Lock> class ring_pin {
 public:
-  void push(const extended_log_msg &msg) noexcept {
-    lock_.lock();
-    if (count_ == Slots) {
+  void push(const extended_log_msg &msg) const noexcept {
+    auto guard = state_.lock();
+    ring &r = guard.get_mut();
+    if (r.count == Slots) {
       if (msg.meta.can_wait()) { // a thread writer that lost a race: drop
-        ++dropped_;
-        lock_.unlock();
+        ++r.dropped;
         return;
       }
-      head_ = (head_ + 1) % Slots; // IRQ writer: overwrite the oldest
-      --count_;
-      ++overwritten_;
+      r.head = (r.head + 1) % Slots; // IRQ writer: overwrite the oldest
+      --r.count;
+      ++r.overwritten;
     }
-    slot &s = slots_[(head_ + count_) % Slots];
-    s.lvl = msg.lvl;
-    s.pid = msg.meta.pid;
-    s.tid = msg.meta.tid;
-    s.cpu = msg.meta.cpu;
-    const std::size_t n = msg.payload.size() < s.text.size() ? msg.payload.size() : s.text.size();
-    for (std::size_t i = 0; i < n; ++i) {
-      s.text[i] = msg.payload[i];
-    }
-    s.len = static_cast<std::uint16_t>(n);
-    ++count_;
-    lock_.unlock();
+    fill(r.slots[(r.head + r.count) % Slots], msg);
+    ++r.count;
   }
 
-  [[nodiscard]] bool is_full() noexcept {
-    lock_.lock();
-    const bool r = count_ == Slots;
-    lock_.unlock();
-    return r;
+  [[nodiscard]] bool is_full() const noexcept {
+    auto guard = state_.lock();
+    return guard.get().count == Slots;
   }
 
-  [[nodiscard]] bool pop(slot &out) noexcept {
-    lock_.lock();
-    const bool ok = count_ != 0;
-    if (ok) {
-      out = slots_[head_];
-      head_ = (head_ + 1) % Slots;
-      --count_;
-    }
-    lock_.unlock();
+  [[nodiscard]] bool pop(slot &out) const noexcept {
+    bool ok = false;
+    {
+      auto guard = state_.lock();
+      ring &r = guard.get_mut();
+      ok = r.count != 0;
+      if (ok) {
+        out = r.slots[r.head];
+        r.head = (r.head + 1) % Slots;
+        --r.count;
+      }
+    } // the pin's lock is released before writers are woken
     if (ok && notifier_) {
       notifier_.notify();
     }
     return ok;
   }
 
+  // Setup, before the pin is shared.
   void set_space_notifier(space_notifier n) noexcept { notifier_ = n; }
 
 private:
-  Lock lock_{};
-  reloco::array<slot, Slots> slots_{};
-  std::size_t head_{0}, count_{0}, dropped_{0}, overwritten_{0};
+  struct ring {
+    reloco::array<slot, Slots> slots{};
+    std::size_t head{0}, count{0}, dropped{0}, overwritten{0};
+  };
+  reloco::guarded_mutex<ring, Lock> state_{};
   space_notifier notifier_{};
 };
 template <std::size_t Slots, typename Lock> struct ring_pin_tag {};
@@ -128,12 +137,12 @@ ring.set_space_notifier(fan.notifier());   // once, at setup
 
 tpl::slot rec;
 while (ring.pop(rec)) {                    // takes only the pin's lock
-  uart_write(rec.text.data(), rec.len);     // slow work happens with no lock held
+  uart_write(reloco::span<const char>(rec.text).first(rec.len)); // slow work happens with no lock held
 }
 ```
 
 Tuning: size `Slots` for the longest burst an IRQ can produce between reader
-wake-ups; watch `overwritten_`/`dropped_` (expose them as accessors if you
+wake-ups; watch `overwritten`/`dropped` (expose them as accessors if you
 need them).
 
 ## B. Console pin: always accepts, no `full`
@@ -147,25 +156,24 @@ waiting. Pair it with a ring pin if the device is slow.
 ```cpp
 // Platform primitive: writes bytes to the device. It must be IRQ-safe,
 // non-blocking and must not allocate. Examples: a polled UART register
-// loop, FreeBSD cnputs(9).
-using console_put_fn = void (*)(void *device, std::string_view text) noexcept;
+// loop, FreeBSD cnputs(9). A plain function, so every CPU can share it.
+using console_put_fn = void (*)(microfmt::string_view text) noexcept;
 
 class console_pin {
 public:
-  console_pin(console_put_fn put, void *device) noexcept : put_(put), device_(device) {}
+  explicit console_pin(console_put_fn put) noexcept : put_(put) {}
 
-  void write(const extended_log_msg &msg) noexcept {
+  void write(const extended_log_msg &msg) const noexcept {
     // Format into a stack buffer first so each record reaches the device as
     // one contiguous line, even when CPUs or IRQs log concurrently.
     microfmt::buffer_sink<256> line;
     auto out = line.as_sink();
     microfmt::format_to(out, "[cpu{} tid{}] {}: {}\n", msg.meta.cpu, msg.meta.tid, to_short_string(msg.lvl), msg.payload);
-    put_(device_, line.view());
+    put_(line.view());
   }
 
 private:
   console_put_fn put_;
-  void *device_;
 };
 struct console_pin_tag {};
 ```
@@ -186,15 +194,15 @@ public:
   filter_pin(extended_log_sink inner, std::uint32_t required_user_flags) noexcept
       : inner_(inner), required_(required_user_flags) {}
 
-  void write(const extended_log_msg &msg) noexcept {
+  void write(const extended_log_msg &msg) const noexcept {
     if ((msg.meta.user_flags() & required_) == required_) {
       inner_.log(msg);
     }
   }
-  [[nodiscard]] bool full(const extended_log_msg &msg) noexcept {
+  [[nodiscard]] bool full(const extended_log_msg &msg) const noexcept {
     return (msg.meta.user_flags() & required_) == required_ && inner_.full(msg);
   }
-  void flush() noexcept { inner_.flush(); }
+  void flush() const noexcept { inner_.flush(); }
 
 private:
   extended_log_sink inner_;
@@ -214,44 +222,37 @@ in progress instead of losing records.
 ```cpp
 template <std::size_t Batch, typename Lock> class batch_pin {
 public:
-  using drain_fn = void (*)(const slot *records, std::size_t count) noexcept;
+  using drain_fn = void (*)(reloco::span<const slot> records) noexcept;
 
   explicit batch_pin(drain_fn fn) noexcept : drain_(fn) {}
 
-  void push(const extended_log_msg &msg) noexcept {
-    lock_.lock();
-    if (n_ < Batch) {
-      slot &s = batch_[n_++];
-      s.lvl = msg.lvl;
-      s.tid = msg.meta.tid;
-      const std::size_t len = msg.payload.size() < s.text.size() ? msg.payload.size() : s.text.size();
-      for (std::size_t i = 0; i < len; ++i) {
-        s.text[i] = msg.payload[i];
-      }
-      s.len = static_cast<std::uint16_t>(len);
+  void push(const extended_log_msg &msg) const noexcept {
+    auto guard = state_.lock();
+    pending &p = guard.get_mut();
+    if (p.n < Batch) {
+      fill(p.batch[p.n++], msg);
     }
-    lock_.unlock();
   }
-  [[nodiscard]] bool is_full() noexcept {
-    lock_.lock();
-    const bool r = n_ == Batch;
-    lock_.unlock();
-    return r;
+  [[nodiscard]] bool is_full() const noexcept {
+    auto guard = state_.lock();
+    return guard.get().n == Batch;
   }
-  void flush() noexcept {
-    lock_.lock();
-    if (n_ != 0) {
-      drain_(batch_.data(), n_);
-      n_ = 0;
+  void flush() const noexcept {
+    auto guard = state_.lock();
+    pending &p = guard.get_mut();
+    if (p.n != 0) {
+      drain_(reloco::span<const slot>(p.batch).first(p.n));
+      p.n = 0;
     }
-    lock_.unlock();
   }
 
 private:
-  Lock lock_{};
+  struct pending {
+    reloco::array<slot, Batch> batch{};
+    std::size_t n{0};
+  };
   drain_fn drain_;
-  reloco::array<slot, Batch> batch_{};
-  std::size_t n_{0};
+  reloco::guarded_mutex<pending, Lock> state_{};
 };
 template <std::size_t Batch, typename Lock> struct batch_pin_tag {};
 ```
@@ -266,24 +267,24 @@ detached one outside it, so IRQ writers are never held up.
 namespace microfmt::log {
 template <std::size_t S, typename L> struct extended_log_sink_traits<tpl::ring_pin_tag<S, L>> {
   using context_type = tpl::ring_pin<S, L>;
-  static void log(value_ref<context_type> c, const extended_log_msg &m) noexcept { c->push(m); }
-  static bool full(value_ref<context_type> c, const extended_log_msg &) noexcept { return c->is_full(); }
+  static void log(const context_type &c, const extended_log_msg &m) noexcept { c.push(m); }
+  static bool full(const context_type &c, const extended_log_msg &) noexcept { return c.is_full(); }
 };
 template <> struct extended_log_sink_traits<tpl::console_pin_tag> {
   using context_type = tpl::console_pin;
-  static void log(value_ref<context_type> c, const extended_log_msg &m) noexcept { c->write(m); }
+  static void log(const context_type &c, const extended_log_msg &m) noexcept { c.write(m); }
 };
 template <> struct extended_log_sink_traits<tpl::filter_pin_tag> {
   using context_type = tpl::filter_pin;
-  static void log(value_ref<context_type> c, const extended_log_msg &m) noexcept { c->write(m); }
-  static bool full(value_ref<context_type> c, const extended_log_msg &m) noexcept { return c->full(m); }
-  static void flush(value_ref<context_type> c) noexcept { c->flush(); }
+  static void log(const context_type &c, const extended_log_msg &m) noexcept { c.write(m); }
+  static bool full(const context_type &c, const extended_log_msg &m) noexcept { return c.full(m); }
+  static void flush(const context_type &c) noexcept { c.flush(); }
 };
 template <std::size_t B, typename L> struct extended_log_sink_traits<tpl::batch_pin_tag<B, L>> {
   using context_type = tpl::batch_pin<B, L>;
-  static void log(value_ref<context_type> c, const extended_log_msg &m) noexcept { c->push(m); }
-  static bool full(value_ref<context_type> c, const extended_log_msg &) noexcept { return c->is_full(); }
-  static void flush(value_ref<context_type> c) noexcept { c->flush(); }
+  static void log(const context_type &c, const extended_log_msg &m) noexcept { c.push(m); }
+  static bool full(const context_type &c, const extended_log_msg &) noexcept { return c.is_full(); }
+  static void flush(const context_type &c) noexcept { c.flush(); }
 };
 } // namespace microfmt::log
 ```
@@ -292,8 +293,8 @@ template <std::size_t B, typename L> struct extended_log_sink_traits<tpl::batch_
 
 ```cpp
 tpl::ring_pin<8, reloco::spin_lock> ring;
-tpl::console_pin con(&uart_put, &uart0);   // uart_put: your device primitive
-tpl::batch_pin<4, reloco::mutex> batch(&drain);      // void drain(const tpl::slot *, std::size_t) noexcept
+tpl::console_pin con(&uart_put);   // uart_put: your device primitive
+tpl::batch_pin<4, reloco::mutex> batch(&drain);      // void drain(reloco::span<const tpl::slot>) noexcept
 tpl::filter_pin audit(microfmt::log::extended_log_sink(
     tpl::batch_pin_tag<4, reloco::mutex>{}, batch), /*required user flags=*/0x1);
 

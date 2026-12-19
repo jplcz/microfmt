@@ -2,11 +2,12 @@
 //
 // SPDX-License-Identifier: BSD-2-Clause
 
-#include <iostream>
 #include <string>
 #include <vector>
 
+#include <microfmt/formatters/string.hpp>
 #include <microfmt/sinks/container_sink.hpp>
+#include <microfmt/sinks/stdio.hpp>
 
 int main() {
   std::string message = "telemetry: ";
@@ -14,5 +15,5 @@ int main() {
 
   const auto packet = microfmt::format_as_container<std::vector<char>>("id={:04x}, status={}", 0x2a, "ready");
 
-  std::cout << message << "\npacket: " << std::string(packet.begin(), packet.end()) << '\n';
+  microfmt::println("{}\npacket: {}", message, microfmt::string_view(microfmt::span<const char>(packet)));
 }

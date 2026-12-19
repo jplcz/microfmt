@@ -172,11 +172,15 @@ public:
   [[nodiscard]] log_sink as_sink(level lvl = level::trace) & noexcept RELOCO_LIFETIMEBOUND {
     return log_sink(json_lines_log_sink_tag<Capacity>{}, *this, lvl);
   }
-  [[nodiscard]] extended_log_sink as_extended_sink(level lvl = level::trace) & noexcept RELOCO_LIFETIMEBOUND {
-    return extended_log_sink(json_lines_log_sink_tag<Capacity>{}, *this, lvl);
+  /** @brief Unsafe: the target `sink` is not Sync, so the caller keeps the handle on one thread at a time. */
+  RELOCO_UNSAFE("callers keep the handle and its copies on one thread at a time: the target sink is not Sync")
+  [[nodiscard]] extended_log_sink as_extended_sink(level lvl = level::trace) const & noexcept RELOCO_LIFETIMEBOUND {
+    RELOCO_UNSAFE("this function is itself unsafe, with the same contract") {
+      return extended_log_sink::unsynchronized(json_lines_log_sink_tag<Capacity>{}, *this, lvl);
+    }
   }
 
-  void log_impl(const log_msg &msg, reloco::optional_ref<const log_meta> meta = {}) noexcept {
+  void log_impl(const log_msg &msg, reloco::optional_ref<const log_meta> meta = {}) const noexcept {
     if (msg.lvl != level::off) {
       detail::emit_log_record<true, Capacity>(target_, msg, meta);
     }
@@ -199,11 +203,15 @@ public:
   [[nodiscard]] log_sink as_sink(level lvl = level::trace) & noexcept RELOCO_LIFETIMEBOUND {
     return log_sink(cbor_log_sink_tag<Capacity>{}, *this, lvl);
   }
-  [[nodiscard]] extended_log_sink as_extended_sink(level lvl = level::trace) & noexcept RELOCO_LIFETIMEBOUND {
-    return extended_log_sink(cbor_log_sink_tag<Capacity>{}, *this, lvl);
+  /** @brief Unsafe: the target `sink` is not Sync, so the caller keeps the handle on one thread at a time. */
+  RELOCO_UNSAFE("callers keep the handle and its copies on one thread at a time: the target sink is not Sync")
+  [[nodiscard]] extended_log_sink as_extended_sink(level lvl = level::trace) const & noexcept RELOCO_LIFETIMEBOUND {
+    RELOCO_UNSAFE("this function is itself unsafe, with the same contract") {
+      return extended_log_sink::unsynchronized(cbor_log_sink_tag<Capacity>{}, *this, lvl);
+    }
   }
 
-  void log_impl(const log_msg &msg, reloco::optional_ref<const log_meta> meta = {}) noexcept {
+  void log_impl(const log_msg &msg, reloco::optional_ref<const log_meta> meta = {}) const noexcept {
     if (msg.lvl != level::off) {
       detail::emit_log_record<false, Capacity>(target_, msg, meta);
     }
@@ -220,7 +228,7 @@ template <std::size_t Capacity> struct log_sink_traits<json_lines_log_sink_tag<C
 
 template <std::size_t Capacity> struct extended_log_sink_traits<json_lines_log_sink_tag<Capacity>> {
   using context_type = json_lines_log_sink<Capacity>;
-  static void log(context_type &ctx, const extended_log_msg &msg) noexcept { ctx.log_impl(msg, msg.meta); }
+  static void log(const context_type &ctx, const extended_log_msg &msg) noexcept { ctx.log_impl(msg, msg.meta); }
 };
 
 template <std::size_t Capacity> struct log_sink_traits<cbor_log_sink_tag<Capacity>> {
@@ -230,7 +238,7 @@ template <std::size_t Capacity> struct log_sink_traits<cbor_log_sink_tag<Capacit
 
 template <std::size_t Capacity> struct extended_log_sink_traits<cbor_log_sink_tag<Capacity>> {
   using context_type = cbor_log_sink<Capacity>;
-  static void log(context_type &ctx, const extended_log_msg &msg) noexcept { ctx.log_impl(msg, msg.meta); }
+  static void log(const context_type &ctx, const extended_log_msg &msg) noexcept { ctx.log_impl(msg, msg.meta); }
 };
 
 } // namespace microfmt::log

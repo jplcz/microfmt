@@ -99,33 +99,33 @@ A pin is any type with its own storage and lock, plus traits.
 ```cpp
 #include <microfmt/log/extended_sink.hpp>
 
-// Fixed-capacity record store. It owns its lock so the reader (any thread)
-// and the single fan-out writer can touch it safely.
+// Fixed-capacity record store. Every writer and the reader share it, so it is
+// Sync: its records sit behind its own lock, and its members are const.
 class record_store {
 public:
   // Writer side (fan-out thread writers one at a time; IRQ writers concurrently,
   // so this lock must be short and IRQ-safe).
-  void push(const microfmt::log::extended_log_msg &msg) noexcept {
-    lock_.lock();
-    if (full_unlocked()) {
+  void push(const microfmt::log::extended_log_msg &msg) const noexcept {
+    auto guard = records_.lock();
+    records &r = guard.get_mut();
+    if (r.full()) {
       // IRQ context: make room by dropping the oldest record.
       // Thread context: the fan-out already waited; if still full, drop.
-      if (msg.meta.can_wait()) { lock_.unlock(); return; }
-      drop_oldest_unlocked();
+      if (msg.meta.can_wait()) { return; }
+      r.drop_oldest();
     }
-    append_unlocked(msg);
-    lock_.unlock();
+    r.append(msg);
   }
 
   // Backs full(): "would this record not fit right now?".
-  bool would_overflow(const microfmt::log::extended_log_msg &msg) noexcept;
+  bool would_overflow(const microfmt::log::extended_log_msg &msg) const noexcept;
 
   // Reader side: takes ONLY this pin's lock.
-  bool pop(record &out) noexcept;
+  bool pop(record &out) const noexcept;
 
 private:
-  reloco::spin_lock lock_;     // the pin's own lock
-  // ... storage (reloco::array, ring buffer, ...)
+  struct records { /* reloco::array storage, head, count; full(), drop_oldest(), append() */ };
+  reloco::guarded_mutex<records, reloco::spin_lock> records_;  // the pin's own lock
 };
 
 struct record_store_tag {};     // selects the traits below
@@ -134,12 +134,12 @@ template <> struct microfmt::log::extended_log_sink_traits<record_store_tag> {
   using context_type = record_store;   // state the handle points at
 
   // Mandatory: store the record.
-  static void log(microfmt::value_ref<record_store> ctx, const extended_log_msg &msg) noexcept {
-    ctx->push(msg);
+  static void log(const record_store &ctx, const extended_log_msg &msg) noexcept {
+    ctx.push(msg);
   }
   // Optional: report back-pressure. Omit it and the pin is never "full".
-  static bool full(microfmt::value_ref<record_store> ctx, const extended_log_msg &msg) noexcept {
-    return ctx->would_overflow(msg);
+  static bool full(const record_store &ctx, const extended_log_msg &msg) noexcept {
+    return ctx.would_overflow(msg);
   }
 };
 ```
@@ -170,7 +170,8 @@ Stores and the fan-out must outlive every handle built from them.
 ```cpp
 // Describes the *calling* context. Runs on every record: keep it cheap and
 // context-safe.
-microfmt::log::log_meta describe_context(void *, const microfmt::log::log_msg &) noexcept {
+// A plain function: it runs on every thread and IRQ that logs.
+microfmt::log::log_meta describe_context(const microfmt::log::log_msg &) noexcept {
   microfmt::log::log_meta m;
   m.pid = current_pid();
   m.tid = current_tid();
@@ -206,12 +207,13 @@ drain that freed space; spurious calls are harmless.
 A `Channel` pairs the outer lock with the sleep/wake primitive:
 
 ```cpp
+// Every member is const: all writers share the channel (it is Sync).
 struct my_channel {
-  void lock() noexcept;
-  RELOCO_UNSAFE("the caller holds the lock") void unlock() noexcept;
+  void lock() const noexcept;
+  RELOCO_UNSAFE("the caller holds the lock") void unlock() const noexcept;
   template <typename Pred>
-  RELOCO_UNSAFE("the caller holds the lock") bool wait_for(std::uint64_t timeout_us, Pred pred) noexcept;
-  void wake_all() noexcept;
+  RELOCO_UNSAFE("the caller holds the lock") bool wait_for(std::uint64_t timeout_us, Pred pred) const noexcept;
+  void wake_all() const noexcept;
 };
 ```
 
@@ -229,9 +231,9 @@ FreeBSD kernel sketch (not compiled here):
 class bsd_channel {
 public:
   bsd_channel() noexcept { mtx_init(&mtx_, "logwait", nullptr, MTX_DEF); cv_init(&cv_, "logwait"); }
-  void lock() noexcept   { mtx_lock(&mtx_); }
-  void unlock() noexcept { mtx_unlock(&mtx_); }
-  template <typename Pred> bool wait_for(std::uint64_t us, Pred pred) noexcept {
+  void lock() const noexcept   { mtx_lock(&mtx_); }
+  void unlock() const noexcept { mtx_unlock(&mtx_); }
+  template <typename Pred> bool wait_for(std::uint64_t us, Pred pred) const noexcept {
     const int ticks = us == microfmt::log::wait_forever ? 0 : static_cast<int>(us * hz / 1'000'000) + 1;
     while (!pred()) {
       if (ticks == 0) {
@@ -242,10 +244,11 @@ public:
     }
     return true;
   }
-  void wake_all() noexcept { cv_broadcast(&cv_); }
+  void wake_all() const noexcept { cv_broadcast(&cv_); }
 private:
-  struct mtx mtx_;
-  struct cv cv_;
+  // The kernel primitives synchronize themselves; mutable only because their C API takes non-const pointers.
+  RELOCO_UNSAFE("the channel's lock and condition: their own operations synchronize") mutable struct mtx mtx_;
+  RELOCO_UNSAFE("the channel's lock and condition: their own operations synchronize") mutable struct cv cv_;
 };
 ```
 
@@ -253,7 +256,8 @@ Use `null_wait_channel` when writers must never sleep (discard on full).
 
 ## 6. Checklist
 
-* Every pin has its **own** lock; the fan-out never touches pin internals.
+* Every pin is Sync: its traits take `const context_type &`, and its state sits behind its **own** lock; the
+  fan-out never touches pin internals.
 * Pin locks are short and IRQ-safe (IRQ writers lock them directly).
 * The metadata callback sets `can_wait` correctly; IRQ code must clear it.
 * Pins overwrite or drop when `can_wait` is clear; they never sleep.
