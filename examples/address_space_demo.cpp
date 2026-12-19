@@ -177,7 +177,7 @@ int main() {
   auto staged_guest_task = guest_task_ref.load();
   if (staged_guest_task) {
     auto remote_comm_view =
-        microfmt::make_remote_string32(staged_guest_task->get().comm_name, guest_space, guest_str_scratch);
+        microfmt::make_remote_string32(staged_guest_task->comm_name, guest_space, guest_str_scratch);
     microfmt::println("Resolved Comm: {}", remote_comm_view);
   }
 

@@ -14,7 +14,7 @@ using fallible_tls = reloco::tls_provider<fault_recovery_context *, fallible_spa
 
 /*
  * `reloco::tls_provider<T *, Tag>::get()` returns
- * `result<std::reference_wrapper<T *>>` for every model with genuine
+ * `result<T * &>` for every model with genuine
  * addressable per-thread storage, or `result<T *>` by value for
  * `RELOCO_TLS_MODEL_PTHREAD`'s bit-packed-pointer specialization (see
  * reloco's `tls_provider.hpp`); this unwraps either shape to a plain
@@ -25,12 +25,7 @@ MICROFMT_API fault_recovery_context *fallible_tls_get() noexcept {
   auto result = fallible_tls::get();
   if (!result)
     return nullptr;
-  using value_type = std::decay_t<decltype(*result)>;
-  if constexpr (std::is_same_v<value_type, std::reference_wrapper<fault_recovery_context *>>) {
-    return result->get();
-  } else {
-    return *result;
-  }
+  return *result;
 }
 
 MICROFMT_API bool fallible_tls_set(fault_recovery_context *ctx) noexcept { return fallible_tls::set(ctx).has_value(); }

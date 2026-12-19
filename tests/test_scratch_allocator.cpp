@@ -51,8 +51,8 @@ TEST(ScratchAllocator, AlignsWithinUnalignedBuffers) {
   auto value = allocator.create<aligned_value>(42);
 
   ASSERT_TRUE(value);
-  EXPECT_EQ(address_of(value->get()) % alignof(aligned_value), 0U);
-  EXPECT_EQ(value->get().value, 42);
+  EXPECT_EQ(address_of(value.value()) % alignof(aligned_value), 0U);
+  EXPECT_EQ(value->value, 42);
   EXPECT_GE(allocator.size(), sizeof(aligned_value));
 }
 
@@ -119,7 +119,7 @@ TEST(ScratchAllocator, AcceptsCharacterStorage) {
   auto value = allocator.create<aligned_value>(7);
 
   ASSERT_TRUE(value);
-  EXPECT_EQ(value->get().value, 7);
+  EXPECT_EQ(value->value, 7);
 }
 
 } // namespace

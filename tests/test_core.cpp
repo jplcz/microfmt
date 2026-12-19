@@ -1052,6 +1052,14 @@ TEST(CoreIntegers, BinaryTypeFlagOrderAndWideWidths) {
   }
 }
 
+TEST(CoreFloats, LongerThanTheStackBuffer) {
+  // 1e300 in fixed notation needs 301 digits plus ".00": past the 128-byte stack buffer, so the heap path prints it.
+  const auto r = microfmt::format<512>("{:.2f}", 1e300);
+  ASSERT_EQ(r.view().size(), 304u);
+  EXPECT_EQ(r.view().substr(0, 3), "100");
+  EXPECT_EQ(r.view().substr(301), ".00");
+}
+
 TEST(CoreFloats, WidthAndZeroPadding) {
   {
     const auto r = microfmt::format<32>("[{:8.2f}]", 3.14159);

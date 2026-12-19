@@ -23,7 +23,6 @@
 #include <reloco/span.hpp>
 #include <reloco/sso_vector.hpp>
 #include <reloco/string_view.hpp>
-#include <reloco/value_ref.hpp>
 #include <type_traits>
 #include <utility>
 
@@ -77,9 +76,9 @@ public:
       if (!active_ || failed_) {
         return;
       }
-      string_pool &p = *pool_;
+      string_pool &p = pool_;
       if (piece.size() > p.max_bytes_ - p.arena_.size() ||
-          !p.arena_.try_append(reloco::span<const char>(piece.data(), piece.size()))) {
+          !p.arena_.try_append(piece.as_span())) {
         failed_ = true;
       }
     }
@@ -91,7 +90,7 @@ public:
       if (!active_) {
         return {};
       }
-      return pool_->text_from(start_);
+      return pool_.text_from(start_);
     }
 
     /** Stores the text (or finds an equal existing string and drops the copy) and closes the builder. */
@@ -99,7 +98,7 @@ public:
       if (!active_) {
         return reloco::unexpected<parse_error>(parse_error{message_, at});
       }
-      string_pool &p = *pool_;
+      string_pool &p = pool_;
       if (failed_) {
         abandon();
         return reloco::unexpected<parse_error>(parse_error{"string pool full", at});
@@ -125,8 +124,8 @@ public:
       if (!active_) {
         return;
       }
-      pool_->arena_.truncate(start_);
-      pool_->building_ = false;
+      pool_.arena_.truncate(start_);
+      pool_.building_ = false;
       active_ = false;
     }
 
@@ -143,7 +142,7 @@ public:
       }
     }
 
-    reloco::value_ref<string_pool> pool_;
+    string_pool &pool_; // the builder can be neither copied nor moved: Rust's `&'a mut StringPool`
     size_t start_;
     bool active_;
     bool failed_{false};

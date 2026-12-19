@@ -13,9 +13,16 @@
 
 #include "lexer.hpp"
 
+#include <reloco/array.hpp>
+
 namespace microfmt::rules {
 
 namespace detail {
+/** A constant word table: a `reloco::array` sized by the count of words, which converts to a span. */
+template <typename... Words>
+[[nodiscard]] constexpr reloco::array<microfmt::string_view, sizeof...(Words)> word_list(const Words &...words RELOCO_LIFETIMEBOUND) noexcept {
+  return {{microfmt::string_view(words)...}};
+}
 
 inline constexpr keyword_table c_keywords{
     "_Alignas",      "_Alignof",      "_Atomic",  "_Bool",    "_Complex",     "_Generic", "_Noreturn", "_Static_assert",
@@ -44,32 +51,26 @@ inline constexpr keyword_table cpp_keywords{
     "xor_eq"};
 // std-interop-end
 
-// NOLINTNEXTLINE(reloco-no-c-array): constant table exposed to lexer_rules as a span
-inline constexpr microfmt::string_view c_operators[] = {
+inline constexpr auto c_operators = detail::word_list(
     "<<=", ">>=", "...", "->", "++", "--", "<<", ">>", "<=", ">=", "==", "!=", "&&", "||", "+=", "-=", "*=", "/=", "%=",
-    "&=",  "|=",  "^=",  "+",  "-",  "*",  "/",  "%",  "&",  "|",  "^",  "~",  "!",  "<",  ">",  "=",  "?",  ":",  "."};
+    "&=",  "|=",  "^=",  "+",  "-",  "*",  "/",  "%",  "&",  "|",  "^",  "~",  "!",  "<",  ">",  "=",  "?",  ":",  ".");
 
-// NOLINTNEXTLINE(reloco-no-c-array): constant table exposed to lexer_rules as a span
-inline constexpr microfmt::string_view cpp_operators[] = {"<=>", "->*", "<<=", ">>=", "...", "::", ".*", "->", "++",
+inline constexpr auto cpp_operators = detail::word_list("<=>", "->*", "<<=", ">>=", "...", "::", ".*", "->", "++",
                                                           "--",  "<<",  ">>",  "<=",  ">=",  "==", "!=", "&&", "||",
                                                           "+=",  "-=",  "*=",  "/=",  "%=",  "&=", "|=", "^=", "+",
                                                           "-",   "*",   "/",   "%",   "&",   "|",  "^",  "~",  "!",
-                                                          "<",   ">",   "=",   "?",   ":",   "."};
+                                                          "<",   ">",   "=",   "?",   ":",   ".");
 
-// NOLINTNEXTLINE(reloco-no-c-array): constant table exposed to lexer_rules as a span
-inline constexpr microfmt::string_view c_string_prefixes[] = {"u8", "u", "U", "L"};
-// NOLINTNEXTLINE(reloco-no-c-array): constant table exposed to lexer_rules as a span
-inline constexpr microfmt::string_view cpp_string_prefixes[] = {"u8R", "uR", "UR", "LR", "R", "u8", "u", "U", "L"};
-// NOLINTNEXTLINE(reloco-no-c-array): constant table exposed to lexer_rules as a span
-inline constexpr microfmt::string_view c_number_suffixes[] = {"u", "l", "ul", "lu", "ll", "ull", "llu", "f"};
+inline constexpr auto c_string_prefixes = detail::word_list("u8", "u", "U", "L");
+inline constexpr auto cpp_string_prefixes = detail::word_list("u8R", "uR", "UR", "LR", "R", "u8", "u", "U", "L");
+inline constexpr auto c_number_suffixes = detail::word_list("u", "l", "ul", "lu", "ll", "ull", "llu", "f");
 
 inline constexpr keyword_table lua_keywords{"and",      "break",  "do",   "else", "elseif", "end",  "false", "for",
                                             "function", "goto",   "if",   "in",   "local",  "nil",  "not",   "or",
                                             "repeat",   "return", "then", "true", "until",  "while"};
-// NOLINTNEXTLINE(reloco-no-c-array): constant table exposed to lexer_rules as a span
-inline constexpr microfmt::string_view lua_operators[] = {"...", "..", "==", "~=", "<=", ">=", "//", "::", "<<",
+inline constexpr auto lua_operators = detail::word_list("...", "..", "==", "~=", "<=", ">=", "//", "::", "<<",
                                                           ">>",  "+",  "-",  "*",  "/",  "%",  "^",  "#",  "&",
-                                                          "~",   "|",  "<",  ">",  "=",  ".",  ":"};
+                                                          "~",   "|",  "<",  ">",  "=",  ".",  ":");
 
 // Lower-case on purpose: the SQL preset sets keywords_ignore_case.
 inline constexpr keyword_table sql_keywords{
@@ -80,28 +81,21 @@ inline constexpr keyword_table sql_keywords{
     "join",   "key",   "left",     "like",    "limit",      "not",      "null",   "offset",   "on",
     "or",     "order", "outer",    "primary", "references", "rollback", "select", "set",      "table",
     "then",   "union", "unique",   "update",  "values",     "view",     "when",   "where",    "with"};
-// NOLINTNEXTLINE(reloco-no-c-array): constant table exposed to lexer_rules as a span
-inline constexpr microfmt::string_view sql_operators[] = {"<>", "<=", ">=", "!=", "||", "::", "=", "<", ">", "+", "-",
-                                                          "*",  "/",  "%",  "&",  "|",  "^",  "~", "!", "?", ":"};
+inline constexpr auto sql_operators = detail::word_list("<>", "<=", ">=", "!=", "||", "::", "=", "<", ">", "+", "-",
+                                                          "*",  "/",  "%",  "&",  "|",  "^",  "~", "!", "?", ":");
 
 inline constexpr keyword_table toml_keywords{"false", "inf", "nan", "true"};
-// NOLINTNEXTLINE(reloco-no-c-array): constant table exposed to lexer_rules as a span
-inline constexpr microfmt::string_view toml_operators[] = {"=", "+", "-"};
-// NOLINTNEXTLINE(reloco-no-c-array): constant table exposed to lexer_rules as a span
-inline constexpr microfmt::string_view ini_comments[] = {"#"};
-// NOLINTNEXTLINE(reloco-no-c-array): constant table exposed to lexer_rules as a span
-inline constexpr microfmt::string_view ini_operators[] = {"=", ":"};
-// NOLINTNEXTLINE(reloco-no-c-array): constant table exposed to lexer_rules as a span
-inline constexpr microfmt::string_view kv_comments[] = {";"};
-// NOLINTNEXTLINE(reloco-no-c-array): constant table exposed to lexer_rules as a span
-inline constexpr microfmt::string_view kv_operators[] = {"="};
+inline constexpr auto toml_operators = detail::word_list("=", "+", "-");
+inline constexpr auto ini_comments = detail::word_list("#");
+inline constexpr auto ini_operators = detail::word_list("=", ":");
+inline constexpr auto kv_comments = detail::word_list(";");
+inline constexpr auto kv_operators = detail::word_list("=");
 
 inline constexpr keyword_table json_keywords{"false", "null", "true"};
 
 inline constexpr keyword_table shell_keywords{"case", "do",  "done", "elif", "else", "esac",
                                               "fi",   "for", "if",   "in",   "then", "while"};
-// NOLINTNEXTLINE(reloco-no-c-array): constant table exposed to lexer_rules as a span
-inline constexpr microfmt::string_view shell_operators[] = {"&&", "||", ";;", ">>", "<<", "|", "&", ">", "<", "="};
+inline constexpr auto shell_operators = detail::word_list("&&", "||", ";;", ">>", "<<", "|", "&", ">", "<", "=");
 
 [[nodiscard]] constexpr lexer_rules make_c() noexcept {
   lexer_rules r;

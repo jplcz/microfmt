@@ -10,6 +10,9 @@
 #include "../microfmt.hpp"
 #include <cstddef>
 #include <cstdio>
+#include <reloco/array.hpp>
+#include <reloco/span.hpp>
+#include <reloco/vector.hpp>
 #include <string_view>
 #include <type_traits>
 
@@ -109,15 +112,15 @@ inline constexpr parsed_float_spec parse_float_spec(microfmt::string_view spec) 
   return res;
 }
 
-// Build a standard printf format string (e.g., "%+#.4f" or "%Lg")
 /**
- * @brief Builds a `printf`-style format string into a caller buffer.
+ * @brief Builds a `printf`-style format string such as `%+#.*f` or `%*Lg`.
  * @tparam T Floating type (adds the `L` prefix for `long double`).
- * @param dest Output buffer (must fit the produced format string).
  * @param spec Parsed format specifier to translate.
- * @return Number of bytes written to @p dest, excluding the null terminator.
+ * @return The NUL-terminated format: a `%`, the flags, `*` for a width and `.*` for a precision (both passed as
+ * `int` arguments), then the conversion. At most 10 bytes.
  */
-template <typename T> inline size_t build_printf_float_format(char *dest, const parsed_float_spec &spec) noexcept {
+template <typename T> inline reloco::array<char, 16> build_printf_float_format(const parsed_float_spec &spec) noexcept {
+  reloco::array<char, 16> dest{};
   size_t idx = 0;
   dest[idx++] = '%';
 
@@ -144,7 +147,7 @@ template <typename T> inline size_t build_printf_float_format(char *dest, const 
 
   dest[idx++] = spec.type;
   dest[idx] = '\0';
-  return idx;
+  return dest;
 }
 
 /**
@@ -160,35 +163,40 @@ template <typename T> inline size_t build_printf_float_format(char *dest, const 
  */
 template <typename T>
 inline void format_float_via_printf(T val, const parsed_float_spec &spec, const sink &out) noexcept {
-  char fmt_buf[16] = {};
-  build_printf_float_format<T>(fmt_buf, spec);
-
-  char buf[128] = {};
-  const auto print_float = [&spec, &fmt_buf, &val](char *dest, size_t size) noexcept {
-    if (spec.width > 0 && spec.precision >= 0)
-      return std::snprintf(dest, size, fmt_buf, spec.width, spec.precision, val);
-    if (spec.width > 0)
-      return std::snprintf(dest, size, fmt_buf, spec.width, val);
-    if (spec.precision >= 0)
-      return std::snprintf(dest, size, fmt_buf, spec.precision, val);
-    return std::snprintf(dest, size, fmt_buf, val);
-  };
-  const int written = print_float(buf, sizeof(buf));
-
-  if (written > 0) {
-    if (static_cast<size_t>(written) < sizeof(buf)) {
-      out.write(microfmt::string_view(buf, static_cast<size_t>(written)));
-    } else {
-      // Stack buffer overflow fallback (rare for extreme precision)
-      size_t heap_size = static_cast<size_t>(written) + 1;
-      auto *heap_buf = new (std::nothrow) char[heap_size];
-      if (heap_buf != nullptr) {
-        (void)print_float(heap_buf, heap_size);
-        out.write(microfmt::string_view(heap_buf, static_cast<size_t>(written)));
-        delete[] heap_buf;
-      }
+  const reloco::array<char, 16> format = build_printf_float_format<T>(spec);
+  // Writes at most dest.size() bytes (NUL included); returns the length the whole text needs.
+  const auto print_float = [&spec, &format, &val](reloco::span<char> dest) noexcept -> int {
+    RELOCO_UNSAFE("format is NUL-terminated and built by build_printf_float_format: a `*` width and a `.*` "
+                  "precision are passed as int exactly when it holds them, then one T matching its conversion "
+                  "(`L` for long double); snprintf writes at most dest.size() bytes into dest") {
+      if (spec.width > 0 && spec.precision >= 0)
+        return std::snprintf(dest.data(), dest.size(), format.data(), spec.width, spec.precision, val);
+      if (spec.width > 0)
+        return std::snprintf(dest.data(), dest.size(), format.data(), spec.width, val);
+      if (spec.precision >= 0)
+        return std::snprintf(dest.data(), dest.size(), format.data(), spec.precision, val);
+      return std::snprintf(dest.data(), dest.size(), format.data(), val);
     }
+  };
+
+  reloco::array<char, 128> buf{};
+  const int written = print_float(buf.as_span());
+  if (written <= 0) {
+    return;
   }
+  const size_t length = static_cast<size_t>(written);
+  if (length < buf.size()) {
+    out.write(microfmt::string_view::from_bytes(buf.as_span().first(length)));
+    return;
+  }
+  // Stack buffer overflow fallback (rare for extreme precision)
+  reloco::vector<char> heap;
+  if (!heap.try_resize(length + 1)) {
+    return;
+  }
+  const reloco::span<char> text(heap);
+  (void)print_float(text);
+  out.write(microfmt::string_view::from_bytes(text.first(length)));
 }
 
 } // namespace detail

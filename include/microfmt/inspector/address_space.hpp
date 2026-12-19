@@ -584,7 +584,7 @@ public:
    * @brief Loads the object into the scratch buffer.
    * @return The object in the scratch buffer, or a precise loading error.
    */
-  [[nodiscard]] expected<std::reference_wrapper<T>, remote_load_error> load() const noexcept {
+  [[nodiscard]] expected<T &, remote_load_error> load() const noexcept {
     static_assert(reloco::is_from_bytes_v<T>, "remote_ref<T> makes a T from remote bytes: T must be valid for every "
                                               "bit pattern (RELOCO_FROM_BYTES, zerocopy's FromBytes)");
     if (addr_ == 0)
@@ -598,7 +598,7 @@ public:
       return reloco::unexpected(remote_load_error::invalid_address_space);
     if (!space_.read_bytes(addr_, scratch_.first(sizeof(T))))
       return reloco::unexpected(remote_load_error::read_failed);
-    return std::ref(staged->front());
+    return staged->front();
   }
 
 private:
@@ -713,7 +713,7 @@ template <typename T> struct formatter<remote_ref<T>> {
     formatter<T> elem_fmt;
     format_parse_context pctx(spec_);
     elem_fmt.parse(pctx);
-    elem_fmt.format(staged->get(), out);
+    elem_fmt.format(staged.value(), out);
   }
 };
 

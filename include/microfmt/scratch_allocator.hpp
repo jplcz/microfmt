@@ -71,7 +71,7 @@ public:
    * @return The new object, or `error::allocation_failed` if it does not fit.
    */
   template <typename T, typename... Args>
-  [[nodiscard]] reloco::result<std::reference_wrapper<T>> create(Args &&...args) const noexcept RELOCO_LIFETIMEBOUND {
+  [[nodiscard]] reloco::result<T &> create(Args &&...args) const noexcept RELOCO_LIFETIMEBOUND {
     static_assert(std::is_trivially_destructible_v<T>, "scratch_allocator only permits trivially destructible types");
     static_assert(std::is_nothrow_constructible_v<T, Args...>, "scratch_allocator constructs objects noexcept");
     const reloco::optional<size_t> at = reserve(sizeof(T), alignof(T), 1);
@@ -81,7 +81,7 @@ public:
     const span<std::byte> raw = m_buf.subspan(*at, sizeof(T));
     RELOCO_UNSAFE("raw is sizeof(T) bytes of m_buf aligned for T, which reserve hands out once: no other allocation "
                   "overlaps it until reset(), which takes the allocator exclusively") {
-      return std::ref(*::new (static_cast<void *>(raw.data())) T(std::forward<Args>(args)...));
+      return *::new (static_cast<void *>(raw.data())) T(std::forward<Args>(args)...);
     }
   }
 

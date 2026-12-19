@@ -615,7 +615,7 @@ TEST(RemoteRef, ReturnsPreciseLoadErrors) {
 
   auto loaded = valid.load();
   ASSERT_TRUE(loaded);
-  EXPECT_EQ(loaded->get().value, source.value);
+  EXPECT_EQ(loaded->value, source.value);
 
   microfmt::remote_ref<object> null_ref(0, local_space(), scratch);
   auto null_result = null_ref.load();

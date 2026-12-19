@@ -52,7 +52,7 @@ int main() {
 
   auto loaded = task_ref.load();
   if (loaded) {
-    microfmt::println("Direct read()       : id={}, priority={}", loaded->get().id, loaded->get().priority);
+    microfmt::println("Direct read()       : id={}, priority={}", loaded->id, loaded->priority);
   }
 
   // A raw write back to the very same object also succeeds.

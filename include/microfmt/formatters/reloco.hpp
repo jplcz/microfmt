@@ -1678,7 +1678,7 @@ template <typename T> struct formatter<reloco::once_cell<T>> {
       out.write("(uninit)");
       return;
     }
-    underlying_formatter.format(value->get(), out);
+    underlying_formatter.format(value.value(), out);
   }
 };
 
@@ -1694,7 +1694,7 @@ template <typename T, typename F> struct formatter<reloco::lazy_cell<T, F>> {
       out.write("(uninit)");
       return;
     }
-    underlying_formatter.format(value->get(), out);
+    underlying_formatter.format(value.value(), out);
   }
 };
 

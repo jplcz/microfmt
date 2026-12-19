@@ -194,7 +194,7 @@ template <> struct formatter<reloco::json_cref> {
 
   void format(const reloco::json_cref &v, const sink &out) const noexcept {
     if (const auto j = v.try_get()) {
-      value_formatter.format(j->get(), out);
+      value_formatter.format(j.value(), out);
     } else {
       out.write("null");
     }

@@ -19,7 +19,8 @@
 #include <reloco/function_ref.hpp>
 #include <reloco/span.hpp>
 #include <reloco/string_view.hpp>
-#include <reloco/value_ref.hpp>
+#include <reloco/cell.hpp>
+#include <functional>
 
 namespace microfmt {
 
@@ -29,65 +30,93 @@ using window_reader = reloco::function_ref<size_t(reloco::span<char>)>;
 /** Smallest window: four times the largest lookahead margin the stream ever asks for (64 bytes). */
 inline constexpr size_t kMinStreamWindow = 256;
 
-/** The shared state behind a window. Copies of a `token_stream` all point at one of these. */
-struct RELOCO_POINTER window_state {
-  reloco::span<char> buffer;
-  window_reader reader;
-  size_t used{0};         ///< Bytes of `buffer` holding input.
-  size_t base{0};         ///< Absolute offset (bytes since the start of the input) of `buffer[0]`.
-  uint32_t generation{0}; ///< Bumped by every discard; stream copies made earlier are stale.
-  bool eof{false};        ///< The reader returned 0.
-  bool overflowed{false}; ///< A token did not fit; the window is too small for this input.
+/**
+ * The shared state behind a window. Copies of a `token_stream` all refer to one of these, read-only: what changes
+ * (the fill level, the base offset, the flags) sits in cells, as Rust shares a `&WindowState` whose counters are
+ * `Cell`s, and the bytes are written through the span the window owns.
+ */
+class RELOCO_POINTER window_state {
+public:
+  window_state(reloco::span<char> storage RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS,
+               window_reader source RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept
+      : buffer_(storage), reader_(source) {}
 
-  window_state(reloco::span<char> storage RELOCO_LIFETIMEBOUND, window_reader source RELOCO_LIFETIMEBOUND) noexcept
-      : buffer(storage), reader(source) {}
+  /** The input currently held. */
+  [[nodiscard]] reloco::string_view text() const noexcept RELOCO_LIFETIMEBOUND {
+    return reloco::string_view::from_bytes(buffer_.first(used_.get()));
+  }
+  /** Bytes of the window holding input. */
+  [[nodiscard]] size_t used() const noexcept { return used_.get(); }
+  /** Size of the window. */
+  [[nodiscard]] size_t capacity() const noexcept { return buffer_.size(); }
+  /** Absolute offset (bytes since the start of the input) of the first byte held. */
+  [[nodiscard]] size_t base() const noexcept { return base_.get(); }
+  /** Bumped by every discard; stream copies made earlier are stale. */
+  [[nodiscard]] uint32_t generation() const noexcept { return generation_.get(); }
+  /** The reader returned 0. */
+  [[nodiscard]] bool eof() const noexcept { return eof_.get(); }
+  /** A token did not fit since the last discard; the window is too small for this input. */
+  [[nodiscard]] bool overflowed() const noexcept { return overflowed_.get(); }
+  void mark_overflowed() const noexcept { overflowed_.set(true); }
 
-  [[nodiscard]] reloco::string_view text() const noexcept { return reloco::string_view(buffer.data(), used); }
-
-  /** Reads until `used >= want`, the window is full or the input ends. */
-  void fill(size_t want) noexcept {
-    while (!eof && used < want && used < buffer.size()) {
-      const size_t room = buffer.size() - used;
-      const size_t got = reader(buffer.subspan(used));
+  /** Reads until `used() >= want`, the window is full or the input ends. */
+  void fill(size_t want) const noexcept {
+    while (!eof_.get() && used_.get() < want && used_.get() < buffer_.size()) {
+      const size_t used = used_.get();
+      const size_t room = buffer_.size() - used;
+      const size_t got = reader_(buffer_.subspan(used));
       if (got == 0) {
-        eof = true;
+        eof_.set(true);
       } else {
-        used += got < room ? got : room;
+        used_.set(used + (got < room ? got : room));
       }
     }
   }
 
   /** Drops the first `count` bytes: the rest moves to the front and the base grows. */
-  void discard(size_t count) noexcept {
+  void discard(size_t count) const noexcept {
+    const size_t used = used_.get();
     if (count == 0 || count > used) {
       return;
     }
-    for (size_t i = count; i < used; ++i) {
-      buffer[i - count] = buffer[i];
+    const reloco::span<char> kept = buffer_.subspan(count, used - count);
+    size_t to = 0;
+    for (const char c : kept) {
+      buffer_[to++] = c;
     }
-    used -= count;
-    base += count;
-    ++generation;
-    overflowed = false;
+    used_.set(used - count);
+    base_.set(base_.get() + count);
+    generation_.set(generation_.get() + 1);
+    overflowed_.set(false);
   }
+
+private:
+  reloco::span<char> buffer_;
+  window_reader reader_;
+  reloco::cell<size_t> used_{0};
+  reloco::cell<size_t> base_{0};
+  reloco::cell<uint32_t> generation_{0};
+  reloco::cell<bool> eof_{false};
+  reloco::cell<bool> overflowed_{false};
 };
 
 /** Non-template handle to a `stream_window`; what `token_stream` takes. */
 class RELOCO_POINTER window_ref {
 public:
-  explicit window_ref(window_state &state RELOCO_LIFETIMEBOUND) noexcept : state_(state) {}
+  explicit window_ref(const window_state &state RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept
+      : state_(state) {}
 
-  [[nodiscard]] window_state &state() const noexcept { return *state_; }
+  [[nodiscard]] const window_state &state() const noexcept { return state_.get(); }
 
   /** True when a token did not fit in the window since the last discard (the window is too small). */
-  [[nodiscard]] bool overflowed() const noexcept { return state().overflowed; }
+  [[nodiscard]] bool overflowed() const noexcept { return state().overflowed(); }
   /** Absolute offset of the first byte currently in the window. */
-  [[nodiscard]] size_t base() const noexcept { return state().base; }
+  [[nodiscard]] size_t base() const noexcept { return state().base(); }
   /** Bytes currently in the window. */
-  [[nodiscard]] size_t used() const noexcept { return state().used; }
+  [[nodiscard]] size_t used() const noexcept { return state().used(); }
 
 private:
-  reloco::value_ref<window_state> state_;
+  std::reference_wrapper<const window_state> state_;
 };
 
 /**
@@ -103,7 +132,7 @@ template <size_t N> class RELOCO_OWNER stream_window {
 public:
   /** @param reader `size_t(span<char>)`: fill the span, return the byte count, 0 at the end of the input. */
   explicit stream_window(window_reader reader RELOCO_LIFETIMEBOUND) noexcept
-      : state_(reloco::span<char>(buffer_.data(), N), reader) {}
+      : state_(buffer_.as_span(), reader) {}
 
   stream_window(const stream_window &) = delete;
   stream_window &operator=(const stream_window &) = delete;

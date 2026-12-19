@@ -22,6 +22,7 @@
 #include <reloco/array.hpp>
 #include <reloco/expected.hpp>
 #include <reloco/optional.hpp>
+#include <reloco/optional_ref.hpp>
 #include <string>
 #include <type_traits>
 #include <utility>
@@ -47,7 +48,7 @@ public:
   explicit constexpr token_stream(microfmt::string_view source RELOCO_LIFETIMEBOUND, const lexer_rules &rules,
                                   const string_pool_ref &strings RELOCO_LIFETIMEBOUND) noexcept
       : token_stream(source, rules) {
-    strings_ = reloco::value_ptr<const string_pool_ref>(&strings);
+    strings_ = strings;
   }
 
   /**
@@ -56,8 +57,8 @@ public:
    * The window must outlive the stream and every copy of it.
    */
   explicit token_stream(window_ref window RELOCO_LIFETIMEBOUND, const lexer_rules &rules) noexcept
-      : source_(), lexer_(microfmt::string_view(), rules), window_(&window.state()),
-        generation_(window.state().generation), margin_(stream_margin(rules)) {
+      : source_(), lexer_(microfmt::string_view(), rules), window_(window.state()),
+        generation_(window.state().generation()), margin_(stream_margin(rules)) {
     refill();
   }
 
@@ -65,7 +66,7 @@ public:
   explicit token_stream(window_ref window RELOCO_LIFETIMEBOUND, const lexer_rules &rules,
                         const string_pool_ref &strings RELOCO_LIFETIMEBOUND) noexcept
       : token_stream(window, rules) {
-    strings_ = reloco::value_ptr<const string_pool_ref>(&strings);
+    strings_ = strings;
   }
 
   /** Next token, not consumed. */
@@ -93,7 +94,7 @@ public:
   [[nodiscard]] constexpr microfmt::string_view source() const noexcept { return window_ ? window_->text() : source_; }
 
   /** Absolute offset of `source()[0]`: 0 unless the stream is streaming and has discarded input. */
-  [[nodiscard]] constexpr size_t source_base() const noexcept { return window_ ? window_->base : 0; }
+  [[nodiscard]] constexpr size_t source_base() const noexcept { return window_ ? window_->base() : 0; }
 
   /** True when the next token is `end`. */
   [[nodiscard]] constexpr bool at_end() const noexcept { return first_.kind == token_kind::end; }
@@ -197,7 +198,7 @@ public:
   [[nodiscard]] constexpr bool raw_cut() const noexcept { return cut_; }
 
   /** True when a token did not fit in the window since the last discard: the window is too small for the input. */
-  [[nodiscard]] constexpr bool window_too_small() const noexcept { return window_ && window_->overflowed; }
+  [[nodiscard]] constexpr bool window_too_small() const noexcept { return window_ && window_->overflowed(); }
 
   /** True when a string pool was supplied to the constructor. */
   [[nodiscard]] constexpr bool has_strings() const noexcept { return static_cast<bool>(strings_); }
@@ -217,7 +218,7 @@ public:
    * No effect without a window. Offsets, lines and columns stay absolute.
    */
   void discard_consumed() noexcept {
-    if (!window_ || window_->generation != generation_) {
+    if (!window_ || window_->generation() != generation_) {
       return;
     }
     const microfmt::string_view text = window_->text();
@@ -227,7 +228,7 @@ public:
       --keep;
     }
     // A very long line is not worth keeping for the error snippet: it would leave no room.
-    if (consumed - keep > window_->buffer.size() / 2) {
+    if (consumed - keep > window_->capacity() / 2) {
       keep = consumed;
     }
     drop_bytes(keep);
@@ -280,8 +281,8 @@ private:
   }
 
   token lex_windowed() noexcept {
-    window_state &w = *window_;
-    if (w.generation != generation_) {
+    const window_state &w = *window_;
+    if (w.generation() != generation_) {
       return token{};
     }
     for (;;) {
@@ -289,24 +290,24 @@ private:
       const lexer::position start = lexer_.state();
       token t = lexer_.next();
       const size_t end = t.offset + t.text.size();
-      if (w.eof || end + margin_ <= w.used) {
-        t.offset += w.base;
+      if (w.eof() || end + margin_ <= w.used()) {
+        t.offset += w.base();
         return t;
       }
-      if (w.used >= w.buffer.size()) {
+      if (w.used() >= w.capacity()) {
         return overflow_token(w, t);
       }
       const size_t want = end + margin_;
-      w.fill(want < w.buffer.size() ? want : w.buffer.size());
+      w.fill(want < w.capacity() ? want : w.capacity());
       lexer_.restore(start);
     }
   }
 
   // The window is full and the token touches its end: hand back what is there as an `error` token (or `end` when
   // nothing is left) so the parser reports it, and remember that the window is too small.
-  token overflow_token(window_state &w, token t RELOCO_LIFETIMEBOUND) noexcept {
-    w.overflowed = true;
-    if (t.offset >= w.used) {
+  token overflow_token(const window_state &w, token t RELOCO_LIFETIMEBOUND) noexcept {
+    w.mark_overflowed();
+    if (t.offset >= w.used()) {
       t.kind = token_kind::end;
       t.text = microfmt::string_view();
     } else {
@@ -314,19 +315,19 @@ private:
       t.text = w.text().substr(t.offset);
       lexer_.restore(lexer_.position_after(t));
     }
-    t.offset += w.base;
+    t.offset += w.base();
     return t;
   }
 
   token take_raw_windowed(microfmt::string_view stop_bytes) noexcept {
-    window_state &w = *window_;
-    if (w.generation != generation_) {
+    const window_state &w = *window_;
+    if (w.generation() != generation_) {
       return token{};
     }
     const bool continuing = cut_;
     cut_ = false;
-    if (continuing && w.used >= w.buffer.size()) {
-      drop_bytes(after_previous_.pos < w.used ? after_previous_.pos : w.used);
+    if (continuing && w.used() >= w.capacity()) {
+      drop_bytes(after_previous_.pos < w.used() ? after_previous_.pos : w.used());
     }
     lexer_.restore(after_previous_);
     token piece;
@@ -334,19 +335,19 @@ private:
       lexer_.set_source(w.text());
       const lexer::position start = lexer_.state();
       piece = lexer_.take_raw(stop_bytes);
-      const bool reached_end = piece.offset + piece.text.size() >= w.used;
-      if (!reached_end || w.eof) {
+      const bool reached_end = piece.offset + piece.text.size() >= w.used();
+      if (!reached_end || w.eof()) {
         break;
       }
-      if (w.used >= w.buffer.size()) {
+      if (w.used() >= w.capacity()) {
         cut_ = true;
         break;
       }
-      w.fill(w.buffer.size());
+      w.fill(w.capacity());
       lexer_.restore(start);
     }
     after_previous_ = lexer_.state();
-    piece.offset += w.base;
+    piece.offset += w.base();
     previous_ = piece;
     if (cut_) {
       first_ = token{};
@@ -364,7 +365,7 @@ private:
       return;
     }
     window_->discard(count);
-    generation_ = window_->generation;
+    generation_ = window_->generation();
     after_previous_.pos -= count;
     previous_.text = microfmt::string_view();
   }
@@ -381,8 +382,8 @@ private:
   token second_;
   token previous_{};
   lexer::position after_previous_{};
-  reloco::value_ptr<window_state> window_{};
-  reloco::value_ptr<const string_pool_ref> strings_{};
+  reloco::optional_ref<const window_state> window_{};
+  reloco::optional_ref<const string_pool_ref> strings_{};
   uint32_t generation_{0};
   size_t margin_{16};
   bool cut_{false};
@@ -496,6 +497,11 @@ template <typename T> struct no_mixfix {
   }
 };
 
+/** Paren callback used when none is given: returns the inner value unchanged. */
+template <typename T> struct no_paren {
+  reloco::expected<T, parse_error> operator()(const token &, T inner, token_stream &) const noexcept { return inner; }
+};
+
 /** C++17 detection idiom: `is_detected<Op, Args...>` is true when `Op<Args...>` is a valid type. */
 template <typename Void, template <typename...> class Op, typename... Args> struct detector : std::false_type {};
 template <template <typename...> class Op, typename... Args>
@@ -518,10 +524,10 @@ using paren_call_t = decltype(std::declval<A &>().make_paren(std::declval<X>()..
 
 /** Forwards to `actions.make_paren`, or returns the inner value unchanged when the actions object has none. */
 template <typename T, typename Actions> struct RELOCO_POINTER paren_forwarder {
-  Actions *actions;
+  Actions &actions;
   reloco::expected<T, parse_error> operator()(const token &open, T inner, token_stream &s) const noexcept {
     if constexpr (is_detected_v<paren_call_t, Actions, const token &, T, token_stream &>) {
-      return actions->make_paren(open, std::move(inner), s);
+      return actions.make_paren(open, std::move(inner), s);
     } else {
       (void)actions;
       (void)open;
@@ -533,20 +539,19 @@ template <typename T, typename Actions> struct RELOCO_POINTER paren_forwarder {
 
 /** Forwards to `actions.make_mixfix`, or fails when the actions object has none. */
 template <typename T, typename Actions> struct RELOCO_POINTER mixfix_forwarder {
-  Actions *actions;
-  token_stream *stream;
+  Actions &actions;
   template <typename Expr>
   reloco::expected<T, parse_error> operator()(const mixfix_op &op, token_stream &s, Expr &expr) const noexcept {
     if constexpr (is_detected_v<mixfix_call_t, Actions, const mixfix_op &, token_stream &, Expr &>) {
-      return actions->make_mixfix(op, s, expr);
+      return actions.make_mixfix(op, s, expr);
     } else {
-      return reloco::unexpected<parse_error>(stream->error_here("no make_mixfix callback"));
+      return reloco::unexpected<parse_error>(s.error_here("no make_mixfix callback"));
     }
   }
 };
 
 template <typename T, typename Primary, typename MakeBinary, typename MakePrefix, typename MakePostfix,
-          typename MakeTernary, typename MakeMixfix = no_mixfix<T>, typename MakeParen = void>
+          typename MakeTernary, typename MakeMixfix = no_mixfix<T>, typename MakeParen = no_paren<T>>
 class RELOCO_POINTER expression_parser {
 public:
   expression_parser(token_stream &ts RELOCO_LIFETIMEBOUND, span<const binary_op> binary RELOCO_LIFETIMEBOUND,
@@ -557,8 +562,8 @@ public:
                     MakePrefix &make_prefix RELOCO_LIFETIMEBOUND, MakePostfix &make_postfix RELOCO_LIFETIMEBOUND,
                     MakeTernary &make_ternary RELOCO_LIFETIMEBOUND, size_t max_depth,
                     span<const mixfix_op> mixfix RELOCO_LIFETIMEBOUND = {},
-                    MakeMixfix *make_mixfix RELOCO_LIFETIMEBOUND = nullptr,
-                    MakeParen *make_paren RELOCO_LIFETIMEBOUND = nullptr) noexcept
+                    reloco::optional_ref<MakeMixfix> make_mixfix RELOCO_LIFETIMEBOUND = {},
+                    reloco::optional_ref<MakeParen> make_paren RELOCO_LIFETIMEBOUND = {}) noexcept
       : ts_(ts), binary_(binary), prefix_(prefix), postfix_(postfix), mixfix_(mixfix), ternary_(ternary),
         primary_(primary), make_binary_(make_binary), make_prefix_(make_prefix), make_postfix_(make_postfix),
         make_ternary_(make_ternary), make_mixfix_(make_mixfix), make_paren_(make_paren), max_depth_(max_depth) {}
@@ -693,7 +698,7 @@ private:
 
   // Tokens borrow the source text, not the stream, so `open` stays valid while `ts_` advances.
   [[nodiscard]] reloco::expected<T, parse_error> parse_operand() noexcept {
-    if (const reloco::optional<mixfix_op> form = find_mixfix(ts_.peek()); form && make_mixfix_ != nullptr) {
+    if (const reloco::optional<mixfix_op> form = find_mixfix(ts_.peek()); form && make_mixfix_) {
       ts_.next();
       return (*make_mixfix_)(*form, ts_, *this);
     }
@@ -714,12 +719,9 @@ private:
       if (auto close = ts_.expect(token_kind::punctuation, ")", "expected ')'"); !close) {
         return reloco::unexpected<parse_error>(close.error());
       }
-      if constexpr (!std::is_void_v<MakeParen>) {
-        if (make_paren_ != nullptr) {
-          return (*make_paren_)(open, std::move(inner).value(), ts_);
-        }
+      if (make_paren_) {
+        return (*make_paren_)(open, std::move(inner).value(), ts_);
       }
-      (void)open;
       return inner;
     }
     return primary_(ts_);
@@ -736,8 +738,8 @@ private:
   MakePrefix &make_prefix_;
   MakePostfix &make_postfix_;
   MakeTernary &make_ternary_;
-  MakeMixfix *make_mixfix_;
-  [[maybe_unused]] MakeParen *make_paren_;
+  reloco::optional_ref<MakeMixfix> make_mixfix_;
+  reloco::optional_ref<MakeParen> make_paren_;
   size_t max_depth_;
   size_t depth_{0};
 };
@@ -888,11 +890,11 @@ template <typename T, typename Actions>
       detail::expression_parser<T, decltype(primary), decltype(make_binary), decltype(make_prefix),
                                 decltype(make_postfix), decltype(make_ternary), detail::mixfix_forwarder<T, Actions>,
                                 detail::paren_forwarder<T, Actions>>;
-  detail::mixfix_forwarder<T, Actions> adapter{&actions, &ts};
-  detail::paren_forwarder<T, Actions> paren_adapter{&actions};
+  detail::mixfix_forwarder<T, Actions> adapter{actions};
+  detail::paren_forwarder<T, Actions> paren_adapter{actions};
   adapted_parser parser{ts,        grammar.binary, grammar.prefix, grammar.postfix, grammar.ternary,
                         primary,   make_binary,    make_prefix,    make_postfix,    make_ternary,
-                        max_depth, grammar.mixfix, &adapter,       &paren_adapter};
+                        max_depth, grammar.mixfix, adapter,        paren_adapter};
   return parser.parse(0);
 }
 

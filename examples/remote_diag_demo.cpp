@@ -156,8 +156,8 @@ int main() {
   // Dereference and symbolize function pointers
   auto loaded_fops = valid_ref.load();
   if (loaded_fops) {
-    microfmt::remote_fn_ptr fn_write(loaded_fops->get().write_fn, resolver, symbol_context);
-    microfmt::remote_fn_ptr fn_rel(loaded_fops->get().release_fn, resolver, symbol_context);
+    microfmt::remote_fn_ptr fn_write(loaded_fops->write_fn, resolver, symbol_context);
+    microfmt::remote_fn_ptr fn_rel(loaded_fops->release_fn, resolver, symbol_context);
 
     microfmt::println("Write Hook        : {}", fn_write);
     microfmt::println("Release Hook      : {}", fn_rel);
