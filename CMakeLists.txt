@@ -25,6 +25,9 @@ option(JPLCZ_MICROFMT_BUILD_EXAMPLES
     "Build example apps" ${JPLCZ_MICROFMT_DEVELOPMENT_DEFAULT})
 option(JPLCZ_MICROFMT_BUILD_BENCHMARKS
     "Build benchmark apps" ${JPLCZ_MICROFMT_DEVELOPMENT_DEFAULT})
+option(JPLCZ_MICROFMT_BUILD_FUZZERS
+    "Build the fuzz harnesses (fuzz/, see docs/fuzzing.md): libFuzzer targets with Clang, corpus replay \
+elsewhere" OFF)
 option(JPLCZ_MICROFMT_BUILD_HEADER_CHECKS
     "Compile all public headers under each supported C++ standard"
     ${JPLCZ_MICROFMT_DEVELOPMENT_DEFAULT})
@@ -1180,6 +1183,11 @@ endif()
 
 if(JPLCZ_MICROFMT_BUILD_BENCHMARKS)
     add_subdirectory(bench)
+endif()
+
+if(JPLCZ_MICROFMT_BUILD_FUZZERS)
+    enable_testing()
+    add_subdirectory(fuzz)
 endif()
 
 if(JPLCZ_MICROFMT_INSTALL)

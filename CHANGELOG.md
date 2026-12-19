@@ -5,6 +5,11 @@
 microfmt is being ported to reloco's Rust-style memory safety (checked by reloco-tidy): raw pointers stay in
 `RELOCO_UNSAFE` code behind safe wrappers.
 
+### Added
+
+- `fuzz/`: libFuzzer harnesses for runtime format strings, printf, `scan`, number parsing (against
+  `std::from_chars`) and the lexer and expression parser; `scripts/run-fuzzers.sh`. See `docs/fuzzing.md`.
+
 ### Changed
 
 - Breaking: stdio printing takes `reloco::c_file` (re-exported as `microfmt::c_file`/`owned_c_file`) instead of
@@ -32,6 +37,11 @@ microfmt is being ported to reloco's Rust-style memory safety (checked by reloco
 ### Removed
 
 - The `{fmt}` compatibility layer (`formatters/fmt.hpp`, namespace `fmt`).
+
+### Fixed
+
+- A float precision or pointer width too large for `int` (`{:.99999999999999999999f}`) overflowed while
+  parsing the format; both saturate as the float width does. Found by `fuzz_format`.
 
 ## v0.7.0
 

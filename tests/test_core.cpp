@@ -509,6 +509,11 @@ TEST(CoreFormat, PointerFormatting) {
     EXPECT_EQ(result10.view(), "0x00001000");
   }
   {
+    // An absurd width saturates instead of overflowing int.
+    const auto huge = microfmt::format<16>("{:099999999999999999999}", addr);
+    EXPECT_EQ(huge.view(), "0x00000000000000");
+  }
+  {
     const auto result9 = microfmt::format<16>("{}", nullptr);
     EXPECT_EQ(result9.view(), "0x0");
   }
@@ -1058,6 +1063,12 @@ TEST(CoreFloats, LongerThanTheStackBuffer) {
   ASSERT_EQ(r.view().size(), 304u);
   EXPECT_EQ(r.view().substr(0, 3), "100");
   EXPECT_EQ(r.view().substr(301), ".00");
+}
+
+TEST(CoreFloats, HugePrecisionSaturates) {
+  // Found by fuzz_format: an absurd precision overflowed int while parsing the spec. It saturates like the width.
+  const auto r = microfmt::format<16>("{:.99999999999999999999f}", 1.0);
+  EXPECT_EQ(r.view().substr(0, 6), "1.0000");
 }
 
 TEST(CoreFloats, WidthAndZeroPadding) {

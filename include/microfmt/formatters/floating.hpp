@@ -92,12 +92,15 @@ inline constexpr parsed_float_spec parse_float_spec(microfmt::string_view spec) 
     pos++;
   }
 
-  // Precision: ['.' precision]
+  // Precision: ['.' precision] (saturated like the width)
   if (pos < len && spec[pos] == '.') {
     pos++;
     res.precision = 0;
     while (pos < len && spec[pos] >= '0' && spec[pos] <= '9') {
-      res.precision = res.precision * 10 + (spec[pos++] - '0');
+      if (res.precision < 100000) {
+        res.precision = res.precision * 10 + (spec[pos] - '0');
+      }
+      pos++;
     }
   }
 

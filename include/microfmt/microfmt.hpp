@@ -1215,7 +1215,9 @@ struct MICROFMT_API_CLASS raw_ptr_format {
     if (!s.empty() && s[p] == '0')
       ++p;
     while (p < s.size() && s[p] >= '0' && s[p] <= '9') {
-      width = width * 10 + (s[p] - '0');
+      if (width < 100000) { // saturated so absurd values cannot overflow int
+        width = width * 10 + (s[p] - '0');
+      }
       ++p;
     }
   }
