@@ -271,7 +271,9 @@ using logger = basic_logger<4, 256>;
  * @brief A logger for one thread, as a Rust type that is not Sync: no lock, and its sinks are plain `log_sink`s,
  * so backends that are not Sync (a ring buffer, a `microfmt::sink` adapter) can be attached.
  */
-using local_logger = basic_logger<4, 256, detail::null_mutex, log_sink>;
+template <size_t MaxSinks, size_t MsgBufferCapacity>
+using basic_local_logger = basic_logger<MaxSinks, MsgBufferCapacity, detail::null_mutex, log_sink>;
+using local_logger = basic_local_logger<4, 256>;
 
 namespace detail {
 

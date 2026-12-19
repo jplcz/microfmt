@@ -30,7 +30,8 @@ microfmt is being ported to reloco's Rust-style memory safety (checked by reloco
 - Breaking: `logger` (and the default logger) is Sync and holds `sync_log_sink`s: handles built from Sync
   backends whose `log_sink_traits` take `const context_type &`, or through the unsafe `sync_log_sink::unsynchronized`.
   The built-in console, descriptor, socket and OS sinks are Sync (drop counters are atomics); ring-buffer,
-  `sink_log_adapter` and JSON/CBOR sinks still give a `log_sink`, for the new one-thread `local_logger`.
+  `sink_log_adapter` and JSON/CBOR sinks still give a `log_sink`, for the new one-thread `local_logger`
+  (`basic_local_logger<MaxSinks, Capacity>`).
 - `scratch_allocator` is no longer a `RELOCO_POINTER` view: like bumpalo's `Bump`, its allocations borrow it
   shared and live together.
 - Breaking: inspector metadata is a `generator_ref<property_entry>` (`metadata_map`), built with
