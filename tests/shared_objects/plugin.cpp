@@ -32,9 +32,12 @@ namespace {
 template <std::size_t N> std::size_t copy_out(const microfmt::buffer_sink<N> &buffer, char *out, std::size_t capacity) {
   const microfmt::string_view text = buffer.view();
   const std::size_t size = text.size() < capacity ? text.size() : capacity;
-  // The C-ABI out-parameter is a raw buffer the caller sized.
-  if (size != 0)
-    std::memcpy(out, text.data(), size);
+  // The C-ABI out-parameter is a raw buffer the caller sized (Rust: an `extern "C" fn` taking `*mut u8`).
+  if (size != 0) {
+    RELOCO_UNSAFE("out holds capacity writable bytes, as the C-ABI caller promises; size <= capacity") {
+      std::memcpy(out, text.data(), size);
+    }
+  }
   return size;
 }
 
@@ -62,9 +65,11 @@ MF_SO_PLUGIN_EXPORT void MF_SO_FN(log_info)(int value) noexcept {
 // Recovers from a fault through the one recovery-context slot, whichever module's handler runs.
 MF_SO_PLUGIN_EXPORT int MF_SO_FN(fallible_read)(std::uintptr_t address) noexcept {
 #if MICROFMT_HAS_POSIX_FD
-  const microfmt::address_space_ref space(microfmt::fallible_local_space_tag{});
   int value = 0;
-  return space.read_bytes(address, reloco::bytes_of_mut(value)) ? 1 : 0;
+  RELOCO_UNSAFE("only reads: the caller's address is probed, and a fault there is caught and reported as 0") {
+    const microfmt::address_space_ref space(microfmt::fallible_local_space_tag{});
+    return space.read_bytes(address, reloco::bytes_of_mut(value)) ? 1 : 0;
+  }
 #else
   (void)address;
   return -1;

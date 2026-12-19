@@ -6,11 +6,11 @@
 // parse_left_recursive parses the seed (`config`) and keeps extending it while a suffix matches.
 // The value is a small text description of each step so the left-to-right order is visible.
 
-#include <cstdio>
 #include <string>
 
 #include <microfmt/microfmt.hpp>
 #include <microfmt/parsing/token_stream_formatters.hpp>
+#include <microfmt/sinks/stdio.hpp>
 
 namespace {
 
@@ -21,7 +21,7 @@ using microfmt::token_stream;
 
 using description = reloco::expected<std::string, parse_error>;
 
-std::string to_string(string_view text) { return std::string{text.data(), text.size()}; }
+std::string to_string(string_view text) { return std::string{text.to_std()}; }
 
 description parse_access(token_stream &ts) {
   // The seed: the leftmost operand of the rule.
@@ -57,7 +57,8 @@ description parse_access(token_stream &ts) {
       if (auto closer = s.expect(token_kind::punctuation, close, "expected the closing bracket"); !closer) {
         return reloco::unexpected<parse_error>(closer.error());
       }
-      left = std::string{open == "[" ? "index(" : "call("} + left + ", " + to_string(number.value().text) + ")";
+      const std::string head = open == "[" ? std::string("index(") : std::string("call(");
+      left = head + left + ", " + to_string(number.value().text) + ")";
       return true;
     }
     return false;
@@ -70,7 +71,7 @@ description parse_access(token_stream &ts) {
 } // namespace
 
 int main() {
-  constexpr string_view inputs[] = {"config.servers[1].host(8080)", "config.servers[", "config."};
+  constexpr reloco::array<string_view, 3> inputs{"config.servers[1].host(8080)", "config.servers[", "config."};
 
   microfmt::lexer_rules rules;
   rules.punctuation = ".[]()";
@@ -87,5 +88,5 @@ int main() {
     }
   }
 
-  std::printf("%.*s\n", static_cast<int>(out.view().size()), out.view().data());
+  microfmt::println("{}", out.view());
 }

@@ -6,7 +6,6 @@
 // The demo parses `1 + 2 * 3`, prints the tree as an S-expression, shows that `pooled` takes the nodes of a
 // failed alternative back, and reports a full pool as an ordinary parse error.
 
-#include <cstdio>
 #include <string>
 
 #include <microfmt/microfmt.hpp>
@@ -14,6 +13,7 @@
 #include <microfmt/parsing/number_parse.hpp>
 #include <microfmt/parsing/token_stream.hpp>
 #include <microfmt/parsing/token_stream_formatters.hpp>
+#include <microfmt/sinks/stdio.hpp>
 
 namespace {
 
@@ -37,8 +37,9 @@ using tree_result = reloco::expected<handle, parse_error>;
 // 8 nodes live inside the pool object; bigger trees spill to the heap, up to the limit given at construction.
 using pool_type = microfmt::node_pool<node, 8>;
 
-constexpr string_view kOperators[] = {"+", "*"};
-constexpr microfmt::binary_op kBinary[] = {{"+", 10, microfmt::assoc::left}, {"*", 20, microfmt::assoc::left}};
+constexpr reloco::array<string_view, 2> kOperators{"+", "*"};
+constexpr reloco::array<microfmt::binary_op, 2> kBinary{
+    {{"+", 10, microfmt::assoc::left}, {"*", 20, microfmt::assoc::left}}};
 
 // The callbacks parse_expression calls: leaves and operators become nodes.
 struct tree_actions {
@@ -136,5 +137,5 @@ int main() {
     }
   }
 
-  std::printf("%.*s", static_cast<int>(out.view().size()), out.view().data());
+  microfmt::print("{}", out.view());
 }

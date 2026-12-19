@@ -34,7 +34,7 @@ reloco::vector<token> lex_all(string_view text, const lexer_rules &rules) {
 }
 
 constexpr microfmt::keyword_table kWords{"let", "if", "else"};
-constexpr string_view kOps[] = {"=", "==", "=>", "+"};
+constexpr reloco::array<string_view, 4> kOps{"=", "==", "=>", "+"};
 
 lexer_rules simple_rules() {
   lexer_rules r;
@@ -60,9 +60,9 @@ TEST(LexerTest, KeywordTableSortsAnyOrderAndFindsWords) {
 }
 
 TEST(LexerTest, SortedWordsFactoriesVerifyOrder) {
-  static constexpr string_view sorted[] = {"a", "b", "c"};
-  static constexpr string_view unsorted[] = {"b", "a"};
-  static constexpr string_view duplicate[] = {"a", "a"};
+  static constexpr reloco::array<string_view, 3> sorted{"a", "b", "c"};
+  static constexpr reloco::array<string_view, 2> unsorted{"b", "a"};
+  static constexpr reloco::array<string_view, 2> duplicate{"a", "a"};
 
   EXPECT_TRUE(microfmt::sorted_words::try_from_sorted(sorted).has_value());
   EXPECT_FALSE(microfmt::sorted_words::try_from_sorted(unsorted).has_value());

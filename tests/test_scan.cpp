@@ -159,8 +159,8 @@ TEST(ScanTest, FloatingPoint) {
 TEST(ScanTest, OwningStringUnescapes) {
   reloco::string plain, quoted;
   ASSERT_TRUE(microfmt::scan("word \"a\\\"b\\n\"", "{} {:q}", plain, quoted));
-  EXPECT_EQ(std::string(plain.view().data(), plain.view().size()), "word");
-  EXPECT_EQ(std::string(quoted.view().data(), quoted.view().size()), "a\"b\n");
+  EXPECT_EQ(std::string(plain.view().to_std()), "word");
+  EXPECT_EQ(std::string(quoted.view().to_std()), "a\"b\n");
   EXPECT_EQ(microfmt::scan("\"a\\qb\"", "{:q}", quoted).error().code, microfmt::scan_errc::invalid_value);
 }
 

@@ -3,18 +3,16 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
 #include <cstdint>
-#include <cstdio>
 #include <microfmt/formatters/tuple.hpp>
 #include <microfmt/microfmt.hpp>
+#include <microfmt/sinks/stdio.hpp>
 #include <string_view>
 #include <tuple>
 #include <utility>
 
 namespace {
 
-void stdout_write(void * /*context*/, microfmt::string_view text) noexcept {
-  std::fwrite(text.data(), 1, text.size(), stdout);
-}
+void stdout_write(void * /*context*/, microfmt::string_view text) noexcept { microfmt::print("{}", text); }
 
 } // namespace
 

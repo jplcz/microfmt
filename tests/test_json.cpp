@@ -31,7 +31,7 @@ TEST(JsonFormatterTest, ObjectAndArrayRoundTrip) {
     }
   }
 
-  const auto document = nlohmann::json::parse(std::string(output.view().data(), output.view().size()));
+  const auto document = nlohmann::json::parse(std::string(output.view().to_std()));
 
   EXPECT_EQ(document["device"], "sensor\nnode");
   EXPECT_EQ(document["enabled"], true);
@@ -48,7 +48,7 @@ TEST(JsonFormatterTest, HandlesMinimumSignedIntegerWithoutOverflow) {
     values.val(std::numeric_limits<int64_t>::min());
   }
 
-  const auto document = nlohmann::json::parse(std::string(output.view().data(), output.view().size()));
+  const auto document = nlohmann::json::parse(std::string(output.view().to_std()));
   EXPECT_EQ(document.at(0), std::numeric_limits<int64_t>::min());
 }
 
@@ -78,16 +78,16 @@ TEST(JsonFormatterTest, ComplexEscapedPayloadRoundTrips) {
     }
   }
 
-  const auto document = nlohmann::json::parse(std::string(output.view().data(), output.view().size()));
+  const auto document = nlohmann::json::parse(std::string(output.view().to_std()));
 
   EXPECT_EQ(document["empty"], "");
   EXPECT_TRUE(document["null_text"].is_null());
-  EXPECT_EQ(document["escaped"].get<std::string>(), std::string(escaped.data(), escaped.size()));
+  EXPECT_EQ(document["escaped"].get<std::string>(), std::string(escaped.to_std()));
   EXPECT_EQ(document["minimum"], std::numeric_limits<int64_t>::min());
   EXPECT_EQ(document["maximum"], std::numeric_limits<uint64_t>::max());
   EXPECT_EQ(document["metadata"]["path"], "/dev/sensor\\primary");
   EXPECT_EQ(document["metadata"]["enabled"], false);
-  EXPECT_EQ(document["metadata"]["unicode"].get<std::string>(), std::string(unicode.data(), unicode.size()));
+  EXPECT_EQ(document["metadata"]["unicode"].get<std::string>(), std::string(unicode.to_std()));
   EXPECT_TRUE(document["readings"][0].is_null());
   EXPECT_TRUE(document["readings"][1].is_null());
   EXPECT_EQ(document["readings"][2], "");

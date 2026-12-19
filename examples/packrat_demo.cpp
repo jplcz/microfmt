@@ -6,10 +6,9 @@
 // second alternative, so the work doubles with every nesting level. `memoize` remembers the outcome of A at
 // each position, which turns the repeat into a lookup. The demo prints how many times the rule body ran.
 
-#include <cstdio>
-
 #include <microfmt/microfmt.hpp>
 #include <microfmt/parsing/token_stream.hpp>
+#include <microfmt/sinks/stdio.hpp>
 
 namespace {
 
@@ -20,7 +19,7 @@ using microfmt::token_stream;
 
 using depth_result = reloco::expected<int, parse_error>;
 
-constexpr string_view kSuffixes[] = {"!", "?"};
+constexpr reloco::array<string_view, 2> kSuffixes{"!", "?"};
 
 struct grammar {
   bool use_memo{false};
@@ -90,5 +89,5 @@ int main() {
     microfmt::format_to(out.as_sink(), "\n");
   }
 
-  std::printf("%.*s", static_cast<int>(out.view().size()), out.view().data());
+  microfmt::print("{}", out.view());
 }

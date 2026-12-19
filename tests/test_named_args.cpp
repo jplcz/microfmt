@@ -13,7 +13,7 @@ namespace {
 template <typename... Args> std::string render(microfmt::string_view fmt, const Args &...args) {
   microfmt::buffer_sink<256> buf;
   microfmt::format_to(buf.as_sink(), fmt, args...);
-  return std::string(buf.view().data(), buf.view().size());
+  return std::string(buf.view().to_std());
 }
 
 using microfmt::arg;
@@ -53,13 +53,13 @@ TEST(NamedArgsTest, WorksThroughMakeFormatArgs) {
   const auto store = microfmt::make_format_args(named, three);
   microfmt::buffer_sink<64> buf;
   microfmt::vformat_args_to(buf.as_sink(), "{v}/{1}", store);
-  EXPECT_EQ(std::string(buf.view().data(), buf.view().size()), "12/3");
+  EXPECT_EQ(std::string(buf.view().to_std()), "12/3");
 }
 
 TEST(NamedArgsTest, WorksWithCompileTimeFormatString) {
   microfmt::buffer_sink<64> buf;
   microfmt::format_to(buf.as_sink(), MICROFMT_STRING("{n}!"), arg("n", 8));
-  EXPECT_EQ(std::string(buf.view().data(), buf.view().size()), "8!");
+  EXPECT_EQ(std::string(buf.view().to_std()), "8!");
 }
 
 TEST(DynamicFormatArgsTest, FormatsFieldsAddedAtRuntime) {
@@ -71,7 +71,7 @@ TEST(DynamicFormatArgsTest, FormatsFieldsAddedAtRuntime) {
 
   microfmt::buffer_sink<64> buf;
   microfmt::vformat_args_to(buf.as_sink(), "{count} x {user}", args);
-  EXPECT_EQ(std::string(buf.view().data(), buf.view().size()), "3 x ann");
+  EXPECT_EQ(std::string(buf.view().to_std()), "3 x ann");
 }
 
 TEST(DynamicFormatArgsTest, RejectsPushBeyondCapacity) {
@@ -84,7 +84,7 @@ TEST(DynamicFormatArgsTest, RejectsPushBeyondCapacity) {
 
   microfmt::buffer_sink<64> buf;
   microfmt::vformat_args_to(buf.as_sink(), "{a}{b}", args);
-  EXPECT_EQ(std::string(buf.view().data(), buf.view().size()), "1{MISSING}");
+  EXPECT_EQ(std::string(buf.view().to_std()), "1{MISSING}");
 }
 
 TEST(DynamicFormatArgsTest, UnnamedArgumentsAreReachableByPosition) {
@@ -94,5 +94,5 @@ TEST(DynamicFormatArgsTest, UnnamedArgumentsAreReachableByPosition) {
 
   microfmt::buffer_sink<64> buf;
   microfmt::vformat_args_to(buf.as_sink(), "{} {0}", args);
-  EXPECT_EQ(std::string(buf.view().data(), buf.view().size()), "5 5");
+  EXPECT_EQ(std::string(buf.view().to_std()), "5 5");
 }

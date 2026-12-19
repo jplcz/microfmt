@@ -4,6 +4,8 @@
 
 #include <gtest/gtest.h>
 
+#include <microfmt/formatters/reloco.hpp>
+
 #include <microfmt/inspector/concrete_metadata_map.hpp>
 #include <microfmt/inspector/metadata_map.hpp>
 
@@ -126,8 +128,9 @@ TEST(ConcreteMetadataMap, UpdatesExistingKeyAndValueType) {
 TEST(ConcreteMetadataMap, BorrowsValuesAndResetsIterationState) {
   microfmt::array<microfmt::property_entry, 2> storage{};
   microfmt::concrete_metadata_map map(storage.as_span());
-  int count = 4;
-  bool active = true;
+  // The map borrows the values; cells let them change while it does (Rust: Cell behind a shared borrow).
+  const reloco::cell<int> count{4};
+  const reloco::cell<bool> active{true};
 
   ASSERT_TRUE(map.set("count", count));
   ASSERT_TRUE(map.set("active", active));
@@ -138,8 +141,8 @@ TEST(ConcreteMetadataMap, BorrowsValuesAndResetsIterationState) {
     EXPECT_EQ(result2.view(), "{\"count\": 4, \"active\": true}");
   }
 
-  count = 9;
-  active = false;
+  count.set(9);
+  active.set(false);
   {
     const auto result1 = microfmt::format<48>("{}", map.make_view(state));
     EXPECT_EQ(result1.view(), "{\"count\": 9, \"active\": false}");

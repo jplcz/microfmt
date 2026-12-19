@@ -9,8 +9,8 @@
 #include <microfmt/formatters/spi.hpp>
 
 TEST(SpiFormatterTest, FormatsFullDuplexTransfer) {
-  const uint8_t mosi[] = {0x9F, 0x00, 0x00};
-  const uint8_t miso[] = {0x00, 0xEF, 0x40};
+  const reloco::array<uint8_t, 3> mosi{0x9F, 0x00, 0x00};
+  const reloco::array<uint8_t, 3> miso{0x00, 0xEF, 0x40};
 
   const auto formatted = microfmt::format<128>("{}", microfmt::spi_duplex(mosi, miso, 1, microfmt::spi_mode::mode3));
 
@@ -18,8 +18,8 @@ TEST(SpiFormatterTest, FormatsFullDuplexTransfer) {
 }
 
 TEST(SpiFormatterTest, FormatsCompactLowercaseTransfer) {
-  const uint8_t mosi[] = {0x0B, 0x00};
-  const uint8_t miso[] = {0xDE, 0xAD};
+  const reloco::array<uint8_t, 2> mosi{0x0B, 0x00};
+  const reloco::array<uint8_t, 2> miso{0xDE, 0xAD};
 
   const auto formatted = microfmt::format<128>("{:cx}", microfmt::spi_duplex(mosi, miso));
 
@@ -27,7 +27,7 @@ TEST(SpiFormatterTest, FormatsCompactLowercaseTransfer) {
 }
 
 TEST(SpiFormatterTest, FormatsSimplexReadFailure) {
-  const uint8_t miso[] = {0x00, 0x00};
+  const reloco::array<uint8_t, 2> miso{0x00, 0x00};
   const auto transfer = microfmt::spi_read(miso, 2, microfmt::spi_mode::mode1, microfmt::spi_status::crc_err);
   {
     const auto result1 = microfmt::format<128>("{}", transfer);

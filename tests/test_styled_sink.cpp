@@ -22,9 +22,9 @@ TEST(StyledSinkTest, TransformsAsciiAndPreservesWhitespace) {
 TEST(StyledSinkTest, SanitizesAsciiControlCharacters) {
   microfmt::buffer_sink<64> output;
   microfmt::transform_sink sanitized(output.as_sink(), microfmt::char_transform::sanitize_ascii);
-  const char input[] = {'A', '\x01', 'B', '\n', 'C', '\t', 'D', '\r', 'E', '\x7f', 'F'};
+  const reloco::array<char, 11> input{'A', '\x01', 'B', '\n', 'C', '\t', 'D', '\r', 'E', '\x7f', 'F'};
 
-  sanitized.write(microfmt::string_view(input, sizeof(input)));
+  sanitized.write(reloco::string_view(reloco::span<const char>(input)));
 
   EXPECT_EQ(output.view(), "A.B\nC\tD\rE.F");
 }

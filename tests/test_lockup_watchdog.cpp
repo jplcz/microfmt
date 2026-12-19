@@ -9,6 +9,7 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <reloco/scope.hpp>
 #include <string>
 #include <thread>
 
@@ -17,7 +18,7 @@ namespace {
 std::string text(const microfmt::lockup_report &r) {
   microfmt::buffer_sink<128> out;
   microfmt::format_to(out.as_sink(), "{}", r);
-  return std::string(out.view().data(), out.view().size());
+  return std::string(out.view().to_std());
 }
 
 constexpr microfmt::lockup_check_options thresholds{50, 20, true};
@@ -140,25 +141,28 @@ TEST(LockupWatchdogTest, DetectsASpinningCpuFromAnotherThread) {
   std::atomic<bool> stop{false};
   std::atomic<bool> started{false};
   cpu.arm(0);
-  std::thread spinning([&cpu, &clock, &stop, &started] {
-    cpu.on_switch(clock.load(), 42);
-    started.store(true);
-    while (!stop.load()) {
-      cpu.on_tick(clock.load(), 0xABC);
+  microfmt::lockup_report r;
+  auto threads = reloco::scope([&](reloco::thread_scope &s) noexcept {
+    auto spinning = s.spawn([&cpu, &clock, &stop, &started]() noexcept {
+      cpu.on_switch(clock.load(), 42);
+      started.store(true);
+      while (!stop.load()) {
+        cpu.on_tick(clock.load(), 0xABC);
+        std::this_thread::yield();
+      }
+    });
+    ASSERT_TRUE(spinning.has_value());
+    while (!started.load()) {
       std::this_thread::yield();
     }
+    for (uint32_t t = 1; t < 100000 && r.kind == microfmt::lockup_kind::none; ++t) {
+      clock.store(t);
+      std::this_thread::yield();
+      r = microfmt::check_cpu_lockup(cpu, 0, t, microfmt::lockup_check_options{50, 0, true});
+    }
+    stop.store(true); // the scope joins the spinning thread once this body returns
   });
-  while (!started.load()) {
-    std::this_thread::yield();
-  }
-  microfmt::lockup_report r;
-  for (uint32_t t = 1; t < 100000 && r.kind == microfmt::lockup_kind::none; ++t) {
-    clock.store(t);
-    std::this_thread::yield();
-    r = microfmt::check_cpu_lockup(cpu, 0, t, microfmt::lockup_check_options{50, 0, true});
-  }
-  stop.store(true);
-  spinning.join();
+  ASSERT_TRUE(threads.has_value());
   EXPECT_EQ(r.kind, microfmt::lockup_kind::soft);
   EXPECT_EQ(r.thread, 42U);
 }

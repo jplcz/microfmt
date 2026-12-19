@@ -15,15 +15,15 @@
 
 namespace {
 
-class push_back_only_container {
+class RELOCO_OWNER push_back_only_container {
 public:
   void push_back(char c) { storage_.push_back(c); }
 
-  [[nodiscard]] const char *data() const noexcept { return storage_.data(); }
+  [[nodiscard]] const char *data() const noexcept RELOCO_LIFETIMEBOUND { return storage_.data(); }
   [[nodiscard]] std::size_t size() const noexcept { return storage_.size(); }
 
-  [[nodiscard]] microfmt::string_view view() const noexcept {
-    return microfmt::string_view(storage_.data(), storage_.size());
+  [[nodiscard]] reloco::string_view view() const noexcept RELOCO_LIFETIMEBOUND {
+    return reloco::string_view(reloco::span<const char>(storage_));
   }
 
 private:

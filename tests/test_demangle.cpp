@@ -14,7 +14,7 @@ namespace {
 template <typename Fn> std::string render(Fn fn, microfmt::string_view in) {
   microfmt::buffer_sink<256> buf;
   fn(in, buf.as_sink());
-  return std::string(buf.view().data(), buf.view().size());
+  return std::string(buf.view().to_std());
 }
 
 #define EXPECT_TYPE(expected, mangled)                                                                                 \

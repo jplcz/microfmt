@@ -15,7 +15,7 @@ namespace {
 template <typename... Args> std::string fmt(microfmt::string_view f, const Args &...args) {
   microfmt::buffer_sink<1024> out;
   microfmt::format_to(out.as_sink(), f, args...);
-  return std::string(out.view().data(), out.view().size());
+  return std::string(out.view().to_std());
 }
 
 // UTF-8 for the block characters.

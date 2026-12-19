@@ -15,7 +15,7 @@ namespace {
 template <typename... Args> std::string fmt(microfmt::string_view f, const Args &...args) {
   microfmt::buffer_sink<256> out;
   microfmt::format_to(out.as_sink(), f, args...);
-  return std::string(out.view().data(), out.view().size());
+  return std::string(out.view().to_std());
 }
 
 using reloco::duration;
@@ -57,11 +57,12 @@ TEST(HumanFormatTest, RelativeTimes) {
 }
 
 TEST(HumanFormatTest, Ordinals) {
-  const char *expected[] = {"0th",  "1st",  "2nd",  "3rd",  "4th",   "10th",  "11th",  "12th",
-                            "13th", "21st", "22nd", "23rd", "101st", "111th", "112th", "1003rd"};
-  const int values[] = {0, 1, 2, 3, 4, 10, 11, 12, 13, 21, 22, 23, 101, 111, 112, 1003};
-  for (std::size_t i = 0; i < sizeof(values) / sizeof(values[0]); ++i) {
-    EXPECT_EQ(fmt("{}", microfmt::ordinal(values[i])), expected[i]);
+  const reloco::array<reloco::string_view, 16> expected{"0th",   "1st",   "2nd",   "3rd",   "4th",  "10th",
+                                                        "11th",  "12th",  "13th",  "21st",  "22nd", "23rd",
+                                                        "101st", "111th", "112th", "1003rd"};
+  const reloco::array<int, 16> values{0, 1, 2, 3, 4, 10, 11, 12, 13, 21, 22, 23, 101, 111, 112, 1003};
+  for (std::size_t i = 0; i < values.size(); ++i) {
+    EXPECT_EQ(fmt("{}", microfmt::ordinal(values[i])), expected[i].to_std());
   }
   EXPECT_EQ(fmt("{}", microfmt::ordinal(-2)), "-2nd");
   EXPECT_EQ(fmt("{}", microfmt::ordinal(std::numeric_limits<int64_t>::min())), "-9223372036854775808th");

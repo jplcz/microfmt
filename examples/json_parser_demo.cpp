@@ -5,11 +5,10 @@
 // A recursive-descent JSON validator built on microfmt::token_stream.
 // Each grammar rule is an ordinary function returning expected<void, parse_error>.
 
-#include <cstdio>
-
 #include <microfmt/microfmt.hpp>
 #include <microfmt/parsing/lexer_rules_presets.hpp>
 #include <microfmt/parsing/token_stream.hpp>
+#include <microfmt/sinks/stdio.hpp>
 
 namespace {
 
@@ -19,7 +18,7 @@ using result = reloco::expected<void, microfmt::parse_error>;
 constexpr size_t kMaxDepth = 32; // nesting limit so hostile input cannot overflow the stack
 
 // JSON numbers may start with '-', which the json preset leaves as an error byte; lex it as an operator.
-constexpr microfmt::string_view kMinus[] = {"-"};
+constexpr reloco::array<reloco::string_view, 1> kMinus{"-"};
 
 microfmt::lexer_rules json_rules() {
   microfmt::lexer_rules rules = microfmt::rules::json;
@@ -68,7 +67,7 @@ result parse_value(microfmt::token_stream &ts, size_t &depth) {
   return reloco::unexpected<microfmt::parse_error>(ts.error_here("expected a value"));
 }
 
-result validate(microfmt::string_view text) {
+result validate(microfmt::string_view text RELOCO_LIFETIMEBOUND) {
   microfmt::token_stream ts{text, json_rules()};
   size_t depth = 0;
   if (auto value = parse_value(ts, depth); !value) {
@@ -83,7 +82,7 @@ result validate(microfmt::string_view text) {
 } // namespace
 
 int main() {
-  constexpr microfmt::string_view docs[] = {
+  constexpr reloco::array<reloco::string_view, 3> docs{
       "{\"name\": \"microfmt\", \"tags\": [1, -2.5, true, null]}",
       "{\"a\": [1, 2,, 3]}",
       "[1, 2] extra",
@@ -100,5 +99,5 @@ int main() {
     }
   }
 
-  std::printf("%.*s", static_cast<int>(out.view().size()), out.view().data());
+  microfmt::print("{}", out.view());
 }

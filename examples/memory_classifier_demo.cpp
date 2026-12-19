@@ -11,8 +11,7 @@
 struct demo_classifier_tag {};
 
 struct demo_classifier_context {
-  const microfmt::memory_region_info *regions;
-  size_t region_count;
+  reloco::span<const microfmt::memory_region_info> regions;
 };
 
 template <> struct microfmt::memory_classifier_traits<demo_classifier_tag> {
@@ -20,10 +19,9 @@ template <> struct microfmt::memory_classifier_traits<demo_classifier_tag> {
 
   static bool classify_address(const context_type &context, uintptr_t virtual_address,
                                microfmt::memory_region_info &info) noexcept {
-
-    for (size_t i = 0; i < context.region_count; ++i) {
-      if (context.regions[i].contains(virtual_address)) {
-        info = context.regions[i];
+    for (const microfmt::memory_region_info &region : context.regions) {
+      if (region.contains(virtual_address)) {
+        info = region;
         return true;
       }
     }
@@ -46,31 +44,32 @@ constexpr microfmt::string_view region_name(microfmt::memory_region_type type) n
 }
 
 int main() {
-  constexpr microfmt::memory_region_info regions[]{{.start_address = 0x8000'0000,
-                                                    .end_address = 0x8001'0000,
-                                                    .type = microfmt::memory_region_type::kernel_code,
-                                                    .space_id = 0,
-                                                    .readable = true,
-                                                    .writable = false,
-                                                    .executable = true},
-                                                   {.start_address = 0x7fff'0000,
-                                                    .end_address = 0x8000'0000,
-                                                    .type = microfmt::memory_region_type::process_stack,
-                                                    .space_id = 17,
-                                                    .readable = true,
-                                                    .writable = true,
-                                                    .executable = false},
-                                                   {.start_address = 0x4000'0000,
-                                                    .end_address = 0x4000'1000,
-                                                    .type = microfmt::memory_region_type::device_mmio,
-                                                    .space_id = 0,
-                                                    .readable = true,
-                                                    .writable = true,
-                                                    .executable = false}};
-  const demo_classifier_context context{regions, sizeof(regions) / sizeof(regions[0])};
+  constexpr reloco::array<microfmt::memory_region_info, 3> regions{
+      {{.start_address = 0x8000'0000,
+        .end_address = 0x8001'0000,
+        .type = microfmt::memory_region_type::kernel_code,
+        .space_id = 0,
+        .readable = true,
+        .writable = false,
+        .executable = true},
+       {.start_address = 0x7fff'0000,
+        .end_address = 0x8000'0000,
+        .type = microfmt::memory_region_type::process_stack,
+        .space_id = 17,
+        .readable = true,
+        .writable = true,
+        .executable = false},
+       {.start_address = 0x4000'0000,
+        .end_address = 0x4000'1000,
+        .type = microfmt::memory_region_type::device_mmio,
+        .space_id = 0,
+        .readable = true,
+        .writable = true,
+        .executable = false}}};
+  const demo_classifier_context context{regions};
   const auto classifier = microfmt::memory_classifier_ref::make<demo_classifier_tag>(context);
 
-  constexpr uintptr_t addresses[]{0x8000'1234, 0x7fff'f000, 0x4000'0040, 0x1234'5678};
+  constexpr reloco::array<uintptr_t, 4> addresses{0x8000'1234, 0x7fff'f000, 0x4000'0040, 0x1234'5678};
   for (uintptr_t address : addresses) {
     microfmt::memory_region_info info;
     if (!classifier.classify_address(address, info)) {

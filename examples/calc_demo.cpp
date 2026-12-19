@@ -5,27 +5,27 @@
 // A small integer calculator: operator tables + parse_expression, with errors shown by error_report.
 
 #include <cstdint>
-#include <cstdio>
 
 #include <microfmt/microfmt.hpp>
 #include <microfmt/parsing/number_parse.hpp>
 #include <microfmt/parsing/token_stream_formatters.hpp>
+#include <microfmt/sinks/stdio.hpp>
 
 namespace {
 
 using calc_result = reloco::expected<int64_t, microfmt::parse_error>;
 
 // Operator spellings the lexer must emit as `op` tokens.
-constexpr microfmt::string_view kOperators[] = {"+", "-", "*", "/", "^"};
+constexpr reloco::array<reloco::string_view, 5> kOperators{"+", "-", "*", "/", "^"};
 
 // Higher precedence binds tighter; `^` is right associative so 2^3^2 == 2^(3^2).
-constexpr microfmt::binary_op kBinary[] = {
-    {"+", 10}, {"-", 10}, {"*", 20}, {"/", 20}, {"^", 40, microfmt::assoc::right}};
+constexpr reloco::array<microfmt::binary_op, 5> kBinary{
+    {{"+", 10}, {"-", 10}, {"*", 20}, {"/", 20}, {"^", 40, microfmt::assoc::right}}};
 
 // Unary minus binds tighter than `*` but looser than `^`, so -2^2 == -(2^2).
-constexpr microfmt::prefix_op kPrefix[] = {{"-", 30}};
+constexpr reloco::array<microfmt::prefix_op, 1> kPrefix{{{"-", 30}}};
 
-calc_result evaluate(microfmt::string_view text) {
+calc_result evaluate(microfmt::string_view text RELOCO_LIFETIMEBOUND) {
   microfmt::lexer_rules rules;
   rules.operators = kOperators;
   microfmt::token_stream ts{text, rules};
@@ -76,7 +76,7 @@ calc_result evaluate(microfmt::string_view text) {
 } // namespace
 
 int main() {
-  constexpr microfmt::string_view inputs[] = {"1 + 2 * 3", "-(2 + 3) ^ 2", "2 ^ 3 ^ 2", "4 * (3 +", "7 7"};
+  constexpr reloco::array<reloco::string_view, 5> inputs{"1 + 2 * 3", "-(2 + 3) ^ 2", "2 ^ 3 ^ 2", "4 * (3 +", "7 7"};
 
   microfmt::buffer_sink<1024> out;
   for (const microfmt::string_view input : inputs) {
@@ -88,5 +88,5 @@ int main() {
     }
   }
 
-  std::printf("%.*s\n", static_cast<int>(out.view().size()), out.view().data());
+  microfmt::println("{}", out.view());
 }

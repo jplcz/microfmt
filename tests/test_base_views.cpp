@@ -10,9 +10,9 @@
 #include <microfmt/microfmt.hpp>
 
 TEST(BaseViewsTest, EncodesBase64WithPadding) {
-  const uint8_t one[] = {'M'};
-  const uint8_t two[] = {'M', 'a'};
-  const uint8_t three[] = {'M', 'a', 'n'};
+  const reloco::array<uint8_t, 1> one{'M'};
+  const reloco::array<uint8_t, 2> two{'M', 'a'};
+  const reloco::array<uint8_t, 3> three{'M', 'a', 'n'};
   microfmt::buffer_sink<16> buffer;
 
   microfmt::format_to(buffer.as_sink(), "{}", microfmt::base64(one));

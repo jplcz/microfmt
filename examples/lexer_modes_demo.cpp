@@ -6,12 +6,12 @@
 // ordinary code. The parser knows which one it is in, so it switches the lexer rules for the string
 // (`with_rules`) and asks for raw text where text is expected (`take_raw_until`).
 
-#include <cstdio>
 #include <string>
 
 #include <microfmt/microfmt.hpp>
 #include <microfmt/parsing/token_stream.hpp>
 #include <microfmt/parsing/token_stream_formatters.hpp>
+#include <microfmt/sinks/stdio.hpp>
 
 namespace {
 
@@ -22,7 +22,7 @@ using microfmt::token_stream;
 
 using rendered = reloco::expected<std::string, parse_error>;
 
-constexpr string_view kPlus[] = {"+"};
+constexpr reloco::array<string_view, 1> kPlus{"+"};
 
 // `n ( "+" n )*`; the value is the sum, so `${1 + 2}` renders as 3.
 reloco::expected<long long, parse_error> parse_sum(token_stream &ts) {
@@ -52,7 +52,7 @@ rendered parse_template(token_stream &ts) {
   for (;;) {
     // Raw text: everything up to the closing quote or the start of an interpolation, spaces included.
     const microfmt::token raw = ts.take_raw_until("\"$");
-    text.append(raw.text.data(), raw.text.size());
+    text += raw.text.to_std();
     if (ts.skip(token_kind::punctuation, "\"")) {
       return text;
     }
@@ -77,7 +77,7 @@ rendered parse_template(token_stream &ts) {
 } // namespace
 
 int main() {
-  constexpr string_view inputs[] = {"\"total: ${1 + 2} items, ${40 + 2}!\"", "\"broken ${1 +\n  }\""};
+  constexpr reloco::array<string_view, 2> inputs{"\"total: ${1 + 2} items, ${40 + 2}!\"", "\"broken ${1 +\n  }\""};
 
   // Outside the string: `"` is an ordinary quote. Inside: it is plain punctuation, the parser drives the string.
   const microfmt::lexer_rules code_rules;
@@ -98,5 +98,5 @@ int main() {
     }
   }
 
-  std::printf("%.*s\n", static_cast<int>(out.view().size()), out.view().data());
+  microfmt::println("{}", out.view());
 }

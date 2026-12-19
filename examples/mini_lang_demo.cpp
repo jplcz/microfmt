@@ -5,9 +5,9 @@
 // Runs the mini language from mini_lang.hpp on two programs: one valid, one with several mistakes
 // (all reported in a single run, with source snippets and a note on the unclosed block).
 
-#include <cstdio>
-
 #include "mini_lang.hpp"
+
+#include <microfmt/sinks/stdio.hpp>
 
 namespace {
 
@@ -42,5 +42,5 @@ int main() {
   run("valid", good, out);
   run("broken", bad, out);
 
-  std::printf("%.*s", static_cast<int>(out.view().size()), out.view().data());
+  microfmt::print("{}", out.view());
 }

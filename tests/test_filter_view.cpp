@@ -71,7 +71,7 @@ TEST(FilterViewTest, SupportsRawPointerAndCountRanges) {
 
 TEST(FilterViewTest, SupportsDelimitersAndForwardedSpecifiers) {
   microfmt::buffer_sink<128> output;
-  const uint16_t registers[] = {0x0001, 0x000A, 0x001F, 0x00B0};
+  const reloco::array<uint16_t, 4> registers{0x0001, 0x000A, 0x001F, 0x00B0};
 
   microfmt::format_to(output.as_sink(), "{:c04X}",
                       microfmt::filter(registers, [](uint16_t value) noexcept { return value >= 0x000A; }));
@@ -90,7 +90,7 @@ TEST(FilterViewTest, SupportsDelimitersAndForwardedSpecifiers) {
 
 TEST(FilterViewTest, RetainsCapturedPredicateState) {
   microfmt::buffer_sink<64> output;
-  const int values[] = {8, 16, 24, 32};
+  const reloco::array<int, 4> values{8, 16, 24, 32};
   int threshold = 20;
 
   microfmt::format_to(output.as_sink(), "{}",

@@ -7,14 +7,12 @@
 #include <microfmt/formatters/hexdump.hpp>
 #include <microfmt/markdown.hpp>
 #include <microfmt/microfmt.hpp>
+#include <microfmt/sinks/stdio.hpp>
 #include <string_view>
 
 // Hardware callback example: streams document directly to stdout / UART / SD
 // card
-static void stream_write(void * /*ctx*/, microfmt::string_view sv) noexcept {
-
-  std::fwrite(sv.data(), 1, sv.size(), stdout);
-}
+static void stream_write(void * /*ctx*/, microfmt::string_view sv) noexcept { microfmt::print("{}", sv); }
 
 int main() {
   microfmt::sink out_sink{nullptr, stream_write};
@@ -68,12 +66,12 @@ int main() {
   // ------------------------------------------------------------------------
   doc.h2("Sensor Telemetry Table");
 
-  const microfmt::md::column columns[] = {{"Sensor", 14, microfmt::md::align::left},
-                                          {"Channel", 9, microfmt::md::align::center},
-                                          {"Reading", 12, microfmt::md::align::right},
-                                          {"Status", 8, microfmt::md::align::center}};
+  const reloco::array<microfmt::md::column, 4> columns{{{"Sensor", 14, microfmt::md::align::left},
+                                                        {"Channel", 9, microfmt::md::align::center},
+                                                        {"Reading", 12, microfmt::md::align::right},
+                                                        {"Status", 8, microfmt::md::align::center}}};
 
-  doc.table_header(microfmt::span(columns));
+  doc.table_header(reloco::span<const microfmt::md::column>(columns));
 
   // Row 1: Temperature (Integer Celsius)
   doc.table_row_begin()
@@ -106,12 +104,11 @@ int main() {
   // ------------------------------------------------------------------------
   doc.h2("Crash Context Payload");
 
-  const uint8_t crash_dump[] = {0x50, 0x41, 0x4e, 0x49, 0x43, 0x21, 0x00, 0x00, 0xef, 0xbe,
-                                0xad, 0xde, 0x01, 0x02, 0x03, 0x04, 0x48, 0x61, 0x72, 0x64,
-                                0x46, 0x61, 0x75, 0x6c, 0x74, 0x5f, 0x49, 0x53, 0x52};
+  const reloco::array<uint8_t, 29> crash_dump{0x50, 0x41, 0x4e, 0x49, 0x43, 0x21, 0x00, 0x00, 0xef, 0xbe,
+                                              0xad, 0xde, 0x01, 0x02, 0x03, 0x04, 0x48, 0x61, 0x72, 0x64,
+                                              0x46, 0x61, 0x75, 0x6c, 0x74, 0x5f, 0x49, 0x53, 0x52};
 
-  doc.hexdump_block("Expand the captured HardFault payload",
-                    microfmt::span<const uint8_t>(crash_dump, sizeof(crash_dump)));
+  doc.hexdump_block("Expand the captured HardFault payload", reloco::span<const uint8_t>(crash_dump));
 
   return 0;
 }

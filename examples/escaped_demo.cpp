@@ -3,13 +3,11 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
 #include <cstdint>
-#include <cstdio>
 #include <microfmt/formatters/escaped.hpp>
 #include <microfmt/microfmt.hpp>
+#include <microfmt/sinks/stdio.hpp>
 
-static void terminal_write(void * /*ctx*/, microfmt::string_view sv) noexcept {
-  std::fwrite(sv.data(), 1, sv.size(), stdout);
-}
+static void terminal_write(void * /*ctx*/, microfmt::string_view sv) noexcept { microfmt::print("{}", sv); }
 
 int main() {
   microfmt::sink term{nullptr, terminal_write};
@@ -39,7 +37,7 @@ int main() {
 
   // Simulated framed packet: [STX][CMD: 'R'][LEN: 4][PAYLOAD: 0x00, 0x55, 0xAA,
   // 0xFF][ETX][CRC: 0x1B]
-  const uint8_t raw_frame[] = {
+  const reloco::array<uint8_t, 11> raw_frame{
       0x02,                   // STX (Start of Text)
       'R',  'E',  'A',  'D',  // Command tag (ASCII printable)
       0x00, 0x55, 0xAA, 0xFF, // Binary payload (mixed values)
@@ -48,10 +46,11 @@ int main() {
   };
 
   // Raw framed packet without outer quotes
-  microfmt::format_to(term, "Raw Stream  : {}\n", microfmt::escaped(microfmt::span(raw_frame), /*quote=*/false));
+  microfmt::format_to(term, "Raw Stream  : {}\n",
+                      microfmt::escaped(reloco::span<const uint8_t>(raw_frame), /*quote=*/false));
 
   // Payload sub-slice inspection with quote wrapper
-  microfmt::span<const uint8_t> payload_slice(raw_frame + 5, 4);
+  const reloco::span<const uint8_t> payload_slice = reloco::span<const uint8_t>(raw_frame).subspan(5, 4);
   microfmt::format_to(term, "Payload Hex : {}\n\n", microfmt::escaped(payload_slice, /*quote=*/true));
 
   // ------------------------------------------------------------------------
@@ -59,11 +58,11 @@ int main() {
   // ------------------------------------------------------------------------
   microfmt::format_to(term, "=== 3. Format into Fixed Stack Buffer ===\n");
 
-  const char raw_nmea[] = "$GPGGA,123519,4807.038,N,01131.000,E,1,08,0.9,545.4,M,46.9,M,,*47\r\n";
-  auto log_entry = microfmt::format<256>("[GPS][RX][len={}] raw={}", sizeof(raw_nmea) - 1,
-                                         microfmt::escaped(raw_nmea, /*quote=*/true));
+  constexpr reloco::string_view raw_nmea = "$GPGGA,123519,4807.038,N,01131.000,E,1,08,0.9,545.4,M,46.9,M,,*47\r\n";
+  auto log_entry =
+      microfmt::format<256>("[GPS][RX][len={}] raw={}", raw_nmea.size(), microfmt::escaped(raw_nmea, /*quote=*/true));
 
-  std::fwrite(log_entry.view().data(), 1, log_entry.size(), stdout);
+  microfmt::print("{}", log_entry.view());
   microfmt::format_to(term, "\n");
 
   return 0;

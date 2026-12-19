@@ -5,10 +5,9 @@
 // Dotted paths such as `config.server.port`: parse_chain reads `name ("." name)*` and parse_spanned
 // reports where each path sits in the source, e.g. for later "unknown key" diagnostics.
 
-#include <cstdio>
-
 #include <microfmt/microfmt.hpp>
 #include <microfmt/parsing/token_stream_formatters.hpp>
+#include <microfmt/sinks/stdio.hpp>
 
 namespace {
 
@@ -58,5 +57,5 @@ int main() {
     ts.next();
   }
 
-  std::printf("%.*s\n", static_cast<int>(out.view().size()), out.view().data());
+  microfmt::println("{}", out.view());
 }

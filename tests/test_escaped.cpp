@@ -40,8 +40,9 @@ TEST(EscapedTest, QuoteAndBackslashEscaping) {
 TEST(EscapedTest, RawBinaryBufferWithNulls) {
   microfmt::buffer_sink<64> buf;
 
-  const uint8_t binary_packet[] = {0x00, 0x01, 0xFF, 0x41, 0x0A, 0x7E};
-  microfmt::format_to(buf.as_sink(), "Packet: {}", microfmt::escaped(microfmt::span(binary_packet), /*quote=*/false));
+  const reloco::array<uint8_t, 6> binary_packet{0x00, 0x01, 0xFF, 0x41, 0x0A, 0x7E};
+  microfmt::format_to(buf.as_sink(), "Packet: {}",
+                      microfmt::escaped(reloco::span<const uint8_t>(binary_packet), /*quote=*/false));
 
   EXPECT_EQ(buf.view(), "Packet: \\0\\x01\\xffA\\n~");
 }

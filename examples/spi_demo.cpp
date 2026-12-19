@@ -8,10 +8,10 @@
 #include <microfmt/sinks/stdio.hpp>
 
 int main() {
-  const uint8_t flash_read_command[] = {0x0B, 0x00, 0x10, 0x00, 0x00};
-  const uint8_t flash_read_response[] = {0x00, 0x00, 0x00, 0x00, 0xEF};
-  const uint8_t imu_config[] = {0x20, 0x47};
-  const uint8_t sensor_response[] = {0x00, 0x00, 0x00, 0x00};
+  const reloco::array<uint8_t, 5> flash_read_command{0x0B, 0x00, 0x10, 0x00, 0x00};
+  const reloco::array<uint8_t, 5> flash_read_response{0x00, 0x00, 0x00, 0x00, 0xEF};
+  const reloco::array<uint8_t, 2> imu_config{0x20, 0x47};
+  const reloco::array<uint8_t, 4> sensor_response{0x00, 0x00, 0x00, 0x00};
 
   const auto flash_read = microfmt::spi_duplex(flash_read_command, flash_read_response, 0, microfmt::spi_mode::mode0);
   const auto configure_imu = microfmt::spi_write(imu_config, 1, microfmt::spi_mode::mode3);

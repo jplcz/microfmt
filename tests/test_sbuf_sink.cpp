@@ -5,9 +5,12 @@ struct mock_sbuf {
   std::string content;
 };
 
+// Stands in for FreeBSD's sbuf_bcat, a C function: it gets the sbuf and the bytes as raw pointers.
 inline int sbuf_bcat(mock_sbuf *s, const void *buf, size_t len) {
-  if (s && buf && len > 0) {
-    s->content.append(static_cast<const char *>(buf), len);
+  RELOCO_UNSAFE("sbuf_sink passes its own sbuf and len readable bytes at buf, as sbuf_bcat's contract has it") {
+    if (s && buf && len > 0) {
+      s->content.append(static_cast<const char *>(buf), len);
+    }
   }
   return 0; // 0 typically means success in FreeBSD sbuf API
 }

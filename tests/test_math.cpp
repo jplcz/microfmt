@@ -8,7 +8,7 @@
 #include <microfmt/microfmt.hpp>
 
 TEST(MathTest, FormatsVectorsAndForwardsElementSpecs) {
-  const int values[] = {1, 2, 3};
+  const reloco::array<int, 3> values{1, 2, 3};
   microfmt::buffer_sink<32> buffer;
 
   microfmt::format_to(buffer.as_sink(), "{}", microfmt::vec(values));
@@ -33,9 +33,9 @@ TEST(MathTest, Vec3OwnsValuesFromSeparateArguments) {
 }
 
 TEST(MathTest, FormatsRowMajorMatrices) {
-  const int values[] = {1, 2, 3, 4, 5, 6};
+  const reloco::array<int, 6> values{1, 2, 3, 4, 5, 6};
 
-  const auto rendered = microfmt::format<64>("{}", microfmt::mat<int, 2, 3>(values));
+  const auto rendered = microfmt::format<64>("{}", microfmt::mat<2, 3>(values));
 
   EXPECT_EQ(rendered.view(), "[\n  [1, 2, 3]\n  [4, 5, 6]\n]");
 }

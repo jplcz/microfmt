@@ -25,7 +25,8 @@ struct captured_log {
   std::string last;
 };
 
-captured_log g_captured;
+// The capture backend is a plain function: it records per thread (Rust: thread_local!).
+thread_local captured_log g_captured;
 
 struct capture_tag {};
 
@@ -36,7 +37,7 @@ template <> struct log_sink_traits<capture_tag> {
   using context_type = void;
   static void log(const log_msg &message) noexcept {
     ++g_captured.count;
-    g_captured.last.assign(message.payload.data(), message.payload.size());
+    g_captured.last = message.payload.to_std();
   }
 };
 } // namespace microfmt::log
@@ -44,9 +45,12 @@ template <> struct log_sink_traits<capture_tag> {
 namespace {
 
 template <typename F> std::string call(F fn) {
-  char buffer[64] = {};
-  const std::size_t size = fn(buffer, sizeof(buffer));
-  return std::string(buffer, size);
+  reloco::array<char, 64> buffer{};
+  std::size_t size = 0;
+  RELOCO_UNSAFE("a C-ABI call: the plugin writes at most capacity bytes to out, and returns how many") {
+    size = fn(buffer.data(), buffer.size());
+  }
+  return std::string(reloco::string_view(reloco::span<const char>(buffer).first(size)).to_std());
 }
 
 } // namespace

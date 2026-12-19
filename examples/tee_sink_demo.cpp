@@ -2,9 +2,8 @@
 //
 // SPDX-License-Identifier: BSD-2-Clause
 
-#include <cstdio>
-
 #include <microfmt/microfmt.hpp>
+#include <microfmt/sinks/stdio.hpp>
 #include <microfmt/sinks/tee_sink.hpp>
 
 int main() {
@@ -13,6 +12,5 @@ int main() {
   auto output = microfmt::make_tee(serial.as_sink(), trace.as_sink());
 
   microfmt::format_to(output.as_sink(), "sensor={}", 42);
-  std::printf("serial: %.*s\ntrace:  %.*s\n", static_cast<int>(serial.size()), serial.view().data(),
-              static_cast<int>(trace.size()), trace.view().data());
+  microfmt::println("serial: {}\ntrace:  {}", serial.view(), trace.view());
 }

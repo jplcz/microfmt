@@ -5,22 +5,22 @@
 // A multi-error checker for `key = value;` scripts: parse_statements keeps going after each
 // mistake and error_list collects them all, so the user sees every problem in one run.
 
-#include <cstdio>
-
 #include <microfmt/microfmt.hpp>
 #include <microfmt/parsing/token_stream_formatters.hpp>
+#include <microfmt/sinks/stdio.hpp>
 
 namespace {
 
 using microfmt::token_kind;
 
-constexpr microfmt::string_view kOperators[] = {"="};
+constexpr reloco::array<reloco::string_view, 1> kOperators{"="};
 
 // Where to resume after a broken statement: the next ';'.
-constexpr microfmt::token_sync kStatementEnd[] = {{token_kind::punctuation, ";"}};
+constexpr reloco::array<microfmt::token_sync, 1> kStatementEnd{{{token_kind::punctuation, ";"}}};
 
 // Recovery treats `{ ... }` as one unit, so a ';' inside a block never ends it early.
-constexpr microfmt::bracket_pair kBraces[] = {{token_kind::punctuation, "{", token_kind::punctuation, "}"}};
+constexpr reloco::array<microfmt::bracket_pair, 1> kBraces{
+    {{token_kind::punctuation, "{", token_kind::punctuation, "}"}}};
 
 // setting := identifier '=' ( integer | string | identifier ) ';'
 reloco::expected<void, microfmt::parse_error> setting(microfmt::token_stream &ts) {
@@ -31,7 +31,7 @@ reloco::expected<void, microfmt::parse_error> setting(microfmt::token_stream &ts
     return reloco::unexpected<microfmt::parse_error>(eq.error());
   }
   // A value is one of three token kinds; the message lists them all.
-  constexpr token_kind kValueKinds[] = {token_kind::integer, token_kind::string, token_kind::identifier};
+  constexpr reloco::array<token_kind, 3> kValueKinds{token_kind::integer, token_kind::string, token_kind::identifier};
   if (auto value = microfmt::expect_one_of(ts, kValueKinds, "expected an integer, string or identifier"); !value) {
     return reloco::unexpected<microfmt::parse_error>(value.error());
   }
@@ -95,5 +95,5 @@ int main() {
     microfmt::format_to(out.as_sink(), "{}\n", microfmt::report(stored[i], source));
   }
 
-  std::printf("%.*s", static_cast<int>(out.view().size()), out.view().data());
+  microfmt::print("{}", out.view());
 }

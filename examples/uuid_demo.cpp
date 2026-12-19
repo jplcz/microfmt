@@ -3,7 +3,6 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
 #include <cstdint>
-#include <cstdio>
 #include <microfmt/formatters/uuid.hpp>
 #include <microfmt/microfmt.hpp>
 #include <microfmt/sinks/stdio.hpp>
@@ -34,9 +33,7 @@ int main() {
   // Stack buffer
   auto buf = microfmt::format<64>("Device GUID: {}", node_id);
 
-  std::fwrite(buf.view().data(), 1, buf.size(), stdout);
-
-  std::putchar('\n');
+  microfmt::println("{}", buf.view());
 
   return 0;
 }

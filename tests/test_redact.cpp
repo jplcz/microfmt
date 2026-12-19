@@ -8,15 +8,15 @@
 
 #include <atomic>
 #include <cstdint>
+#include <reloco/scope.hpp>
 #include <string>
-#include <thread>
 
 namespace {
 
 template <typename... Args> std::string fmt(microfmt::string_view f, const Args &...args) {
   microfmt::buffer_sink<256> out;
   microfmt::format_to(out.as_sink(), f, args...);
-  return std::string(out.view().data(), out.view().size());
+  return std::string(out.view().to_std());
 }
 
 // Restores the process-wide policy after each test.
@@ -70,7 +70,7 @@ TEST_F(RedactTest, HashCorrelatesWithoutRevealing) {
   const std::string b = fmt("{}", microfmt::redact(microfmt::string_view("jane@example.com"), keyed));
   const std::string c = fmt("{}", microfmt::redact("john@example.com", keyed));
   ASSERT_EQ(a.size(), 9U);
-  EXPECT_EQ(a[0], '#');
+  EXPECT_EQ(a.at(0), '#');
   EXPECT_EQ(a, b); // same value, same hash
   EXPECT_NE(a, c);
 
@@ -90,18 +90,21 @@ TEST_F(RedactTest, HashCorrelatesWithoutRevealing) {
 
 TEST_F(RedactTest, PolicyChangesWhileFormatting) {
   std::atomic<bool> stop{false};
-  std::thread changer([&stop] {
-    bool flip = false;
-    while (!stop.load()) {
-      microfmt::set_redaction_policy(
-          {flip ? microfmt::redaction::mask : microfmt::redaction::last, 3, {static_cast<uint64_t>(flip), 7}});
-      flip = !flip;
+  auto threads = reloco::scope([&stop](reloco::thread_scope &s) noexcept {
+    auto changer = s.spawn([&stop]() noexcept {
+      bool flip = false;
+      while (!stop.load()) {
+        microfmt::set_redaction_policy(
+            {flip ? microfmt::redaction::mask : microfmt::redaction::last, 3, {static_cast<uint64_t>(flip), 7}});
+        flip = !flip;
+      }
+    });
+    ASSERT_TRUE(changer.has_value());
+    for (int i = 0; i < 2000; ++i) {
+      const std::string text = fmt("{}", microfmt::redact("secret"));
+      EXPECT_TRUE(text == "***" || text == "***ret") << text;
     }
+    stop.store(true); // the scope joins the changer once this body returns
   });
-  for (int i = 0; i < 2000; ++i) {
-    const std::string s = fmt("{}", microfmt::redact("secret"));
-    ASSERT_TRUE(s == "***" || s == "***ret") << s;
-  }
-  stop.store(true);
-  changer.join();
+  ASSERT_TRUE(threads.has_value());
 }

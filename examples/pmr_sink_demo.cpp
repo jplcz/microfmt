@@ -4,10 +4,11 @@
 
 #include <array>
 #include <cstddef>
-#include <cstdio>
 #include <memory_resource>
 
+#include <microfmt/formatters/string.hpp>
 #include <microfmt/sinks/pmr_sink.hpp>
+#include <microfmt/sinks/stdio.hpp>
 
 int main() {
   std::array<std::byte, 512> storage{};
@@ -18,5 +19,5 @@ int main() {
   microfmt::pmr::arena_sink packet(&resource, 16);
   microfmt::format_to(packet.as_sink(), "id={:04x}, status={}", 0x2a, "ready");
 
-  std::printf("%s\npacket: %.*s\n", message.c_str(), static_cast<int>(packet.view().size()), packet.view().data());
+  microfmt::println("{}\npacket: {}", message, packet.view());
 }

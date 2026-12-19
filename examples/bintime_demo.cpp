@@ -22,7 +22,7 @@ int main() {
   auto out = microfmt::stdout_sink();
 
   // Native struct bintime formats automatically via structural detection
-  struct bintime bt;
+  struct bintime bt{};
   bt.sec = 1715420000;
   bt.frac = 0x8000000000000000ULL; // 0.5 sec
 

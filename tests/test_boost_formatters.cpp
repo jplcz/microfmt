@@ -116,7 +116,7 @@ TEST(BoostFormattersTest, FormatsAddressesAndEndpointsWithoutStringConversion) {
 
   output.reset();
   boost::asio::ip::address_v6::bytes_type v6_bytes{};
-  v6_bytes[15] = 1;
+  v6_bytes.at(15) = 1;
   const boost::asio::ip::address_v6 v6(v6_bytes);
   microfmt::format_to(output.as_sink(), "{}", v6);
   EXPECT_EQ(output.view(), "::1");

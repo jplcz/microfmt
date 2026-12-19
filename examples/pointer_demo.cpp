@@ -4,17 +4,14 @@
 
 #include <array>
 #include <cstdint>
-#include <cstdio>
 #include <microfmt/formatters/pointer.hpp>
 #include <microfmt/microfmt.hpp>
+#include <microfmt/sinks/stdio.hpp>
 #include <string_view>
 
 namespace {
 
-void stdout_write(void * /*context*/, microfmt::string_view text) noexcept {
-
-  std::fwrite(text.data(), 1, text.size(), stdout);
-}
+void stdout_write(void * /*context*/, microfmt::string_view text) noexcept { microfmt::print("{}", text); }
 
 } // namespace
 

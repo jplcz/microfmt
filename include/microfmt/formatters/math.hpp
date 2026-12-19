@@ -30,6 +30,12 @@ template <typename T, size_t N> [[nodiscard]] constexpr auto vec(const T (&arr R
   return vec_view<T, N>{span<const T>(arr)};
 }
 
+template <typename T, size_t N>
+[[nodiscard]] constexpr auto vec(const reloco::array<T, N> &arr RELOCO_LIFETIMEBOUND) noexcept {
+  return vec_view<T, N>{span<const T>(arr)};
+}
+template <typename T, size_t N> auto vec(const reloco::array<T, N> &&) noexcept = delete;
+
 template <typename T> [[nodiscard]] constexpr auto vec3(const T &x, const T &y, const T &z) noexcept {
   return vec3_view<T>{{x, y, z}};
 }
@@ -86,6 +92,14 @@ template <typename T, size_t Rows, size_t Cols>
 [[nodiscard]] constexpr auto mat(const T (&arr RELOCO_LIFETIMEBOUND)[Rows * Cols]) noexcept {
   return matrix_view<T, Rows, Cols>{span<const T>(arr, Rows * Cols)};
 }
+
+/** @brief A Rows x Cols view of @p arr, which holds exactly Rows * Cols elements, row-major. */
+template <size_t Rows, size_t Cols, typename T, size_t N>
+[[nodiscard]] constexpr auto mat(const reloco::array<T, N> &arr RELOCO_LIFETIMEBOUND) noexcept {
+  static_assert(N == Rows * Cols, "mat<Rows, Cols>: the array must hold exactly Rows * Cols elements");
+  return matrix_view<T, Rows, Cols>{span<const T>(arr)};
+}
+template <size_t Rows, size_t Cols, typename T, size_t N> auto mat(const reloco::array<T, N> &&) noexcept = delete;
 
 template <typename T, size_t Rows, size_t Cols> struct formatter<matrix_view<T, Rows, Cols>> {
   microfmt::string_view forwarded_spec{""};

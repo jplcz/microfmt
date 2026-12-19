@@ -7,8 +7,8 @@
 #include <microfmt/sinks/stdio.hpp>
 
 int main() {
-  microfmt::property_entry entries[6];
-  microfmt::concrete_metadata_map metadata(entries);
+  reloco::array<microfmt::property_entry, 6> entries{};
+  microfmt::concrete_metadata_map metadata{reloco::span<microfmt::property_entry>(entries)};
 
   const microfmt::string_view device = "EdgeGateway-01";
   const microfmt::string_view firmware = "1.4.2";
@@ -27,10 +27,11 @@ int main() {
   auto output = microfmt::stdout_sink();
   microfmt::md::writer document(output);
   microfmt::concrete_metadata_map::span_iteration_state iteration;
-  char value_scratch[64];
+  reloco::array<char, 64> value_scratch{};
 
   document.h1("Device Diagnostics").newline();
-  microfmt::md::write_metadata_table(document, metadata.make_view(iteration), value_scratch, "Runtime Metadata");
+  microfmt::md::write_metadata_table(document, metadata.make_view(iteration), reloco::span<char>(value_scratch),
+                                     "Runtime Metadata");
 
   return 0;
 }

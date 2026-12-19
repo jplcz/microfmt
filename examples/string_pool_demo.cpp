@@ -6,14 +6,13 @@
 // The demo parses `name = "text";` entries, decodes escapes with the pool's builder, shows that equal text gets
 // equal ids, and prints the result after the source buffer is gone (the ids do not point into it).
 
-#include <cstdio>
-#include <memory>
 #include <string>
 
 #include <microfmt/microfmt.hpp>
 #include <microfmt/parsing/string_pool.hpp>
 #include <microfmt/parsing/token_stream.hpp>
 #include <microfmt/parsing/token_stream_formatters.hpp>
+#include <microfmt/sinks/stdio.hpp>
 
 namespace {
 
@@ -91,7 +90,7 @@ reloco::expected<entry, parse_error> parse_entry(token_stream &ts, pool_type &po
   return entry{key.value(), value.value()};
 }
 
-constexpr string_view kOperators[] = {"="};
+constexpr reloco::array<string_view, 1> kOperators{"="};
 
 } // namespace
 
@@ -105,10 +104,11 @@ int main() {
 
   // 1. The source lives in a heap buffer that is freed before the entries are printed.
   {
-    auto source = std::make_unique<std::string>("greeting = \"hello\";\n"
-                                                "title = \"say \\\"hi\\\"\\t!\";\n"
-                                                "greeting = \"hello\";\n");
-    token_stream ts{string_view{source->data(), source->size()}, rules};
+    // Longer than any small-string buffer, so its text is on the heap.
+    const std::string source("greeting = \"hello\";\n"
+                             "title = \"say \\\"hi\\\"\\t!\";\n"
+                             "greeting = \"hello\";\n");
+    token_stream ts{string_view{source}, rules};
     while (!ts.at_end()) {
       auto parsed = parse_entry(ts, pool);
       if (!parsed || !entries.try_push_back(parsed.value())) {
@@ -139,5 +139,5 @@ int main() {
     microfmt::format_to(out.as_sink(), "bytes added by the failed entry: {} (just the name)\n", pool.bytes() - before);
   }
 
-  std::printf("%.*s", static_cast<int>(out.view().size()), out.view().data());
+  microfmt::print("{}", out.view());
 }

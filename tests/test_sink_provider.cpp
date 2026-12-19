@@ -18,8 +18,8 @@ TEST(SinkProviderTest, StatelessBackendDiscardsWrites) {
 }
 
 TEST(SinkProviderTest, StatefulBackendWritesIntoSpan) {
-  char buffer[16]{};
-  span_sink_provider_context ctx{span<char>(buffer, sizeof(buffer)), 0};
+  reloco::array<char, 16> buffer{};
+  span_sink_provider_context ctx{reloco::span<char>(buffer), 0};
   sink_provider_ref ref{span_sink_provider_tag{}, ctx};
 
   EXPECT_TRUE(static_cast<bool>(ref));
@@ -27,21 +27,21 @@ TEST(SinkProviderTest, StatefulBackendWritesIntoSpan) {
 
   ref.write("hello");
   EXPECT_EQ(ctx.pos, 5u);
-  EXPECT_EQ(string_view(buffer, ctx.pos), "hello");
+  EXPECT_EQ(reloco::string_view(reloco::span<const char>(buffer).first(ctx.pos)), "hello");
 
   ref.write(", world");
   EXPECT_EQ(ctx.pos, 12u);
-  EXPECT_EQ(string_view(buffer, ctx.pos), "hello, world");
+  EXPECT_EQ(reloco::string_view(reloco::span<const char>(buffer).first(ctx.pos)), "hello, world");
 }
 
 TEST(SinkProviderTest, StatefulBackendTruncatesOnOverflow) {
-  char buffer[4]{};
-  span_sink_provider_context ctx{span<char>(buffer, sizeof(buffer)), 0};
+  reloco::array<char, 4> buffer{};
+  span_sink_provider_context ctx{reloco::span<char>(buffer), 0};
   sink_provider_ref ref{span_sink_provider_tag{}, ctx};
 
   ref.write("way too long for the buffer");
   EXPECT_EQ(ctx.pos, 4u);
-  EXPECT_EQ(string_view(buffer, ctx.pos), "way ");
+  EXPECT_EQ(reloco::string_view(reloco::span<const char>(buffer).first(ctx.pos)), "way ");
 
   // Buffer is now full: further writes must be safely discarded.
   ref.write("more");
@@ -49,24 +49,24 @@ TEST(SinkProviderTest, StatefulBackendTruncatesOnOverflow) {
 }
 
 TEST(SinkProviderTest, AsSinkBridgesToFormatTo) {
-  char buffer[64]{};
-  span_sink_provider_context ctx{span<char>(buffer, sizeof(buffer)), 0};
+  reloco::array<char, 64> buffer{};
+  span_sink_provider_context ctx{reloco::span<char>(buffer), 0};
   sink_provider_ref ref{span_sink_provider_tag{}, ctx};
 
   format_to(ref.as_sink(), "{} + {} = {}", 1, 2, 3);
 
-  EXPECT_EQ(string_view(buffer, ctx.pos), "1 + 2 = 3");
+  EXPECT_EQ(reloco::string_view(reloco::span<const char>(buffer).first(ctx.pos)), "1 + 2 = 3");
 }
 
 TEST(SinkProviderTest, OwningWrapperExposesRefAndAsSink) {
-  char buffer[32]{};
-  sink_provider<span_sink_provider_tag> provider(span_sink_provider_context{span<char>(buffer, sizeof(buffer)), 0});
+  reloco::array<char, 32> buffer{};
+  sink_provider<span_sink_provider_tag> provider(span_sink_provider_context{reloco::span<char>(buffer), 0});
 
   provider.ref().write("via ref");
   format_to(provider.as_sink(), " and {}", "as_sink");
 
   // Both accessors operate on the same owned context.
-  EXPECT_EQ(string_view(buffer, 19), "via ref and as_sink");
+  EXPECT_EQ(reloco::string_view(reloco::span<const char>(buffer).first(19)), "via ref and as_sink");
 }
 
 TEST(SinkProviderTest, DefaultConstructedRefIsEmpty) {

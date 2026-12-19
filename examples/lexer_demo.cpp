@@ -2,11 +2,10 @@
 //
 // SPDX-License-Identifier: BSD-2-Clause
 
-#include <cstdio>
-
 #include <microfmt/microfmt.hpp>
 #include <microfmt/parsing/lexer_formatters.hpp>
 #include <microfmt/parsing/lexer_rules_presets.hpp>
+#include <microfmt/sinks/stdio.hpp>
 
 int main() {
   constexpr microfmt::string_view source = "if (x >= 0x2A) { return \"hi\"; } // done";
@@ -27,5 +26,5 @@ int main() {
   constexpr microfmt::string_view sql_source = "SELECT 'it''s' FROM t WHERE a <> 1; -- done";
   microfmt::format_to(out.as_sink(), "{}\n", microfmt::highlight(sql_source, microfmt::rules::sql));
 
-  std::printf("%.*s", static_cast<int>(out.view().size()), out.view().data());
+  microfmt::print("{}", out.view());
 }

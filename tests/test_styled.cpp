@@ -9,7 +9,7 @@
 namespace {
 
 template <typename... Args>
-microfmt::string_view format_styled(microfmt::buffer_sink<128> &output, microfmt::string_view fmt,
+microfmt::string_view format_styled(microfmt::buffer_sink<128> &output RELOCO_LIFETIMEBOUND, microfmt::string_view fmt,
                                     const Args &...args) {
   output.reset();
   microfmt::format_to(output.as_sink(), fmt, args...);

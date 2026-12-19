@@ -7,7 +7,6 @@
 // Boost.Asio socket with zero heap allocations, using C++20 coroutines.
 
 #include <array>
-#include <cstdio>
 
 #include <boost/asio/co_spawn.hpp>
 #include <boost/asio/detached.hpp>
@@ -16,18 +15,19 @@
 #include <boost/asio/read.hpp>
 
 #include <microfmt/sinks/asio_coroutine.hpp>
+#include <microfmt/sinks/stdio.hpp>
 
 namespace {
 using boost::asio::ip::tcp;
 
-boost::asio::awaitable<void> server(tcp::acceptor &acceptor) {
+boost::asio::awaitable<void> server(tcp::acceptor &acceptor RELOCO_LIFETIMEBOUND) {
   tcp::socket socket = co_await acceptor.async_accept(boost::asio::use_awaitable);
 
   std::array<char, 128> reply{};
   const std::size_t reply_size = co_await boost::asio::async_read(
       socket, boost::asio::buffer(reply), boost::asio::transfer_at_least(1), boost::asio::use_awaitable);
 
-  std::printf("server received: %.*s\n", static_cast<int>(reply_size), reply.data());
+  microfmt::println("server received: {}", reloco::string_view(reloco::span<const char>(reply).first(reply_size)));
 }
 
 boost::asio::awaitable<void> client(unsigned short port) {
@@ -41,7 +41,7 @@ boost::asio::awaitable<void> client(unsigned short port) {
   const std::size_t bytes_written =
       co_await microfmt::coro::async_format_to<tcp::socket, 128>(socket, "reading={} unit=C", 24);
 
-  std::printf("client wrote %zu bytes\n", bytes_written);
+  microfmt::println("client wrote {} bytes", bytes_written);
 }
 
 } // namespace
@@ -49,11 +49,12 @@ boost::asio::awaitable<void> client(unsigned short port) {
 int main() {
   boost::asio::io_context io_context;
 
-  tcp::acceptor acceptor(io_context, tcp::endpoint(tcp::v4(), 0));
+  // The acceptor holds the context's executor, a handle, rather than borrowing the context run() drives.
+  tcp::acceptor acceptor(io_context.get_executor(), tcp::endpoint(tcp::v4(), 0));
   const unsigned short port = acceptor.local_endpoint().port();
 
-  boost::asio::co_spawn(io_context, server(acceptor), boost::asio::detached);
-  boost::asio::co_spawn(io_context, client(port), boost::asio::detached);
+  boost::asio::co_spawn(io_context.get_executor(), server(acceptor), boost::asio::detached);
+  boost::asio::co_spawn(io_context.get_executor(), client(port), boost::asio::detached);
 
   io_context.run();
 }

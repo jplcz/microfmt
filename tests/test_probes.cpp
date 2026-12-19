@@ -69,22 +69,20 @@ NOINLINE uintptr_t probe_fixed_point_stack(int32_t raw_val) {
   return (frame_top >= frame_bottom) ? (frame_top - frame_bottom) : (frame_bottom - frame_top);
 }
 
-NOINLINE uintptr_t probe_join_stack(const int32_t *arr, size_t len) {
+NOINLINE uintptr_t probe_join_stack(reloco::span<const int32_t> sp) {
   const uintptr_t frame_top = reinterpret_cast<uintptr_t>(MICROFMT_TEST_FRAME_ADDRESS());
 
   microfmt::sink sink{nullptr, null_writer};
-  microfmt::span<const int32_t> sp(arr, len);
   microfmt::format_to(sink, "Items: [{}]", microfmt::join(sp, ", "));
 
   const uintptr_t frame_bottom = reinterpret_cast<uintptr_t>(MICROFMT_TEST_FRAME_ADDRESS());
   return (frame_top >= frame_bottom) ? (frame_top - frame_bottom) : (frame_bottom - frame_top);
 }
 
-NOINLINE uintptr_t probe_escaped_stack(const uint8_t *data, size_t len) {
+NOINLINE uintptr_t probe_escaped_stack(reloco::span<const uint8_t> sp) {
   const uintptr_t frame_top = reinterpret_cast<uintptr_t>(MICROFMT_TEST_FRAME_ADDRESS());
 
   microfmt::sink sink{nullptr, null_writer};
-  microfmt::span<const uint8_t> sp(data, len);
   microfmt::format_to(sink, "Escaped: {}", microfmt::escaped(sp, true));
 
   const uintptr_t frame_bottom = reinterpret_cast<uintptr_t>(MICROFMT_TEST_FRAME_ADDRESS());
@@ -133,15 +131,15 @@ TEST(StackProbeTest, FixedPointStackUsage) {
 TEST(StackProbeTest, JoinViewStackUsage) {
   constexpr size_t MAX_ALLOWABLE_STACK_BYTES = 512;
 
-  const int32_t sample_data[] = {10, 20, 30, 40, 50, 60, 70, 80};
-  uintptr_t used = probe_join_stack(sample_data, 8);
+  const reloco::array<int32_t, 8> sample_data{10, 20, 30, 40, 50, 60, 70, 80};
+  uintptr_t used = probe_join_stack(reloco::span<const int32_t>(sample_data));
   EXPECT_LT(used, MAX_ALLOWABLE_STACK_BYTES);
 }
 
 TEST(StackProbeTest, EscapedViewStackUsage) {
   constexpr size_t MAX_ALLOWABLE_STACK_BYTES = 512;
 
-  const uint8_t raw_payload[] = {0x00, 0x02, 'O', 'K', '\r', '\n', 0xFF};
-  uintptr_t used = probe_escaped_stack(raw_payload, sizeof(raw_payload));
+  const reloco::array<uint8_t, 7> raw_payload{0x00, 0x02, 'O', 'K', '\r', '\n', 0xFF};
+  uintptr_t used = probe_escaped_stack(reloco::span<const uint8_t>(raw_payload));
   EXPECT_LT(used, MAX_ALLOWABLE_STACK_BYTES);
 }

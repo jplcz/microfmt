@@ -21,8 +21,7 @@ struct demo_mapping {
 };
 
 struct demo_translator_context {
-  const demo_mapping *mappings;
-  size_t mapping_count;
+  reloco::span<const demo_mapping> mappings;
 };
 
 template <> struct microfmt::address_translator_traits<demo_translator_tag> {
@@ -30,10 +29,7 @@ template <> struct microfmt::address_translator_traits<demo_translator_tag> {
 
   static bool translate(const context_type &context, uintptr_t virtual_address,
                         microfmt::translation_attributes &attributes) noexcept {
-    for (size_t i = 0; i < context.mapping_count; ++i) {
-
-      const auto &mapping = context.mappings[i];
-
+    for (const demo_mapping &mapping : context.mappings) {
       if (virtual_address < mapping.virtual_base)
         continue;
       const uintptr_t offset = virtual_address - mapping.virtual_base;
@@ -54,24 +50,24 @@ template <> struct microfmt::address_translator_traits<demo_translator_tag> {
 };
 
 int main() {
-  constexpr demo_mapping mappings[]{{.virtual_base = 0x0000'4000,
-                                     .physical_base = 0x0010'0000,
-                                     .size = 0x2000,
-                                     .space_id = 1,
-                                     .writable = false,
-                                     .executable = true,
-                                     .user_accessible = true},
-                                    {.virtual_base = 0xffff'0000,
-                                     .physical_base = 0x0020'0000,
-                                     .size = 0x1000,
-                                     .space_id = 2,
-                                     .writable = true,
-                                     .executable = false,
-                                     .user_accessible = false}};
-  const demo_translator_context context{mappings, sizeof(mappings) / sizeof(mappings[0])};
+  constexpr reloco::array<demo_mapping, 2> mappings{{{.virtual_base = 0x0000'4000,
+                                                      .physical_base = 0x0010'0000,
+                                                      .size = 0x2000,
+                                                      .space_id = 1,
+                                                      .writable = false,
+                                                      .executable = true,
+                                                      .user_accessible = true},
+                                                     {.virtual_base = 0xffff'0000,
+                                                      .physical_base = 0x0020'0000,
+                                                      .size = 0x1000,
+                                                      .space_id = 2,
+                                                      .writable = true,
+                                                      .executable = false,
+                                                      .user_accessible = false}}};
+  const demo_translator_context context{mappings};
   const auto translator = microfmt::address_translator_ref::make<demo_translator_tag>(context);
 
-  constexpr uintptr_t addresses[]{0x0000'4120, 0xffff'0080, 0x0000'9000};
+  constexpr reloco::array<uintptr_t, 3> addresses{0x0000'4120, 0xffff'0080, 0x0000'9000};
   for (uintptr_t virtual_address : addresses) {
     microfmt::translation_attributes attributes;
     if (!translator.translate(virtual_address, attributes)) {

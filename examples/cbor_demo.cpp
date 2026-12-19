@@ -9,11 +9,11 @@
 #include <microfmt/sinks/stdio.hpp>
 
 int main() {
-  const uint8_t identifier[] = {0xDE, 0xAD, 0xBE, 0xEF};
+  const reloco::array<uint8_t, 4> identifier{0xDE, 0xAD, 0xBE, 0xEF};
   microfmt::buffer_sink<512> encoded;
   {
     microfmt::cbor::map_writer telemetry(encoded.as_sink());
-    telemetry.kv("device", "sensor-7").kv("online", true).kv("identifier", microfmt::span(identifier));
+    telemetry.kv("device", "sensor-7").kv("online", true).kv("identifier", reloco::span<const uint8_t>(identifier));
 
     auto readings = telemetry.nested_array("readings");
     readings.val(24).val(25).val(24);

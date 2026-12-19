@@ -18,18 +18,21 @@
 namespace {
 
 nlohmann::json parse_cbor(microfmt::string_view encoded) {
-  std::vector<uint8_t> bytes(encoded.begin(), encoded.end());
+  std::vector<uint8_t> bytes;
+  for (const char c : encoded) {
+    bytes.push_back(static_cast<uint8_t>(c));
+  }
   return nlohmann::json::from_cbor(bytes);
 }
 
 } // namespace
 
 TEST(CborWriterTest, EncodesNestedMapAndArrayRoundTrip) {
-  const uint8_t identifier[] = {0xDE, 0xAD, 0xBE, 0xEF};
+  const reloco::array<uint8_t, 4> identifier{0xDE, 0xAD, 0xBE, 0xEF};
   microfmt::buffer_sink<512> output;
   {
     microfmt::cbor::map_writer document(output.as_sink());
-    document.kv("device", "sensor-7").kv("enabled", true).kv("identifier", microfmt::span(identifier));
+    document.kv("device", "sensor-7").kv("enabled", true).kv("identifier", reloco::span<const uint8_t>(identifier));
 
     {
       auto readings = document.nested_array("readings");

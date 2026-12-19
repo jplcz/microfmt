@@ -30,20 +30,20 @@ TEST(WideStringTest, Utf32AndWideLiterals) {
 }
 
 TEST(WideStringTest, UnpairedSurrogateIsReplaced) {
-  const char16_t text[] = {u'a', 0xD800, u'b', 0xDC00, 0};
+  const reloco::array<char16_t, 4> text{u'a', 0xD800, u'b', 0xDC00};
   EXPECT_FMT("a\xEF\xBF\xBD"
              "b\xEF\xBF\xBD",
-             "{}", as_wide_string(text));
+             "{}", as_wide_string(reloco::span<const char16_t>(text)));
 }
 
 TEST(WideStringTest, OutOfRangeUtf32IsReplaced) {
-  const char32_t text[] = {0x110000, U'x', 0xDFFF, 0};
-  EXPECT_FMT("\xEF\xBF\xBDx\xEF\xBF\xBD", "{}", as_wide_string(text));
+  const reloco::array<char32_t, 3> text{0x110000, U'x', 0xDFFF};
+  EXPECT_FMT("\xEF\xBF\xBDx\xEF\xBF\xBD", "{}", as_wide_string(reloco::span<const char32_t>(text)));
 }
 
 TEST(WideStringTest, DebugEscapesNonAsciiAndShowsBadUnits) {
-  const char16_t text[] = {u'a', 0xD800, u'"', u'\n', 0x00E9, 0};
-  EXPECT_FMT(R"("a\u{d800}\"\n\u{e9}")", "{:?}", as_wide_string(text));
+  const reloco::array<char16_t, 5> text{u'a', 0xD800, u'"', u'\n', 0x00E9};
+  EXPECT_FMT(R"("a\u{d800}\"\n\u{e9}")", "{:?}", as_wide_string(reloco::span<const char16_t>(text)));
   EXPECT_FMT(R"("\u{1f600}")", "{:?}", as_wide_string(u"\U0001F600"));
 }
 
@@ -58,8 +58,8 @@ TEST(WideStringTest, PointerLengthAndNull) {
 }
 
 TEST(WideStringTest, ExplicitLengthKeepsEmbeddedNul) {
-  const char16_t text[] = {u'a', 0, u'b'};
-  EXPECT_FMT(microfmt::string_view("a\0b", 3), "{}", as_wide_string(microfmt::span<const char16_t>(text)));
+  const reloco::array<char16_t, 3> text{u'a', 0, u'b'};
+  EXPECT_FMT(microfmt::string_view("a\0b", 3), "{}", as_wide_string(reloco::span<const char16_t>(text)));
 }
 
 TEST(WideStringTest, RelocoViewsAndStrings) {

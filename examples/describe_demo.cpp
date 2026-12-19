@@ -4,9 +4,9 @@
 
 #include <boost/describe.hpp>
 #include <cstdint>
-#include <cstdio>
 #include <microfmt/formatters/boost_describe.hpp>
 #include <microfmt/microfmt.hpp>
+#include <microfmt/sinks/stdio.hpp>
 #include <string_view>
 
 // ----------------------------------------------------------------------------
@@ -43,7 +43,7 @@ struct SystemState {
 };
 BOOST_DESCRIBE_STRUCT(SystemState, (), (node_id, verbosity, sensor, net))
 
-static void terminal_write(void *, microfmt::string_view sv) noexcept { std::fwrite(sv.data(), 1, sv.size(), stdout); }
+static void terminal_write(void *, microfmt::string_view sv) noexcept { microfmt::print("{}", sv); }
 
 int main() {
   microfmt::sink term{nullptr, terminal_write};

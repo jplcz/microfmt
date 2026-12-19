@@ -31,7 +31,7 @@ TEST(ChecksumTest, TableCrcMatchesBitwise) {
 }
 
 TEST(ChecksumTest, ByteSpans) {
-  const uint8_t digits[] = {'1', '2', '3', '4', '5', '6', '7', '8', '9'};
+  const reloco::array<uint8_t, 9> digits{'1', '2', '3', '4', '5', '6', '7', '8', '9'};
   EXPECT_FMT("cbf43926", "{}", microfmt::crc32_of(microfmt::span<const uint8_t>(digits)));
   EXPECT_FMT("cbf43926", "{}", microfmt::crc32_of(microfmt::span<const uint8_t>(digits).as_bytes()));
   EXPECT_FMT("00000000", "{}", microfmt::crc32_of(""));

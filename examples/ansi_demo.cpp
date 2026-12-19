@@ -3,15 +3,12 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
 #include <cstdint>
-#include <cstdio>
 #include <microfmt/formatters/ansi.hpp>
 #include <microfmt/microfmt.hpp>
+#include <microfmt/sinks/stdio.hpp>
 #include <string_view>
 
-static void terminal_write(void * /*ctx*/, microfmt::string_view sv) noexcept {
-
-  std::fwrite(sv.data(), 1, sv.size(), stdout);
-}
+static void terminal_write(void * /*ctx*/, microfmt::string_view sv) noexcept { microfmt::print("{}", sv); }
 
 int main() {
   microfmt::sink term{nullptr, terminal_write};
@@ -70,16 +67,16 @@ int main() {
 
   struct Metric {
     uint8_t id;
-    const char *name;
+    reloco::string_view name;
     int32_t val;
-    const char *unit;
+    reloco::string_view unit;
     enum { OK, WARN, ERR } status;
   };
 
-  const Metric metrics[] = {{1, "Core Temp", 42, "C", Metric::OK},
-                            {2, "VCC Core", 1180, "mV", Metric::OK},
-                            {3, "Rail 3V3", 3080, "mV", Metric::WARN},
-                            {4, "Bus Faults", 14, "cnt", Metric::ERR}};
+  const reloco::array<Metric, 4> metrics{{{1, "Core Temp", 42, "C", Metric::OK},
+                                          {2, "VCC Core", 1180, "mV", Metric::OK},
+                                          {3, "Rail 3V3", 3080, "mV", Metric::WARN},
+                                          {4, "Bus Faults", 14, "cnt", Metric::ERR}}};
 
   for (const auto &m : metrics) {
     if (m.status == Metric::OK) {

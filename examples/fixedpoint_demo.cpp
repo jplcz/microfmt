@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <microfmt/formatters/fixed_point.hpp>
 #include <microfmt/microfmt.hpp>
+#include <microfmt/sinks/stdio.hpp>
 
 int main() {
   int32_t vcc_mv = 3295;
@@ -16,7 +17,7 @@ int main() {
                                    microfmt::fixed<100, 2>(subzero_temp_cdeg) // "-0.45"
   );
 
-  std::fwrite(out.view().data(), 1, out.size(), stdout);
+  microfmt::print("{}", out.view());
 
   std::putchar('\n');
 }

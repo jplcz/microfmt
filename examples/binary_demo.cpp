@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <microfmt/formatters/binary.hpp>
 #include <microfmt/microfmt.hpp>
+#include <microfmt/sinks/stdio.hpp>
 
 int main() {
   uint8_t cr1 = 0b00101100;
@@ -23,10 +24,10 @@ int main() {
   auto s3 = microfmt::format<64>("Clock Div: {}", microfmt::bin<3>(cr1));
   // Clock Div: 100
 
-  std::fwrite(s1.view().data(), 1, s1.size(), stdout);
+  microfmt::print("{}", s1.view());
   std::putchar('\n');
-  std::fwrite(s2.view().data(), 1, s2.size(), stdout);
+  microfmt::print("{}", s2.view());
   std::putchar('\n');
-  std::fwrite(s3.view().data(), 1, s3.size(), stdout);
+  microfmt::print("{}", s3.view());
   std::putchar('\n');
 }
