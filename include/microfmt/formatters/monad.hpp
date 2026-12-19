@@ -158,7 +158,7 @@ template <typename T, typename E> struct formatter<std::expected<T, E>> {
       formatter<E> err_fmt;
       format_parse_context err_ctx(forwarded_spec);
       err_fmt.parse(err_ctx);
-      err_fmt.format(exp.error(), out);
+      RELOCO_UNSAFE("exp holds an error here: has_value() was false") { err_fmt.format(exp.error(), out); }
       out.put(')');
     }
   }

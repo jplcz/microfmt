@@ -233,7 +233,8 @@ microfmt::format_to(out, "{:X-}", microfmt::mac(address_bytes));
 ## `pointer.hpp`
 
 `raw_ptr(pointer)` and `raw_ptr32(pointer)` provide deterministic address
-formatting. `raw_range(first, last)` formats a contiguous pointer range.
+formatting. `raw_range(first, last)` formats a contiguous pointer range; it is
+unsafe (the pointers must lie in one live array), so prefer `join(span)`.
 
 Pointer flags select prefix, letter case, width, and null handling:
 
@@ -412,7 +413,7 @@ the canonical zero UUID. See `examples/uuid_demo.cpp`.
 UTF-16 and UTF-32 text (`char16_t`, `char32_t`, `wchar_t`) written as UTF-8:
 `reloco::basic_string_view<C>` (and the owning reloco strings, with
 `formatters/reloco.hpp`), `std::u16string_view`, `std::u32string_view`, and
-literals or null-terminated pointers wrapped in `as_wide_string(...)`. Arguments
+literals or null-terminated pointers (unsafe) wrapped in `as_wide_string(...)`. Arguments
 are decayed before lookup, so a bare `u"text"` is a `const char16_t *` and still
 prints as a pointer; single wide characters still print as numbers.
 

@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <reloco/optional_ref.hpp>
 #include <reloco/type_id.hpp>
 #include <string_view>
 #include <utility>
@@ -398,29 +399,25 @@ public:
 
   details_guard(const details_guard &) = delete;
   details_guard &operator=(const details_guard &) = delete;
-  details_guard(details_guard &&o) noexcept : m_writer(std::exchange(o.m_writer, nullptr)) {}
+  details_guard(details_guard &&o) noexcept : m_writer(o.m_writer.take()) {}
 
 private:
-  writer *m_writer{nullptr};
+  reloco::optional_ref<writer> m_writer; // empty once moved from
 };
 
 // ============================================================================
 // details_guard Implementation
 // ============================================================================
 
-inline details_guard::details_guard(writer &w, microfmt::string_view summary, bool open) noexcept : m_writer(&w) {
-  if (open) {
-    m_writer->write("<details open>\n<summary>");
-  } else {
-    m_writer->write("<details>\n<summary>");
-  }
-  m_writer->write(summary);
-  m_writer->write("</summary>\n\n");
+inline details_guard::details_guard(writer &w, microfmt::string_view summary, bool open) noexcept : m_writer(w) {
+  w.write(open ? microfmt::string_view("<details open>\n<summary>") : microfmt::string_view("<details>\n<summary>"));
+  w.write(summary);
+  w.write("</summary>\n\n");
 }
 
 inline details_guard::~details_guard() noexcept {
-  if (m_writer != nullptr) {
-    m_writer->write("\n</details>\n\n");
+  if (m_writer.has_value()) {
+    m_writer.value().write("\n</details>\n\n");
   }
 }
 

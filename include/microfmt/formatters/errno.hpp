@@ -41,35 +41,49 @@ inline void write_errno_string(const sink &out, int value) noexcept {
     out.write("Unknown error");
   }
 #else
-  char buf[256] = {};
-  buf[0] = '\0';
+  reloco::array<char, 256> buf{};
+  // strerror* fill buf (or return a static string); the text ends at the first NUL inside buf.
+  const auto text_in_buf = [&buf]() noexcept {
+    const span<const char> chars = buf.as_span();
+    std::size_t len = 0;
+    while (len < chars.size() && chars[len] != '\0') {
+      ++len;
+    }
+    return microfmt::string_view(chars.first(len));
+  };
 
 #if defined(_WIN32)
-  if (strerror_s(buf, sizeof(buf), value) != 0) {
-    std::strncpy(buf, "Unknown error", sizeof(buf));
+  RELOCO_UNSAFE("strerror_s writes at most buf.size() chars, NUL included, into buf") {
+    if (strerror_s(buf.data(), buf.size(), value) != 0) {
+      buf[0] = '\0';
+    }
   }
 #elif defined(__APPLE__) || (defined(_POSIX_C_SOURCE) && _POSIX_C_SOURCE >= 200112L && !defined(_GNU_SOURCE))
-  if (strerror_r(value, buf, sizeof(buf)) != 0) {
-    std::strncpy(buf, "Unknown error", sizeof(buf));
+  RELOCO_UNSAFE("strerror_r writes at most buf.size() chars, NUL included, into buf") {
+    if (strerror_r(value, buf.data(), buf.size()) != 0) {
+      buf[0] = '\0';
+    }
   }
 #elif defined(_GNU_SOURCE) || defined(__GLIBC__)
-  const char *err_msg = strerror_r(value, buf, sizeof(buf));
-  if (err_msg != nullptr) {
-    out.write(err_msg);
-    return;
+  RELOCO_UNSAFE("GNU strerror_r writes at most buf.size() chars into buf and returns buf or a static "
+                "NUL-terminated string, read at once") {
+    const char *err_msg = strerror_r(value, buf.data(), buf.size());
+    if (err_msg != nullptr) {
+      out.write(microfmt::string_view(err_msg));
+      return;
+    }
   }
 #else
-  if (const char *msg = std::strerror(value)) {
-    out.write(msg);
-    return;
+  RELOCO_UNSAFE("strerror returns a NUL-terminated string, read at once before another strerror call") {
+    if (const char *msg = std::strerror(value)) {
+      out.write(microfmt::string_view(msg));
+      return;
+    }
   }
 #endif
 
-  if (buf[0] != '\0') {
-    out.write(buf);
-  } else {
-    out.write("Unknown error");
-  }
+  const microfmt::string_view text = text_in_buf();
+  out.write(text.empty() ? microfmt::string_view("Unknown error") : text);
 #endif
 }
 #endif

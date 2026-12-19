@@ -21,7 +21,7 @@ void log_sensor_tick(uint32_t tick_ms, uint16_t adc_val, int16_t temp_c) {
 }
 
 // Simulated emergency HardFault / panic handler
-void handle_panic(uint32_t pc, uint32_t lr, const char *reason) {
+void handle_panic(uint32_t pc, uint32_t lr, microfmt::string_view reason) {
   // Prominent crash header
   microfmt::println("\n{}", microfmt::ansi::styled("==================== SYSTEM PANIC ====================",
                                                    microfmt::ansi::error_style));

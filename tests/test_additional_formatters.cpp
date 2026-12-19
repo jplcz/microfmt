@@ -446,7 +446,7 @@ TEST(RegisterFormatter, FormatsDetailedShortNakedAndWideFields) {
     EXPECT_EQ(result8.view(), "CTRL=0x00000000 !READY, !ERROR, MODE=0, ALL=0");
   }
   {
-    const auto result7 = microfmt::format<16>("{}", microfmt::reg_view<4, uint32_t>{0, nullptr});
+    const auto result7 = microfmt::format<16>("{}", microfmt::reg_view<4, uint32_t>{0, {}});
 
     EXPECT_TRUE(result7.view().empty());
   }

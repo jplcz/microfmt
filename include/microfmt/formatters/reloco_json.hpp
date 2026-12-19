@@ -87,13 +87,13 @@ private:
 
 /** @brief Format argument from `json_of`: @p value as JSON text. */
 template <typename T> struct RELOCO_POINTER json_data_view {
-  const T *value;
+  const T &value;
   reloco::allocator_ref work;
 };
 
 /** @brief Format argument from `cbor_of`: @p value as CBOR, raw bytes or (`{:x}`) hex. */
 template <typename T> struct RELOCO_POINTER cbor_data_view {
-  const T *value;
+  const T &value;
   reloco::allocator_ref work;
 };
 
@@ -105,7 +105,7 @@ template <typename T>
 [[nodiscard]] constexpr json_data_view<T>
 json_of(const T &value RELOCO_LIFETIMEBOUND,
         reloco::allocator_ref work RELOCO_LIFETIMEBOUND = reloco::default_allocator()) noexcept {
-  return json_data_view<T>{&value, work};
+  return json_data_view<T>{value, work};
 }
 template <typename T> json_data_view<T> json_of(const T &&, reloco::allocator_ref = {}) = delete;
 
@@ -117,7 +117,7 @@ template <typename T>
 [[nodiscard]] constexpr cbor_data_view<T>
 cbor_of(const T &value RELOCO_LIFETIMEBOUND,
         reloco::allocator_ref work RELOCO_LIFETIMEBOUND = reloco::default_allocator()) noexcept {
-  return cbor_data_view<T>{&value, work};
+  return cbor_data_view<T>{value, work};
 }
 template <typename T> cbor_data_view<T> cbor_of(const T &&, reloco::allocator_ref = {}) = delete;
 
@@ -143,7 +143,7 @@ template <typename T> struct formatter<json_data_view<T>> {
   void format(const json_data_view<T> &v, const sink &out) const noexcept {
     sink_data_target target(out);
     reloco::json_writer w(target, indent);
-    (void)reloco::write_data(w, *v.value, v.work);
+    (void)reloco::write_data(w, v.value, v.work);
   }
 };
 
@@ -161,11 +161,11 @@ template <typename T> struct formatter<cbor_data_view<T>> {
     if (hex) {
       hex_data_target target(out);
       reloco::cbor_writer w(target);
-      (void)reloco::write_data(w, *v.value, v.work);
+      (void)reloco::write_data(w, v.value, v.work);
     } else {
       sink_data_target target(out);
       reloco::cbor_writer w(target);
-      (void)reloco::write_data(w, *v.value, v.work);
+      (void)reloco::write_data(w, v.value, v.work);
     }
   }
 };

@@ -84,7 +84,7 @@ auto resolver =
     microfmt::symbol_resolver_ref::make<microfmt::dl_symbol_resolver_tag>();
 
 char name_scratch[128];
-microfmt::symbol_resolution_context symbol_context{name_scratch};
+microfmt::symbol_resolution_cell symbol_context{microfmt::symbol_resolution_context{name_scratch}};
 microfmt::format_to(output, "{:#}",
                     microfmt::make_remote_symbol(program_counter, resolver,
                                                  symbol_context));
@@ -102,11 +102,13 @@ executable are visible to `dladdr()`.
 Use `remote_symbol_view` or `make_remote_symbol(...)` to format an address with
 a resolver and a caller-owned `symbol_resolution_context`. The context keeps
 both symbol-name scratch and resolver temporaries outside formatter stack
-frames:
+frames. Views reach it through a `symbol_resolution_cell` (a
+`reloco::ref_cell`), since formatting writes it through a `const` view; a view
+whose context is already borrowed prints the bare address:
 
 ```cpp
 char name_scratch[128];
-microfmt::symbol_resolution_context symbol_context{name_scratch};
+microfmt::symbol_resolution_cell symbol_context{microfmt::symbol_resolution_context{name_scratch}};
 auto view =
     microfmt::make_remote_symbol(program_counter, resolver, symbol_context);
 microfmt::format_to(output, "pc={:#}", view);
@@ -145,7 +147,7 @@ scratch-size/alignment, invalid-space, and read-failure diagnostics as
 text, while direct callers can inspect the error and choose their own recovery
 policy.
 
-Pass a `symbol_resolution_context` to every symbol or diagnostic view. Its
+Pass a `symbol_resolution_cell` to every symbol or diagnostic view. Its
 bounded scratch span and temporary records must remain exclusive to that
 formatting operation; nested symbol formatting needs a separate context so an
 inner resolver cannot overwrite text that an outer view still references.

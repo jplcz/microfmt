@@ -29,13 +29,17 @@ namespace detail {
 /** Views a vector's elements; unlike `data()`, this is valid while the vector is empty. */
 template <class T, class Vector>
 [[nodiscard]] reloco::span<const T> view_of(const Vector &v RELOCO_LIFETIMEBOUND) noexcept {
-  return reloco::span<const T>(v.unsafe_data(), v.size());
+  RELOCO_UNSAFE("unsafe_data() points to v.size() elements (any pointer when empty), borrowed from v") {
+    return reloco::span<const T>(v.unsafe_data(), v.size());
+  }
 }
 
 /** Views a character vector as text; valid while the vector is empty. */
 template <class Vector>
 [[nodiscard]] microfmt::string_view string_view_of(const Vector &chars RELOCO_LIFETIMEBOUND) noexcept {
-  return microfmt::string_view(chars.unsafe_data(), chars.size());
+  RELOCO_UNSAFE("unsafe_data() points to chars.size() chars (any pointer when empty), borrowed from chars") {
+    return microfmt::string_view(chars.unsafe_data(), chars.size());
+  }
 }
 
 } // namespace detail

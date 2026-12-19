@@ -27,7 +27,9 @@ int main() {
   microfmt::format_to(output, "32-bit target:  {}\n", microfmt::raw_ptr32(peripheral));
   microfmt::format_to(output, "64-bit target:  {:64P}\n", microfmt::raw_ptr(peripheral));
   microfmt::format_to(output, "null pointer:   {:z}\n", microfmt::raw_ptr(nullptr));
-  microfmt::format_to(output, "registers:      {:c04X}\n", microfmt::raw_range(registers.data(), registers.size()));
-
-  microfmt::format_to(output, "register slice: {:n02x}\n", microfmt::raw_range(registers.data() + 1, size_t{2}));
+  // raw_range is unsafe: the pointers must lie in one array that outlives the view (join(span) is the safe form).
+  RELOCO_UNSAFE("registers outlives both views, and data() + 1 .. + 3 lies inside it") {
+    microfmt::format_to(output, "registers:      {:c04X}\n", microfmt::raw_range(registers.data(), registers.size()));
+    microfmt::format_to(output, "register slice: {:n02x}\n", microfmt::raw_range(registers.data() + 1, size_t{2}));
+  }
 }

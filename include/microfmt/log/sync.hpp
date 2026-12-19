@@ -36,7 +36,9 @@
 
 #include "../microfmt_config.hpp"
 #include <cstdint>
+#include <reloco/function_ref.hpp>
 #include <reloco/mutex.hpp>
+#include <reloco/optional.hpp>
 #include <reloco/send_sync.hpp>
 #include <reloco/unique_lock.hpp>
 
@@ -73,8 +75,11 @@ inline constexpr std::uint64_t wait_forever = ~std::uint64_t{0};
  */
 struct null_wait_channel {
   constexpr void lock() noexcept {}
+  RELOCO_UNSAFE("the calling thread holds the lock (the channel contract, as lock_api's RawMutex::unlock)")
   constexpr void unlock() noexcept {}
-  template <typename Pred> [[nodiscard]] constexpr bool wait_for(std::uint64_t, Pred pred) noexcept {
+  template <typename Pred>
+  RELOCO_UNSAFE("the calling thread holds the lock (the channel contract)")
+  [[nodiscard]] constexpr bool wait_for(std::uint64_t, Pred pred) noexcept {
     return static_cast<bool>(pred());
   }
   constexpr void wake_all() noexcept {}
@@ -91,19 +96,27 @@ struct null_wait_channel {
 class condition_variable_wait_channel {
 public:
   void lock() noexcept { mutex_.lock(); }
-  void unlock() noexcept { mutex_.unlock(); }
+  RELOCO_UNSAFE("the calling thread holds the lock (the channel contract, as lock_api's RawMutex::unlock)")
+  void unlock() noexcept {
+    RELOCO_UNSAFE("the caller holds mutex_, by this function's contract") { mutex_.unlock(); }
+  }
 
-  template <typename Pred> [[nodiscard]] bool wait_for(std::uint64_t timeout_us, Pred pred) noexcept {
-    // The caller already owns mutex_; adopt it for the wait and hand it back.
-    reloco::unique_lock<reloco::mutex> guard(mutex_, reloco::adopt_lock);
+  template <typename Pred>
+  RELOCO_UNSAFE("the calling thread holds the lock (the channel contract)")
+  [[nodiscard]] bool wait_for(std::uint64_t timeout_us, Pred pred) noexcept {
     bool ok = true;
-    if (timeout_us == wait_forever) {
-      ok = cv_.wait(guard, pred).has_value();
-    } else {
-      auto res = cv_.wait_for(guard, reloco::duration::from_micros(timeout_us), pred);
-      ok = res.has_value() && *res;
+    // The caller already owns mutex_; adopt it for the wait and hand it back.
+    RELOCO_UNSAFE("the caller holds mutex_, by this function's contract, so adopting it is sound; release() hands "
+                  "it back still locked") {
+      reloco::unique_lock<reloco::mutex> guard(mutex_, reloco::adopt_lock);
+      if (timeout_us == wait_forever) {
+        ok = cv_.wait(guard, pred).has_value();
+      } else {
+        auto res = cv_.wait_for(guard, reloco::duration::from_micros(timeout_us), pred);
+        ok = res.has_value() && *res;
+      }
+      (void)guard.release();
     }
-    (void)guard.release();
     return ok;
   }
 
@@ -122,22 +135,21 @@ private:
  */
 class RELOCO_POINTER space_notifier {
 public:
-  using callback = void (*)(void *) noexcept;
-
   constexpr space_notifier() noexcept = default;
-  constexpr space_notifier(void *ctx RELOCO_LIFETIMEBOUND, callback cb) noexcept : ctx_(ctx), cb_(cb) {}
+  /** @brief Borrows @p callback (`function_ref(nontype<&T::member>, object)` binds a member). */
+  constexpr explicit space_notifier(reloco::function_ref<void()> callback RELOCO_LIFETIMEBOUND) noexcept
+      : callback_(callback) {}
 
   void notify() const noexcept {
-    if (cb_ != nullptr) {
-      cb_(ctx_);
+    if (callback_.has_value()) {
+      callback_.value()();
     }
   }
 
-  [[nodiscard]] constexpr explicit operator bool() const noexcept { return cb_ != nullptr; }
+  [[nodiscard]] constexpr explicit operator bool() const noexcept { return callback_.has_value(); }
 
 private:
-  void *ctx_{nullptr};
-  callback cb_{nullptr};
+  reloco::optional<reloco::function_ref<void()>> callback_{};
 };
 
 } // namespace microfmt::log

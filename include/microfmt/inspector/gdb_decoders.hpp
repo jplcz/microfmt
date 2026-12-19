@@ -31,7 +31,8 @@ namespace detail {
   return false;
 }
 
-[[nodiscard]] constexpr uintptr_t parse_hex_int(string_view hex, size_t *chars_consumed = nullptr) noexcept {
+// Parses the leading hex digits of hex; chars_consumed receives how many there were.
+[[nodiscard]] constexpr uintptr_t parse_hex_int(string_view hex, size_t &chars_consumed) noexcept {
   uintptr_t val = 0;
   size_t count = 0;
   for (char c : hex) {
@@ -41,9 +42,13 @@ namespace detail {
     val = (val << 4) | n;
     count++;
   }
-  if (chars_consumed != nullptr)
-    *chars_consumed = count;
+  chars_consumed = count;
   return val;
+}
+
+[[nodiscard]] constexpr uintptr_t parse_hex_int(string_view hex) noexcept {
+  size_t consumed = 0;
+  return parse_hex_int(hex, consumed);
 }
 
 [[nodiscard]] constexpr uint64_t parse_thread_id(string_view hex) noexcept {
@@ -92,7 +97,7 @@ public:
 
     case packet_type::read_memory: {
       size_t consumed = 0;
-      out_view.addr = detail::parse_hex_int(args, &consumed);
+      out_view.addr = detail::parse_hex_int(args, consumed);
       if (consumed < args.size() && args[consumed] == ',') {
         out_view.length = static_cast<size_t>(detail::parse_hex_int(args.substr(consumed + 1)));
       }

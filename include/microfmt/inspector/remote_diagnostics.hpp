@@ -30,13 +30,16 @@ namespace microfmt {
  * @param context Caller-owned symbol-resolution temporaries.
  */
 inline void format_remote_fault(const sink &out, uintptr_t addr, symbol_resolver_ref resolver,
-                                symbol_resolution_context &context) noexcept {
+                                const symbol_resolution_cell &context_cell) noexcept {
   if (addr == 0) {
     out.write("<fault:nullptr>");
     return;
   }
 
-  if (resolver) {
+  // Already borrowed (a nested view): no symbol, the plain fault note below.
+  auto borrowed = context_cell.try_borrow_mut();
+  if (resolver && borrowed.has_value()) {
+    symbol_resolution_context &context = *borrowed.value();
     context.raw = {};
     context.resolved = {};
     if (resolver.resolve(addr, context) && ((context.resolved.has_symbol()) || context.resolved.has_image())) {
@@ -93,8 +96,8 @@ public:
    * @param context Caller-owned symbol-resolution temporaries.
    */
   constexpr remote_fn_ptr(uintptr_t addr, symbol_resolver_ref resolver RELOCO_LIFETIMEBOUND,
-                          symbol_resolution_context &context RELOCO_LIFETIMEBOUND) noexcept
-      : addr_(addr), resolver_(resolver), context_(&context) {}
+                          const symbol_resolution_cell &context RELOCO_LIFETIMEBOUND) noexcept
+      : addr_(addr), resolver_(resolver), context_(context) {}
 
   /**
    * @brief Returns the code address.
@@ -114,7 +117,10 @@ public:
   /**
    * @brief Returns caller-owned symbol-resolution temporaries.
    */
-  [[nodiscard]] constexpr symbol_resolution_context &context() const noexcept RELOCO_LIFETIMEBOUND { return *context_; }
+  [[nodiscard]] constexpr reloco::optional_ref<const symbol_resolution_cell> context() const noexcept
+      RELOCO_LIFETIMEBOUND {
+    return context_;
+  }
 
 private:
   /// Code address.
@@ -122,7 +128,7 @@ private:
   /// Symbol resolver handle.
   symbol_resolver_ref resolver_{};
   /// Caller-owned symbol-resolution temporaries.
-  value_ptr<symbol_resolution_context> context_{};
+  reloco::optional_ref<const symbol_resolution_cell> context_{};
 };
 
 /**
@@ -159,12 +165,12 @@ template <> struct formatter<remote_fn_ptr> {
       return;
     }
 
-    if (mode == 'x' || mode == 'p' || !fn.resolver()) {
+    if (mode == 'x' || mode == 'p' || !fn.resolver() || !fn.context().has_value()) {
       microfmt::format_to(out, "{:#x}", fn.address());
       return;
     }
 
-    const auto sym_view = remote_symbol_view(fn.address(), fn.resolver(), fn.context(), true);
+    const auto sym_view = remote_symbol_view(fn.address(), fn.resolver(), fn.context().value(), true);
     if (mode == '#') {
       microfmt::format_to(out, "{:#}", sym_view);
     } else {
@@ -195,8 +201,8 @@ public:
   constexpr remote_diag_ref(uintptr_t addr, address_space_ref space RELOCO_LIFETIMEBOUND,
                             symbol_resolver_ref resolver RELOCO_LIFETIMEBOUND,
                             span<std::byte> scratch RELOCO_LIFETIMEBOUND,
-                            symbol_resolution_context &symbol_context RELOCO_LIFETIMEBOUND) noexcept
-      : addr_(addr), space_(space), resolver_(resolver), scratch_(scratch), symbol_context_(&symbol_context) {}
+                            const symbol_resolution_cell &symbol_context RELOCO_LIFETIMEBOUND) noexcept
+      : addr_(addr), space_(space), resolver_(resolver), scratch_(scratch), symbol_context_(symbol_context) {}
 
   /**
    * @brief Returns the remote object address.
@@ -240,8 +246,8 @@ public:
    * @return Bound @ref symbol_resolver_ref.
    */
   [[nodiscard]] constexpr symbol_resolver_ref resolver() const noexcept { return resolver_; }
-  [[nodiscard]] constexpr symbol_resolution_context &symbol_context() const noexcept RELOCO_LIFETIMEBOUND {
-    return *symbol_context_;
+  [[nodiscard]] constexpr const symbol_resolution_cell &symbol_context() const noexcept RELOCO_LIFETIMEBOUND {
+    return symbol_context_;
   }
 
 private:
@@ -254,7 +260,7 @@ private:
   /// Object scratch buffer.
   span<std::byte> scratch_{};
   /// Caller-owned symbol-resolution temporaries.
-  value_ptr<symbol_resolution_context> symbol_context_{};
+  const symbol_resolution_cell &symbol_context_;
 };
 
 /**

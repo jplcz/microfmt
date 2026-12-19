@@ -312,7 +312,7 @@ template <> struct sink_provider_traits<span_sink_provider_tag> {
     const size_t avail = (ctx.pos < ctx.buffer.size()) ? (ctx.buffer.size() - ctx.pos) : 0;
     const size_t n = std::min(sv.size(), avail);
     if (n > 0) {
-      std::copy_n(sv.data(), n, ctx.buffer.data() + ctx.pos);
+      ctx.buffer.subspan(ctx.pos, n).copy_from(span<const char>(sv).first(n));
       ctx.pos += n;
     }
   }

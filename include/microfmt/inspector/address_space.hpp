@@ -373,7 +373,7 @@ private:
 
   // The context a constructor stored for Tag's table: Tag's own context_type.
   template <typename Tag>
-  [[nodiscard]] static const typename address_space_traits<Tag>::context_type &context_of(const void *context) noexcept {
+  [[nodiscard]] static const typename address_space_traits<Tag>::context_type &context_of(const void *context RELOCO_LIFETIMEBOUND) noexcept {
     using context_type = typename address_space_traits<Tag>::context_type;
     RELOCO_UNSAFE("s_vtbl<Tag> is paired only with a context_type of Tag, stored by the constructor, which keeps it "
                   "borrowed (lifetime_capture_by) for as long as the handle lives") {

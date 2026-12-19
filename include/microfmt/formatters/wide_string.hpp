@@ -188,9 +188,14 @@ template <typename C> struct RELOCO_POINTER wide_string_view {
  * @details Counts its length here, without `wcslen`. Like `reloco::basic_string_view(const CharT *)`, this trusts
  * @p str to be terminated.
  */
-// a null-terminated string has no size: its length is found by walking to the terminator.
-template <typename C, std::enable_if_t<detail::is_wide_char_v<C>, int> = 0>
-[[nodiscard]] constexpr wide_string_view<C> as_wide_string(const C *str RELOCO_LIFETIMEBOUND) noexcept {
+// a null-terminated string has no size: its length is found by walking to the terminator. Unsafe: prefer a span or
+// an array (a literal).
+// A generic P (a pointer to a wide character) rather than `const C *`, so an array (a literal) picks the more
+// specialized array overload below instead of being ambiguous with this one.
+template <typename P, typename C = std::remove_const_t<std::remove_pointer_t<P>>,
+          std::enable_if_t<std::is_pointer_v<P> && detail::is_wide_char_v<C>, int> = 0>
+RELOCO_UNSAFE("str is null or a NUL-terminated string that outlives the view")
+[[nodiscard]] constexpr wide_string_view<C> as_wide_string(P str RELOCO_LIFETIMEBOUND) noexcept {
   if (str == nullptr) {
     return {span<const C>(), true};
   }
@@ -201,10 +206,23 @@ template <typename C, std::enable_if_t<detail::is_wide_char_v<C>, int> = 0>
   return {span<const C>(str, n), false};
 }
 
-/** @brief Formats the @p length code units at @p str as UTF-8 (NULs included). */
+/** @brief Formats the @p length code units at @p str as UTF-8 (NULs included). Unsafe: prefer a span. */
 template <typename C, std::enable_if_t<detail::is_wide_char_v<C>, int> = 0>
-[[nodiscard]] constexpr wide_string_view<C> as_wide_string(const C *str, std::size_t length) noexcept {
+RELOCO_UNSAFE("str points to length readable code units that outlive the view")
+[[nodiscard]] constexpr wide_string_view<C> as_wide_string(const C *str RELOCO_LIFETIMEBOUND,
+                                                           std::size_t length) noexcept {
   return {span<const C>(str, length), false};
+}
+
+/** @brief Formats a wide character array (a literal: `u"text"`) up to its first NUL, or all of it if it has none. */
+template <typename C, std::size_t N, std::enable_if_t<detail::is_wide_char_v<C>, int> = 0>
+[[nodiscard]] constexpr wide_string_view<C> as_wide_string(const C (&str RELOCO_LIFETIMEBOUND)[N]) noexcept {
+  const span<const C> units(str);
+  std::size_t n = 0;
+  while (n < units.size() && units[n] != C{}) {
+    ++n;
+  }
+  return {units.first(n), false};
 }
 
 /** @brief Formats the code units of @p units as UTF-8 (NULs included). */

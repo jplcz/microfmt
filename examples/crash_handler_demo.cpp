@@ -79,7 +79,7 @@ void crash_handler(int sig, siginfo_t *info, void *ucontext_raw) noexcept {
   if (reg_ctx.read(arch_dwarf::pc, pc_val)) {
     auto resolver = microfmt::symbol_resolver_ref::make<microfmt::dl_symbol_resolver_tag>();
     char sym_scratch[256];
-    microfmt::symbol_resolution_context sym_ctx(sym_scratch);
+    microfmt::symbol_resolution_cell sym_ctx{microfmt::symbol_resolution_context(sym_scratch)};
     microfmt::println(out, "");
     microfmt::println(out, "Faulting PC : {:#x} ({:#})", pc_val,
                       microfmt::make_remote_symbol(static_cast<uintptr_t>(pc_val), resolver, sym_ctx));

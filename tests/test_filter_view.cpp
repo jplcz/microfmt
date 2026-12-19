@@ -34,30 +34,39 @@ TEST(FilterViewTest, HandlesNoMatchesAndEmptyRanges) {
   EXPECT_EQ(output.view(), "[]");
 }
 
+TEST(FilterViewTest, SupportsSubspans) {
+  const microfmt::array<int16_t, 4> readings{1200, 1812, 3305, 5004};
+  const auto out = microfmt::format<64>(
+      "{}", microfmt::filter(readings.as_span().subspan(1), [](int16_t value) noexcept { return value < 4000; }));
+  EXPECT_EQ(out.view(), "[1812, 3305]");
+}
+
 TEST(FilterViewTest, SupportsRawPointerAndCountRanges) {
-  microfmt::buffer_sink<64> output;
-  const int16_t readings[] = {1200, 1812, 3305, 5004};
+  RELOCO_UNSAFE("readings has 4 elements and outlives each view; the null pointer is the documented empty case") {
+    microfmt::buffer_sink<64> output;
+    const int16_t readings[] = {1200, 1812, 3305, 5004};
 
-  microfmt::format_to(output.as_sink(), "{}",
-                      microfmt::filter(readings, size_t{4}, [](int16_t value) noexcept { return value >= 3000; }));
+    microfmt::format_to(output.as_sink(), "{}",
+                        microfmt::filter(readings, size_t{4}, [](int16_t value) noexcept { return value >= 3000; }));
 
-  EXPECT_EQ(output.view(), "[3305, 5004]");
+    EXPECT_EQ(output.view(), "[3305, 5004]");
 
-  output.reset();
-  microfmt::format_to(
-      output.as_sink(), "{}",
-      microfmt::filter(static_cast<const int16_t *>(nullptr), size_t{4}, [](int16_t) noexcept { return true; }));
-  EXPECT_EQ(output.view(), "[]");
+    output.reset();
+    microfmt::format_to(
+        output.as_sink(), "{}",
+        microfmt::filter(static_cast<const int16_t *>(nullptr), size_t{4}, [](int16_t) noexcept { return true; }));
+    EXPECT_EQ(output.view(), "[]");
 
-  output.reset();
-  microfmt::format_to(output.as_sink(), "{:c04x}",
-                      microfmt::filter(readings, size_t{4}, [](int16_t value) noexcept { return value >= 3000; }));
-  EXPECT_EQ(output.view(), "{0ce9, 138c}");
+    output.reset();
+    microfmt::format_to(output.as_sink(), "{:c04x}",
+                        microfmt::filter(readings, size_t{4}, [](int16_t value) noexcept { return value >= 3000; }));
+    EXPECT_EQ(output.view(), "{0ce9, 138c}");
 
-  output.reset();
-  microfmt::format_to(output.as_sink(), "{:n}",
-                      microfmt::filter(readings, size_t{4}, [](int16_t value) noexcept { return value < 2000; }));
-  EXPECT_EQ(output.view(), "1200, 1812");
+    output.reset();
+    microfmt::format_to(output.as_sink(), "{:n}",
+                        microfmt::filter(readings, size_t{4}, [](int16_t value) noexcept { return value < 2000; }));
+    EXPECT_EQ(output.view(), "1200, 1812");
+  }
 }
 
 TEST(FilterViewTest, SupportsDelimitersAndForwardedSpecifiers) {

@@ -23,12 +23,11 @@ template <typename T, size_t N> struct vec_view {
 };
 
 template <typename T> struct vec3_view {
-  // aggregate view type, brace-initialised by users
-  T values[3];
+  reloco::array<T, 3> values;
 };
 
 template <typename T, size_t N> [[nodiscard]] constexpr auto vec(const T (&arr RELOCO_LIFETIMEBOUND)[N]) noexcept {
-  return vec_view<T, N>{span<const T>(arr, N)};
+  return vec_view<T, N>{span<const T>(arr)};
 }
 
 template <typename T> [[nodiscard]] constexpr auto vec3(const T &x, const T &y, const T &z) noexcept {

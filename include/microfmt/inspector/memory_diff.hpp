@@ -44,10 +44,7 @@ template <typename T1, typename T2>
 [[nodiscard]] constexpr memory_diff_view mem_diff(span<const T1> old_span,
                                                   span<const std::byte> new_span, // Allow mixed or standard byte spans
                                                   uintptr_t base_addr = 0) noexcept {
-  return memory_diff_view{
-      span<const std::byte>(reinterpret_cast<const std::byte *>(old_span.data()), old_span.size_bytes()),
-      span<const std::byte>(reinterpret_cast<const std::byte *>(new_span.data()), new_span.size_bytes()), base_addr,
-      16};
+  return memory_diff_view{old_span.as_bytes(), new_span.as_bytes(), base_addr, 16};
 }
 
 // Overload for matching template types
@@ -55,10 +52,7 @@ template <typename T1, typename T2>
 [[nodiscard]] constexpr memory_diff_view mem_diff(span<const T1> old_span RELOCO_LIFETIMEBOUND,
                                                   span<const T2> new_span RELOCO_LIFETIMEBOUND,
                                                   uintptr_t base_addr = 0) noexcept {
-  return memory_diff_view{
-      span<const std::byte>(reinterpret_cast<const std::byte *>(old_span.data()), old_span.size_bytes()),
-      span<const std::byte>(reinterpret_cast<const std::byte *>(new_span.data()), new_span.size_bytes()), base_addr,
-      16};
+  return memory_diff_view{old_span.as_bytes(), new_span.as_bytes(), base_addr, 16};
 }
 
 #if RELOCO_HAS_STD_SPAN
@@ -69,20 +63,14 @@ template <typename T1, typename T2, std::size_t Extent1, std::size_t Extent2>
 [[nodiscard]] constexpr memory_diff_view mem_diff(std::span<const T1, Extent1> old_span,
                                                   std::span<const std::byte, Extent2> new_span,
                                                   uintptr_t base_addr = 0) noexcept {
-  return memory_diff_view{
-      span<const std::byte>(reinterpret_cast<const std::byte *>(old_span.data()), old_span.size_bytes()),
-      span<const std::byte>(reinterpret_cast<const std::byte *>(new_span.data()), new_span.size_bytes()), base_addr,
-      16};
+  return memory_diff_view{span<const T1>(old_span).as_bytes(), span<const std::byte>(new_span), base_addr, 16};
 }
 
 template <typename T1, typename T2, std::size_t Extent1, std::size_t Extent2>
 [[nodiscard]] constexpr memory_diff_view mem_diff(std::span<const T1, Extent1> old_span RELOCO_LIFETIMEBOUND,
                                                   std::span<const T2, Extent2> new_span RELOCO_LIFETIMEBOUND,
                                                   uintptr_t base_addr = 0) noexcept {
-  return memory_diff_view{
-      span<const std::byte>(reinterpret_cast<const std::byte *>(old_span.data()), old_span.size_bytes()),
-      span<const std::byte>(reinterpret_cast<const std::byte *>(new_span.data()), new_span.size_bytes()), base_addr,
-      16};
+  return memory_diff_view{span<const T1>(old_span).as_bytes(), span<const T2>(new_span).as_bytes(), base_addr, 16};
 }
 #endif
 

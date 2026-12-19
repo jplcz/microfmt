@@ -112,7 +112,7 @@ struct dump is left as-is:
 - `microfmt::format_args`/`format_args_store`, the type-erased argument
   list backing `make_format_args`: printing an argument requires invoking
   its stored format-thunk function pointer.
-- `microfmt::sinks::sbuf_sink<SBufT>`: a thin pointer to a caller-provided,
+- `microfmt::sinks::sbuf_sink<SBufT>`: a thin reference to a caller-provided,
   arbitrary stream-buffer type; its state lives entirely behind `SBufT`'s
   own (non-microfmt) interface.
 - `microfmt::null_sink`: stateless, nothing to print beyond the default

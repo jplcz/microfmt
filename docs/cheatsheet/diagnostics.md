@@ -55,9 +55,10 @@ microfmt::println("[{:08X}] [{}]", raw_ptr(uintptr_t{0xabc}), raw_ptr(uintptr_t{
 ### `raw_range_view<T>` via `raw_range(...)`
 - **Include:** `<microfmt/formatters/pointer.hpp>`
 - **Types / factories:**
-  - `template<class T> struct raw_range_view { const T* begin_ptr; const T* end_ptr; string_view separator{", "}; char open_delim{'['}; char close_delim{']'}; size_t size() const; }` (public members; `separator` can be reassigned; `open_delim/close_delim` fields exist but the formatter ignores them, it uses `b/c/n`)
-  - `template<class T> constexpr raw_range_view<T> raw_range(const T* first, const T* last)`
-  - `template<class T> constexpr raw_range_view<T> raw_range(const T* first, size_t count)` (null `first` ⇒ empty)
+  - `template<class T> struct raw_range_view { span<const T> items; string_view separator{", "}; char open_delim{'['}; char close_delim{']'}; size_t size() const; }` (public members; `separator` can be reassigned; `open_delim/close_delim` fields exist but the formatter ignores them, it uses `b/c/n`)
+  - `template<class T> RELOCO_UNSAFE(...) constexpr raw_range_view<T> raw_range(const T* first, const T* last)`
+  - `template<class T> RELOCO_UNSAFE(...) constexpr raw_range_view<T> raw_range(const T* first, size_t count)` (null `first` ⇒ empty)
+  - both are unsafe (call them in a `RELOCO_UNSAFE` block); `join(span)` is the safe form
   - reversed/null range ⇒ size 0 ⇒ prints only delimiters
 - **Spec:** `{:[b|c|n]<elem-spec>}` — **only the first char** is checked for `b/B` `[ ]`, `c/C` `{ }`, `n/N` no delimiters; the **rest (or the whole spec if first char isn't b/c/n) is forwarded to `formatter<T>`** for every element. Default `[ ]`. Caveat: `b`/`c`/`n` as first char are always consumed, so an element spec that starts with those letters can't be forwarded (use `{:bX}` e.g. with `b` explicitly).
 - **Example:**
@@ -84,7 +85,7 @@ raw_range(arr, size_t{0}) -> []     raw_range<int>(nullptr, size_t{3}) -> []
   - `template<size_t N> struct reg_descriptor { string_view name; size_t byte_width{4}; reg_field fields[N]; }` (byte_width 1/2/4/8 → hex digits = 2×byte_width)
     - CTAD (flat list, **no** inner braces): `constexpr reg_descriptor d{"CTRL", 4, reg_field{"EN",0,1,true}, reg_field{"MODE",4,3}, ...};`
     - explicit: `reg_descriptor<1>{"R8", 1, {reg_field{"F",0,4}}}`
-  - `template<size_t N, class UInt = uint32_t> struct reg_view { UInt value; const reg_descriptor<N>* desc; }`
+  - `template<size_t N, class UInt = uint32_t> struct reg_view { UInt value; reloco::optional_ref<const reg_descriptor<N>> desc; }` (empty `desc` prints nothing)
   - `template<size_t N, class UInt> constexpr auto format_reg(UInt val, const reg_descriptor<N>& desc) noexcept` → `reg_view<N,UInt>` (UInt deduced from the value type: pass `uint8_t{}`, `uint16_t{}` etc. explicitly; a plain `int` literal makes UInt=int)
 - **Spec:** `{:[s|S|n|N]...}` (order free, other chars ignored)
 
@@ -108,7 +109,7 @@ format_reg(uint8_t{0x12},  reg_descriptor<1>{"R8", 1, {reg_field{"F",0,4}}});  /
 format_reg(uint16_t{0x12}, reg_descriptor<1>{"R16",2, {reg_field{"F",0,4}}});  // -> R16=0x0012 [F=2]
 format_reg(uint64_t{0x1234}, reg_descriptor<1>{"R64",8,{reg_field{"F",0,64}}}); // -> R64=0x0000000000001234 [F=0x1234]
 ```
-- **Notes:** `reg_view` stores a **pointer** to the descriptor — keep it alive (a `constexpr`/static one is ideal; the temporary descriptors above are only OK because they're used within the same full-expression). No bounds check on bit_offset (≥64 is UB-ish shift).
+- **Notes:** `reg_view` borrows the descriptor — keep it alive (a `constexpr`/static one is ideal; the temporary descriptors above are only OK because they're used within the same full-expression). No bounds check on bit_offset (≥64 is UB-ish shift).
 
 ---
 
@@ -350,9 +351,9 @@ println("{:?} {:i}", as_variant(v,"<",">"), as_variant(v,"<",">"));  // -> varia
 ### `reg_grid_desc<WordType, N>`, `reg_grid_view<WordType, N>`, `make_reg_grid(...)`
 - **Include:** `<microfmt/formatters/grid_view.hpp>`
 - **Types / factories:**
-  - `template<class WordType, size_t N> struct reg_grid_desc { string_view title; uint8_t columns{4}; string_view names[N]; }` — aggregate init `{title, columns, {names...}}`; **explicit template args required** (`reg_grid_desc<uint32_t,5> gd{"GPIO", 2, {"MODE", …}}`): the shipped deduction guide takes a `reg_grid_type_tag<WordType>` as first parameter, which an aggregate init can't supply, so CTAD does not work in practice.
-  - `template<class WordType, size_t N> struct reg_grid_view { const WordType* values; const reg_grid_desc<WordType,N>* desc; }`
-  - `template<class StructOrArray, class WordType, size_t N> constexpr auto make_reg_grid(const StructOrArray& data, const reg_grid_desc<WordType,N>& desc)` — `static_assert(sizeof(data) >= N*sizeof(WordType))`; reinterpret-casts `&data` to `const WordType*` (strict-aliasing/padding responsibility on the caller; struct-of-registers is fine).
+  - `template<class WordType, size_t N> struct reg_grid_desc { string_view title; uint8_t columns{4}; reloco::array<string_view, N> names; }` — aggregate init `{title, columns, {names...}}`; **explicit template args required** (`reg_grid_desc<uint32_t,5> gd{"GPIO", 2, {"MODE", …}}`): the shipped deduction guide takes a `reg_grid_type_tag<WordType>` as first parameter, which an aggregate init can't supply, so CTAD does not work in practice.
+  - `template<class WordType, size_t N> struct reg_grid_view { span<const std::byte> values; reloco::optional_ref<const reg_grid_desc<WordType,N>> desc; }` (an empty desc or too few bytes prints nothing)
+  - `template<class StructOrArray, class WordType, size_t N> constexpr auto make_reg_grid(const StructOrArray& data, const reg_grid_desc<WordType,N>& desc)` — `static_assert(sizeof(data) >= N*sizeof(WordType))` and `WordType` FromBytes; the view keeps `data`'s bytes and reads word `i` from offset `i*sizeof(WordType)` (`reloco::read_from_prefix`), so any layout is read without aliasing.
 - **Spec:** no spec accepted (silently ignored).
 - **Output format:** optional `=== title ===\n` (skipped when title empty), then cells `NAME` padded with spaces to 5 chars (longer names get no padding), `= 0x` + **uppercase** hex of `2*sizeof(WordType)` digits; cells separated by two spaces; newline after every `columns`-th cell and after the last one (columns==0 ⇒ 4). Null `values`/`desc` ⇒ nothing. Every call ends with `\n`.
 - **Example:**

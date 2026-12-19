@@ -49,11 +49,27 @@ inline constexpr std::size_t float_buffer_capacity = 1023;
   return true;
 }
 
-// The C strto* functions need a NUL-terminated buffer; callers pass the bounded, terminated local buffer.
-[[nodiscard]] inline float strto_t(const char *s, char **end, float) noexcept { return std::strtof(s, end); }
-[[nodiscard]] inline double strto_t(const char *s, char **end, double) noexcept { return std::strtod(s, end); }
-[[nodiscard]] inline long double strto_t(const char *s, char **end, long double) noexcept {
-  return std::strtold(s, end);
+/** @brief The C strto* conversion of @p text, which must end with a NUL (checked): strto* reads up to it. */
+template <typename T> [[nodiscard]] T strto_terminated(span<const char> text) noexcept {
+  RELOCO_ASSERT(!text.empty() && text[text.size() - 1] == '\0', "strto_terminated: the text must end with a NUL");
+  RELOCO_UNSAFE("text ends with a NUL inside its bounds, so strto* reads only inside it; the end pointer is unused") {
+    if constexpr (std::is_same_v<T, float>) {
+      return std::strtof(text.data(), nullptr);
+    } else if constexpr (std::is_same_v<T, double>) {
+      return std::strtod(text.data(), nullptr);
+    } else {
+      return std::strtold(text.data(), nullptr);
+    }
+  }
+}
+
+/** @brief The C locale's decimal point (empty if unset). Racy against a concurrent setlocale, as in C. */
+[[nodiscard]] inline microfmt::string_view locale_decimal_point() noexcept {
+  RELOCO_UNSAFE("localeconv() returns the C library's lconv, whose decimal_point is a NUL-terminated string; it is "
+                "copied out (one character used) before anything else calls localeconv or setlocale") {
+    const char *point = std::localeconv()->decimal_point;
+    return point == nullptr ? microfmt::string_view{} : microfmt::string_view(point);
+  }
 }
 
 template <typename T>
@@ -98,8 +114,7 @@ template <typename T, typename = std::enable_if_t<detail::is_parsable_float_v<T>
     }
   }
 
-  const char *point_c = std::localeconv()->decimal_point;
-  const microfmt::string_view point = point_c == nullptr ? microfmt::string_view{} : microfmt::string_view(point_c);
+  const microfmt::string_view point = detail::locale_decimal_point();
   if (point.size() != 1)
     return err(number_error{number_errc::invalid_digit, pos});
   const char locale_point = detail::byte_at(point, 0);
@@ -188,8 +203,7 @@ template <typename T, typename = std::enable_if_t<detail::is_parsable_float_v<T>
   buf[len] = '\0';
 
   errno = 0;
-  char *parse_end = nullptr;
-  const T value = detail::strto_t(buf.data(), &parse_end, T{});
+  const T value = detail::strto_terminated<T>(buf.as_span().first(len + 1));
   const bool range_error = errno == ERANGE;
   if (range_error && std::isinf(value) && opts.overflow_is_error)
     return err(number_error{negative ? number_errc::underflow : number_errc::overflow, pos});

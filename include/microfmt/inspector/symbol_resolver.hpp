@@ -9,6 +9,8 @@
 
 #include "address_space.hpp"
 #include "demangle.hpp"
+#include <reloco/cell.hpp>
+#include <reloco/optional_ref.hpp>
 #include <cstddef>
 #include <cstdint>
 #include <string_view>
@@ -109,6 +111,13 @@ struct MICROFMT_API_CLASS RELOCO_POINTER symbol_resolution_context {
   raw_resolved_symbol raw{};
   resolved_symbol_info resolved{};
 };
+
+/**
+ * @brief The cell symbol views share a @ref symbol_resolution_context through: formatting takes the view by `const &`
+ * and still writes the context, so the views reach it through a ref_cell (Rust's `&RefCell<T>`). A view whose context
+ * is already borrowed (one view formatted inside another's resolve) prints the bare address.
+ */
+using symbol_resolution_cell = reloco::ref_cell<symbol_resolution_context>;
 
 // ============================================================================
 // Static Customization Point: symbol_resolver_traits
@@ -348,8 +357,8 @@ public:
    * @param demangle When `true`, demangle Itanium symbol names.
    */
   constexpr remote_symbol_view(uintptr_t addr, symbol_resolver_ref resolver RELOCO_LIFETIMEBOUND,
-                               symbol_resolution_context &context RELOCO_LIFETIMEBOUND, bool demangle = true) noexcept
-      : addr_(addr), resolver_(resolver), context_(&context), demangle_(demangle) {}
+                               const symbol_resolution_cell &context RELOCO_LIFETIMEBOUND, bool demangle = true) noexcept
+      : addr_(addr), resolver_(resolver), context_(context), demangle_(demangle) {}
 
   /**
    * @brief Returns the address being resolved.
@@ -364,7 +373,10 @@ public:
   /**
    * @brief Returns caller-owned symbol-resolution temporaries.
    */
-  [[nodiscard]] constexpr symbol_resolution_context &context() const noexcept RELOCO_LIFETIMEBOUND { return *context_; }
+  [[nodiscard]] constexpr reloco::optional_ref<const symbol_resolution_cell> context() const noexcept
+      RELOCO_LIFETIMEBOUND {
+    return context_;
+  }
   /**
    * @brief Reports whether symbol names are demangled.
    * @return `true` when demangling is enabled.
@@ -377,7 +389,7 @@ private:
   /// Symbol resolver handle.
   symbol_resolver_ref resolver_{};
   /// Caller-owned symbol-resolution temporaries.
-  value_ptr<symbol_resolution_context> context_{};
+  reloco::optional_ref<const symbol_resolution_cell> context_{};
   /// Whether to demangle names.
   bool demangle_{true};
 };
@@ -416,12 +428,19 @@ template <> struct formatter<remote_symbol_view> {
       return;
     }
 
-    if (!view.resolver()) {
+    const auto cell = view.context();
+    if (!view.resolver() || !cell.has_value()) {
+      microfmt::format_to(out, "{:#x}", view.address());
+      return;
+    }
+    // Already borrowed: this view is formatted inside another's resolve.
+    auto borrowed = cell.value().try_borrow_mut();
+    if (!borrowed.has_value()) {
       microfmt::format_to(out, "{:#x}", view.address());
       return;
     }
 
-    auto &context = view.context();
+    symbol_resolution_context &context = *borrowed.value();
     context.raw = {};
     context.resolved = {};
     const bool ok = view.resolver().resolve(view.address(), context);
@@ -467,7 +486,7 @@ template <> struct formatter<remote_symbol_view> {
  * @return A configured @ref remote_symbol_view.
  */
 [[nodiscard]] constexpr auto make_remote_symbol(uintptr_t addr, symbol_resolver_ref resolver RELOCO_LIFETIMEBOUND,
-                                                symbol_resolution_context &context RELOCO_LIFETIMEBOUND,
+                                                const symbol_resolution_cell &context RELOCO_LIFETIMEBOUND,
                                                 bool demangle = true) noexcept {
   return remote_symbol_view(addr, resolver, context, demangle);
 }

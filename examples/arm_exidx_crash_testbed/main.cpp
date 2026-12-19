@@ -80,14 +80,14 @@ void crash_handler(int sig, siginfo_t *info, void *ucontext_raw) noexcept {
   // loaded images (this executable, and libc/ld.so if dynamically linked),
   // resolving .ARM.exidx bounds from each image's PT_ARM_EXIDX segment.
   microfmt::elf_image_enumerator<microfmt::dl_elf_enumerator_tag> enumerator(microfmt::dl_elf_enumerator_context{});
-  microfmt::elf_image_info img_storage{};
+  reloco::ref_cell<microfmt::elf_image_info> img_storage{};
   microfmt::arm_exidx_unwinder_context exidx_ctx{
-      .space = space, .enumerator = enumerator.ref(), .elf_img_storage = &img_storage};
+      .space = space, .enumerator = enumerator.ref(), .elf_img_storage = img_storage};
   microfmt::frame_unwinder_ref unwinder(microfmt::arm_exidx_unwinder_tag<>{}, exidx_ctx);
 
   auto resolver = microfmt::symbol_resolver_ref::make<microfmt::dl_symbol_resolver_tag>();
   char sym_scratch[256];
-  microfmt::symbol_resolution_context sym_ctx(sym_scratch);
+  microfmt::symbol_resolution_cell sym_ctx{microfmt::symbol_resolution_context(sym_scratch)};
 
   // frame_pointer_iterator tracks the current PC itself and feeds it back
   // into the unwinder's step() to locate the right .ARM.exidx entry, so no

@@ -54,7 +54,7 @@ public:
    * @brief Returns the referenced variant.
    * @return The wrapped `std::variant`.
    */
-  [[nodiscard]] constexpr const variant_type &get() const noexcept { return *var_; }
+  [[nodiscard]] constexpr const variant_type &get() const noexcept RELOCO_LIFETIMEBOUND { return var_; }
   /**
    * @brief Returns the prefix decoration.
    * @return Text emitted before the active alternative.
@@ -73,7 +73,7 @@ public:
 
 private:
   /// Referenced variant.
-  value_ref<const variant_type> var_;
+  const variant_type &var_;
   /// Prefix decoration.
   microfmt::string_view prefix_;
   /// Suffix decoration.

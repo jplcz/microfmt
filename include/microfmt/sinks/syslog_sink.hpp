@@ -48,8 +48,9 @@ public:
 
 private:
   static void write_to_syslog(int priority, microfmt::string_view message) noexcept {
-
-    ::syslog(priority, "%.*s", static_cast<int>(message.size()), message.data());
+    RELOCO_UNSAFE("a literal format whose %.*s takes the int length and the pointer to that many chars") {
+      ::syslog(priority, "%.*s", static_cast<int>(message.size()), message.data());
+    }
   }
 
   static int priority_for(level lvl) noexcept {

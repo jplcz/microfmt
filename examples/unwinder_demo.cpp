@@ -344,7 +344,7 @@ int main() {
                                            initial_pc);
 
   char scratch[64];
-  microfmt::symbol_resolution_context symbol_context{scratch};
+  microfmt::symbol_resolution_cell symbol_context{microfmt::symbol_resolution_context{scratch}};
   microfmt::hybrid_backtrace_view bt(unwinder, resolver, symbol_context);
 
   microfmt::println("==================================================================");

@@ -112,11 +112,12 @@ microfmt::format_to(out, "{:x}", microfmt::zip(v, w, "; "));    // -> (a, 1); (f
 
 ## `filter_view.hpp` — print only elements matching a predicate
 
-### `filter(range, pred)` / `filter(ptr, count, pred)`
+### `filter(range, pred)` / `filter(span, pred)` / `filter(ptr, count, pred)`
 - **Include:** `<microfmt/formatters/filter_view.hpp>`
 - **Factories:**
   - `template <class Range, class Pred> constexpr auto filter(const Range &rng, Pred &&pred) noexcept` → `filtered_range_view<Range, decay_t<Pred>>` (holds `const Range &`, predicate by value). Rvalue `Range&&` deleted.
-  - `template <class T, class Pred> constexpr auto filter(const T *ptr, size_t count, Pred &&pred) noexcept` → `filtered_pointer_range_view<T, Pred>`; `ptr == nullptr` forces count 0.
+  - `template <class T, class Pred> constexpr auto filter(span<T> items, Pred &&pred) noexcept` → `filtered_pointer_range_view<T, Pred>` (holds the span by value, so `arr.as_span().subspan(1)` works); C arrays go through it too.
+  - `template <class T, class Pred> RELOCO_UNSAFE(...) constexpr auto filter(const T *ptr, size_t count, Pred &&pred) noexcept` → same view; `ptr == nullptr` forces count 0. Unsafe: prefer a span.
   - Struct members `open_delim='[' close_delim=']' separator=", "` exist but no factory parameter sets them (only spec chooses delimiters).
 - **Spec:** `{:[b|c|n][elem-spec]}` — first char `b/B`→`[ ]`, `c/C`→`{ }`, `n/N`→no delimiters; **`p` is not recognized** (goes to element). Default `[ ]`. Remainder → each matching element.
 
@@ -740,7 +741,7 @@ format_to(out, "{} {}", rok, rer);   // plain {} on reloco::result without this 
 | compile-time delimiter/elem spec (C++20) | `join_as<"sep","elem">(range)` | runtime `{:<elem>}` only if `ElemSpec==""` |
 | `index: value` list | `enumerate(range, "sep")` | `{:<elem>}` |
 | paired ranges `(a, b)` | `zip(a, b, "sep")` | `{:<elem>}` |
-| only matching elements | `filter(range, pred)`, `filter(ptr, n, pred)` | `{:[b\|c\|n]<elem>}` default `[ ]` |
+| only matching elements | `filter(range, pred)`, `filter(span, pred)` | `{:[b\|c\|n]<elem>}` default `[ ]` |
 | repeat a value | `repeat(v, n[, "sep"])` | `{:<spec>}` whole spec to value |
 | map `k: v` entries | `map_view(c)`, `map_view(c, kf, vf)`, `map_view(span[, kf, vf])`, unsafe `map_view(it, end[, kf, vf])` | `{:[b\|c\|n]<elem>}` default `{ }`, elem → keys+values |
 | tuple / pair | `std::tuple`, `std::pair` (direct) | `{:[b\|c\|n\|p]<elem>}` default `( )` |

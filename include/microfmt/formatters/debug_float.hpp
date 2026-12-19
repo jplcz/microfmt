@@ -42,20 +42,22 @@ namespace detail {
  * `Debug<float/double/long double>::format` below.
  */
 template <typename T> inline void format_debug_float(T val, const sink &out) noexcept {
-  char buf[64] = {};
+  reloco::array<char, 64> buf{};
   int written = {};
-  if constexpr (std::is_same_v<T, long double>) {
-    written = std::snprintf(buf, sizeof(buf), "%Lg", val);
-  } else {
-    written = std::snprintf(buf, sizeof(buf), "%g", static_cast<double>(val));
+  RELOCO_UNSAFE("snprintf writes at most buf.size() chars, NUL included, into buf") {
+    if constexpr (std::is_same_v<T, long double>) {
+      written = std::snprintf(buf.data(), buf.size(), "%Lg", val);
+    } else {
+      written = std::snprintf(buf.data(), buf.size(), "%g", static_cast<double>(val));
+    }
   }
   if (written <= 0) {
     return;
   }
 
   const std::size_t len =
-      static_cast<std::size_t>(written) < sizeof(buf) ? static_cast<std::size_t>(written) : sizeof(buf) - 1;
-  const microfmt::string_view text(buf, len);
+      static_cast<std::size_t>(written) < buf.size() ? static_cast<std::size_t>(written) : buf.size() - 1;
+  const microfmt::string_view text(buf.as_span().first(len));
   out.write(text);
 
   const bool has_dot_or_exp = text.find('.') != microfmt::string_view::npos ||

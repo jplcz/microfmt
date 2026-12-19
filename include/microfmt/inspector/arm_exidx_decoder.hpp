@@ -38,7 +38,7 @@ public:
 
     // Personality 0 or 1 with inline data in the lower 3 bytes
     if (personality == 0 || personality == 1) {
-      uint8_t bytes[3] = {
+      const reloco::array<uint8_t, 3> bytes{
           static_cast<uint8_t>((unwind_word >> 16) & 0xFF), // Byte 1
           static_cast<uint8_t>((unwind_word >> 8) & 0xFF),  // Byte 2
           static_cast<uint8_t>(unwind_word & 0xFF)          // Byte 3
@@ -66,9 +66,9 @@ private:
    */
 
   static bool parse_and_apply_bytes(address_space_ref space, uintptr_t &io_sp, register_context_ref reg_ctx,
-                                    const uint8_t bytes[3]) noexcept {
-    int idx = 0;
-    while (idx < 3) {
+                                    const reloco::array<uint8_t, 3> &bytes) noexcept {
+    std::size_t idx = 0;
+    while (idx < bytes.size()) {
       uint8_t opcode = bytes[idx++];
       if (opcode == 0x00) {
         continue; // NOP / Padding byte
@@ -82,7 +82,7 @@ private:
         unsigned shift = 0;
         uint8_t byte = 0;
         do {
-          if (idx >= 3 || shift >= 32U)
+          if (idx >= bytes.size() || shift >= 32U)
             return false;
           byte = bytes[idx++];
           uleb |= static_cast<uint32_t>(byte & 0x7FU) << shift;
@@ -109,7 +109,7 @@ private:
       }
       // 1000iiii iiiiiiii: Pop integer registers (r4-r15)
       else if ((opcode & 0xF0) == 0x80) {
-        if (idx >= 3)
+        if (idx >= bytes.size())
           break;
         uint8_t low_mask = bytes[idx++];
         uint16_t reg_mask =

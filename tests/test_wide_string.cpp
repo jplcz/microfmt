@@ -48,10 +48,12 @@ TEST(WideStringTest, DebugEscapesNonAsciiAndShowsBadUnits) {
 }
 
 TEST(WideStringTest, PointerLengthAndNull) {
-  const char16_t *p = u"abc";
-  EXPECT_FMT("abc", "{}", as_wide_string(p));
+  RELOCO_UNSAFE("p points to a NUL-terminated literal; the null pointer is the documented (null) case") {
+    const char16_t *p = u"abc";
+    EXPECT_FMT("abc", "{}", as_wide_string(p));
+    EXPECT_FMT("(null)", "{}", as_wide_string(static_cast<const char16_t *>(nullptr)));
+  }
   EXPECT_FMT("ab", "{}", as_wide_string(microfmt::span<const char16_t>(u"abc").first(2)));
-  EXPECT_FMT("(null)", "{}", as_wide_string(static_cast<const char16_t *>(nullptr)));
   EXPECT_FMT("", "{}", as_wide_string(u""));
 }
 

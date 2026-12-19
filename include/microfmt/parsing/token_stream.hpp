@@ -523,8 +523,11 @@ template <typename A, typename... X>
 using paren_call_t = decltype(std::declval<A &>().make_paren(std::declval<X>()...));
 
 /** Forwards to `actions.make_paren`, or returns the inner value unchanged when the actions object has none. */
-template <typename T, typename Actions> struct RELOCO_POINTER paren_forwarder {
+template <typename T, typename Actions> class RELOCO_POINTER paren_forwarder {
   Actions &actions;
+
+public:
+  explicit paren_forwarder(Actions &a RELOCO_LIFETIMEBOUND) noexcept : actions(a) {}
   reloco::expected<T, parse_error> operator()(const token &open, T inner, token_stream &s) const noexcept {
     if constexpr (is_detected_v<paren_call_t, Actions, const token &, T, token_stream &>) {
       return actions.make_paren(open, std::move(inner), s);
@@ -538,8 +541,11 @@ template <typename T, typename Actions> struct RELOCO_POINTER paren_forwarder {
 };
 
 /** Forwards to `actions.make_mixfix`, or fails when the actions object has none. */
-template <typename T, typename Actions> struct RELOCO_POINTER mixfix_forwarder {
+template <typename T, typename Actions> class RELOCO_POINTER mixfix_forwarder {
   Actions &actions;
+
+public:
+  explicit mixfix_forwarder(Actions &a RELOCO_LIFETIMEBOUND) noexcept : actions(a) {}
   template <typename Expr>
   reloco::expected<T, parse_error> operator()(const mixfix_op &op, token_stream &s, Expr &expr) const noexcept {
     if constexpr (is_detected_v<mixfix_call_t, Actions, const mixfix_op &, token_stream &, Expr &>) {
@@ -890,8 +896,8 @@ template <typename T, typename Actions>
       detail::expression_parser<T, decltype(primary), decltype(make_binary), decltype(make_prefix),
                                 decltype(make_postfix), decltype(make_ternary), detail::mixfix_forwarder<T, Actions>,
                                 detail::paren_forwarder<T, Actions>>;
-  detail::mixfix_forwarder<T, Actions> adapter{actions};
-  detail::paren_forwarder<T, Actions> paren_adapter{actions};
+  detail::mixfix_forwarder<T, Actions> adapter(actions);
+  detail::paren_forwarder<T, Actions> paren_adapter(actions);
   adapted_parser parser{ts,        grammar.binary, grammar.prefix, grammar.postfix, grammar.ternary,
                         primary,   make_binary,    make_prefix,    make_postfix,    make_ternary,
                         max_depth, grammar.mixfix, adapter,        paren_adapter};

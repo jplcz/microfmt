@@ -169,15 +169,15 @@ int main() {
 
   microfmt::elf_image_enumerator_ref enumerator(microfmt::multi_elf_registry_tag<4>{}, elf_registry);
 
-  microfmt::elf_image_info off_stack_img_storage{};
+  reloco::ref_cell<microfmt::elf_image_info> off_stack_img_storage{};
 
   microfmt::arm_exidx_unwinder_context exidx_ctx{
-      .space = space, .enumerator = enumerator, .elf_img_storage = &off_stack_img_storage};
+      .space = space, .enumerator = enumerator, .elf_img_storage = off_stack_img_storage};
 
   microfmt::frame_unwinder_ref unwinder(microfmt::arm_exidx_unwinder_tag<>{}, exidx_ctx);
 
   char scratch[64];
-  microfmt::symbol_resolution_context symbol_context{scratch};
+  microfmt::symbol_resolution_cell symbol_context{microfmt::symbol_resolution_context{scratch}};
   uintptr_t initial_fp = stack_base;
   uintptr_t initial_pc = 0x0800'1081;
 

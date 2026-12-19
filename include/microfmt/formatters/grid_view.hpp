@@ -10,6 +10,7 @@
 #include "../microfmt.hpp"
 #include <cstddef>
 #include <cstdint>
+#include <reloco/optional_ref.hpp>
 #include <string_view>
 #include <type_traits>
 
@@ -40,8 +41,7 @@ template <typename WordType, size_t N> struct RELOCO_POINTER reg_grid_desc {
   /**
    * @brief Per-entry names, one per register word.
    */
-  // aggregate descriptor filled by CTAD from a parameter pack
-  microfmt::string_view names[N];
+  reloco::array<microfmt::string_view, N> names;
 };
 
 /**
@@ -68,13 +68,13 @@ reg_grid_desc(reg_grid_type_tag<WordType>, microfmt::string_view, uint8_t, Names
  */
 template <typename WordType, size_t N> struct RELOCO_POINTER reg_grid_view {
   /**
-   * @brief Pointer to the contiguous array of register words.
+   * @brief The register storage, as bytes: word @c i is read from offset `i * sizeof(WordType)`.
    */
-  const WordType *values{nullptr};
+  span<const std::byte> values{};
   /**
-   * @brief Pointer to the static grid descriptor.
+   * @brief The grid descriptor (empty: the view prints nothing).
    */
-  const reg_grid_desc<WordType, N> *desc{nullptr};
+  reloco::optional_ref<const reg_grid_desc<WordType, N>> desc{};
 };
 
 /**
@@ -93,7 +93,9 @@ template <typename StructOrArray, typename WordType, size_t N>
                                            const reg_grid_desc<WordType, N> &desc RELOCO_LIFETIMEBOUND) noexcept {
   static_assert(sizeof(StructOrArray) >= N * sizeof(WordType),
                 "Source structure size is smaller than register grid definition");
-  return reg_grid_view<WordType, N>{reinterpret_cast<const WordType *>(&data), &desc};
+  static_assert(reloco::is_from_bytes_v<WordType>, "register words are read from the storage's bytes");
+  return reg_grid_view<WordType, N>{reloco::from_ref(data).as_bytes(),
+                                    reloco::optional_ref<const reg_grid_desc<WordType, N>>(desc)};
 }
 
 // ============================================================================
@@ -126,9 +128,9 @@ template <typename WordType, size_t N> struct formatter<reg_grid_view<WordType, 
    * @param out Destination sink.
    */
   void format(const reg_grid_view<WordType, N> &gv, const sink &out) const noexcept {
-    if (!gv.desc || !gv.values)
+    if (!gv.desc.has_value() || gv.values.size() < N * sizeof(WordType))
       return;
-    const auto &d = *gv.desc;
+    const auto &d = gv.desc.value();
 
     if (!d.title.empty()) {
       out.write("=== ");
@@ -151,7 +153,8 @@ template <typename WordType, size_t N> struct formatter<reg_grid_view<WordType, 
       }
       out.write("= 0x");
 
-      detail::format_unsigned<detail::radix::hex>(out, static_cast<uint64_t>(gv.values[i]), true, hex_digits);
+      const WordType word = reloco::read_from_prefix<WordType>(gv.values.subspan(i * sizeof(WordType))).value();
+      detail::format_unsigned<detail::radix::hex>(out, static_cast<uint64_t>(word), true, hex_digits);
 
       // Newline or column separator
       if ((i + 1) % cols == 0 || (i + 1) == N) {

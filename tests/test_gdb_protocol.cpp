@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
 #include <gtest/gtest.h>
+#include <string>
 
 #include <microfmt/inspector/gdb_decoders.hpp>
 #include <microfmt/inspector/gdb_encoders.hpp>
@@ -30,6 +31,25 @@ TEST(GdbClientProtocol, EncodesAndDecodesMemoryRead) {
   EXPECT_EQ(type, microfmt::gdb::packet_type::read_memory);
   EXPECT_EQ(decoded.addr, 0x1234U);
   EXPECT_EQ(decoded.length, 0x20U);
+}
+
+TEST(GdbClientProtocol, EncodesEachPacketWithItsOwnPrefix) {
+  using microfmt::gdb::packet_type;
+  const microfmt::gdb::client_request_view request{};
+  const auto encode = [&request](packet_type type) {
+    microfmt::buffer_sink<16> encoded;
+    microfmt::gdb::client_request_encoder::encode(encoded.as_sink(), type, request);
+    return std::string(encoded.view().to_std());
+  };
+  EXPECT_EQ(encode(packet_type::halt_reason), "?");
+  EXPECT_EQ(encode(packet_type::enable_extended_mode), "!");
+  EXPECT_EQ(encode(packet_type::continue_exec), "c");
+  EXPECT_EQ(encode(packet_type::restart), "R");
+  EXPECT_EQ(encode(packet_type::read_general_registers), "g");
+
+  for (size_t i = 0; i < static_cast<size_t>(packet_type::_count); ++i) {
+    EXPECT_EQ(static_cast<size_t>(microfmt::gdb::get_packet_metadata(static_cast<packet_type>(i)).type), i);
+  }
 }
 
 TEST(GdbClientProtocol, RoundTripsHexAndBinaryWrites) {

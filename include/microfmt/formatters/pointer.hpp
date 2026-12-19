@@ -70,38 +70,35 @@ template <typename T> [[nodiscard]] constexpr raw_ptr_view raw_ptr32(const T *pt
   return raw_ptr(addr, ptr_width_mode::compat32);
 }
 
-/** Non-owning contiguous range of values addressed by raw pointers. */
+/** Non-owning contiguous range of values, made from raw pointers by the unsafe `raw_range`. */
 template <typename T> struct RELOCO_POINTER raw_range_view {
-  const T *begin_ptr{nullptr};
-  const T *end_ptr{nullptr};
+  span<const T> items{};
   microfmt::string_view separator{", "};
   char open_delim{'['};
   char close_delim{']'};
 
-  /** Return the number of elements when both pointers refer to the same array
-   *  (or one-past its end); returns zero for a reversed range. */
-  [[nodiscard]] constexpr size_t size() const noexcept {
-    if (begin_ptr == nullptr || end_ptr == nullptr || end_ptr < begin_ptr) {
-      return 0;
-    }
-    return static_cast<size_t>(end_ptr - begin_ptr);
-  }
+  /** Return the number of elements. */
+  [[nodiscard]] constexpr size_t size() const noexcept { return items.size(); }
 };
 
-/** Create a value range from begin and one-past-end pointers. Both pointers
- *  must designate positions within the same array. */
+/** Create a value range from begin and one-past-end pointers (empty when either is null or the range is reversed).
+ *  Unsafe: prefer `join(span)`. */
 template <typename T>
+RELOCO_UNSAFE("first..last lie in one array whose elements outlive the view")
 [[nodiscard]] constexpr raw_range_view<T> raw_range(const T *first RELOCO_LIFETIMEBOUND,
                                                     const T *last RELOCO_LIFETIMEBOUND) noexcept {
-  return raw_range_view<T>{first, last};
+  if (first == nullptr || last == nullptr || last < first) {
+    return raw_range_view<T>{};
+  }
+  return raw_range_view<T>{span<const T>(first, static_cast<size_t>(last - first))};
 }
 
-/** Create a value range from a pointer and element count. A null pointer
- *  produces an empty range. */
+/** Create a value range from a pointer and element count (empty when @p first is null). Unsafe: prefer
+ *  `join(span)`. */
 template <typename T>
+RELOCO_UNSAFE("first is null or points to count readable elements that outlive the view")
 [[nodiscard]] constexpr raw_range_view<T> raw_range(const T *first RELOCO_LIFETIMEBOUND, size_t count) noexcept {
-
-  return raw_range_view<T>{first, first ? first + count : nullptr};
+  return raw_range_view<T>{first == nullptr ? span<const T>() : span<const T>(first, count)};
 }
 
 /** Formatter for @ref raw_ptr_view.
@@ -171,13 +168,13 @@ template <typename T> struct formatter<raw_range_view<T>> {
     format_parse_context elem_ctx(forwarded_spec);
     elem_fmt.parse(elem_ctx);
 
-    const size_t count = range.size();
-    for (size_t idx = 0; idx < count; ++idx) {
-      if (idx > 0) {
+    bool first = true;
+    for (const T &item : range.items) {
+      if (!first) {
         out.write(range.separator);
       }
-      RELOCO_DEBUG_ASSERT(range.begin_ptr + idx < range.end_ptr, "Index out of range");
-      elem_fmt.format(range.begin_ptr[idx], out);
+      first = false;
+      elem_fmt.format(item, out);
     }
 
     if (close_c != '\0') {

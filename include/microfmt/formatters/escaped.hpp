@@ -34,7 +34,8 @@ struct MICROFMT_API_CLASS RELOCO_POINTER escaped_view {
   return escaped_view{span<const char>(sv.data(), sv.size()), quote, escape_quotes};
 }
 
-// From raw const char* buffer / length
+// From raw const char* buffer / length. Unsafe: prefer a string_view or a span.
+RELOCO_UNSAFE("str points to len readable chars that outlive the view")
 [[nodiscard]] constexpr escaped_view escaped(const char *str RELOCO_LIFETIMEBOUND, size_t len, bool quote = true,
                                              bool escape_quotes = true) noexcept {
   return escaped_view{span<const char>(str, len), quote, escape_quotes};
@@ -43,8 +44,7 @@ struct MICROFMT_API_CLASS RELOCO_POINTER escaped_view {
 // From span of raw bytes (const uint8_t)
 [[nodiscard]] inline escaped_view escaped(span<const uint8_t> bytes RELOCO_LIFETIMEBOUND, bool quote = true,
                                           bool escape_quotes = true) noexcept {
-  return escaped_view{span<const char>(reinterpret_cast<const char *>(bytes.data()), bytes.size()), quote,
-                      escape_quotes};
+  return escaped_view{bytes.cast_to<const char>(), quote, escape_quotes};
 }
 
 // From C-style string literals / char arrays
@@ -53,15 +53,16 @@ template <size_t N>
                                              bool escape_quotes = true) noexcept {
   // If null-terminated string literal, exclude trailing \0 from the slice
   // length
-  const size_t len = (N > 0 && arr[N - 1] == '\0') ? N - 1 : N;
-  return escaped_view{span<const char>(arr, len), quote, escape_quotes};
+  const span<const char> chars(arr);
+  const size_t len = (N > 0 && chars[N - 1] == '\0') ? N - 1 : N;
+  return escaped_view{chars.first(len), quote, escape_quotes};
 }
 
 // From C-style byte arrays (uint8_t[N])
 template <size_t N>
 [[nodiscard]] constexpr escaped_view escaped(const uint8_t (&arr)[N], bool quote = true,
                                              bool escape_quotes = true) noexcept {
-  return escaped_view{span<const char>(reinterpret_cast<const char *>(arr), N), quote, escape_quotes};
+  return escaped_view{span<const uint8_t>(arr).cast_to<const char>(), quote, escape_quotes};
 }
 
 // ============================================================================

@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <cstring>
 #include <microfmt/inspector/dl_elf_enumerator.hpp>
+#include <microfmt/inspector/dl_symbol_resolver.hpp>
 #include <microfmt/microfmt.hpp>
 
 namespace {
@@ -203,3 +204,19 @@ TEST(DlElfEnumerator, DecodesEhFrameHdr) {
   }
 }
 #endif
+
+TEST(DlSymbolResolver, FindsTheImageOfOwnCode) {
+  const auto address = reinterpret_cast<std::uintptr_t>(&marker_function);
+  microfmt::raw_resolved_symbol raw{};
+  ASSERT_TRUE(microfmt::detail::dl_resolve_symbol(address, raw));
+  EXPECT_FALSE(raw.image_name.empty());
+  EXPECT_LE(raw.image_load_base, address);
+  if (!raw.symbol_name.empty()) {
+    EXPECT_LE(raw.symbol_base, address);
+  }
+}
+
+TEST(DlSymbolResolver, NullResolvesToNothing) {
+  microfmt::raw_resolved_symbol raw{};
+  EXPECT_FALSE(microfmt::detail::dl_resolve_symbol(0, raw));
+}

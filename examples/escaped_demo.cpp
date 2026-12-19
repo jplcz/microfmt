@@ -61,7 +61,7 @@ int main() {
 
   const char raw_nmea[] = "$GPGGA,123519,4807.038,N,01131.000,E,1,08,0.9,545.4,M,46.9,M,,*47\r\n";
   auto log_entry = microfmt::format<256>("[GPS][RX][len={}] raw={}", sizeof(raw_nmea) - 1,
-                                         microfmt::escaped(raw_nmea, sizeof(raw_nmea) - 1, /*quote=*/true));
+                                         microfmt::escaped(raw_nmea, /*quote=*/true));
 
   std::fwrite(log_entry.view().data(), 1, log_entry.size(), stdout);
   microfmt::format_to(term, "\n");

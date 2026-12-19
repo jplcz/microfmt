@@ -8,6 +8,7 @@
  * views. */
 
 #include "../microfmt.hpp"
+#include <reloco/optional_ref.hpp>
 #include <cstddef>
 #include <cstdint>
 #include <string_view>
@@ -60,7 +61,9 @@ template <size_t N> struct RELOCO_POINTER reg_descriptor {
   /**
    * @brief The @p N field descriptors.
    */
-  // aggregate descriptor, brace-initialised by users
+  // A C array, so a descriptor is written `{name, width, {{...}, {...}}}` (brace elision cannot reach the array
+  // inside reloco::array when the elements are braced too).
+  RELOCO_UNSAFE("aggregate table: read only through span<const reg_field>(fields), which checks indexes")
   reg_field fields[N];
 };
 
@@ -85,9 +88,9 @@ template <size_t N, typename UInt = uint32_t> struct RELOCO_POINTER reg_view {
    */
   UInt value;
   /**
-   * @brief Pointer to the static register descriptor.
+   * @brief The static register descriptor (empty: the view prints nothing).
    */
-  const reg_descriptor<N> *desc{nullptr};
+  reloco::optional_ref<const reg_descriptor<N>> desc{};
 };
 
 /**
@@ -100,7 +103,7 @@ template <size_t N, typename UInt = uint32_t> struct RELOCO_POINTER reg_view {
  */
 template <size_t N, typename UInt>
 [[nodiscard]] constexpr auto format_reg(UInt val, const reg_descriptor<N> &desc RELOCO_LIFETIMEBOUND) noexcept {
-  return reg_view<N, UInt>{val, &desc};
+  return reg_view<N, UInt>{val, reloco::optional_ref<const reg_descriptor<N>>(desc)};
 }
 
 // ============================================================================
@@ -146,9 +149,9 @@ template <size_t N, typename UInt> struct formatter<reg_view<N, UInt>> {
    * @param out Destination sink.
    */
   void format(const reg_view<N, UInt> &rv, const sink &out) const noexcept {
-    if (!rv.desc)
+    if (!rv.desc.has_value())
       return;
-    const auto &d = *rv.desc;
+    const auto &d = rv.desc.value();
 
     // Register Name & Raw Value
     out.write(d.name);
@@ -165,7 +168,7 @@ template <size_t N, typename UInt> struct formatter<reg_view<N, UInt>> {
     size_t printed_count = 0;
     for (size_t i = 0; i < N; ++i) {
 
-      const auto &f = d.fields[i];
+      const auto &f = span<const reg_field>(d.fields)[i];
 
       const uint64_t mask = (f.bit_width == 64) ? ~0ULL : ((1ULL << f.bit_width) - 1ULL);
       const uint64_t val = (static_cast<uint64_t>(rv.value) >> f.bit_offset) & mask;

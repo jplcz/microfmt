@@ -43,6 +43,8 @@ microfmt is being ported to reloco's Rust-style memory safety (checked by reloco
   the caller's addresses in place.
 - Breaking: `basic_logger` and `extended_logger` lock with `reloco::mutex` by default and keep their sinks in a `reloco::guarded_mutex`, so a shared logger is safe; `null_mutex` loggers are single-threaded (not Sync).
 - Breaking: `set_default_logger` is unsafe (the logger must outlive every use through the default); the default slot is atomic.
+- `reg_grid_view` holds the source's bytes and an `optional_ref` descriptor, and reads each word from the bytes (no aliasing cast); `reg_grid_desc::names` is a `reloco::array`.
+- Breaking: `remote_container_view` borrows its context as `const Context &` (was `value_ref(context)`); a `container_context` formats a copy of its state each time.
 - Breaking: `hexdump_checked` takes a `hexdump_reader` (`function_ref<size_t(uintptr_t, span<uint8_t>)>`) instead of a C callback and `void *`; `memory_reader_fn_t` and `memory_scanner_context`'s `dump_view`/`reader_space` are gone.
 - `json_lines_log_sink`/`cbor_log_sink` take their metadata as `optional_ref<const log_meta>`; `rtt_control_block::id` is a `reloco::array<char, 16>`.
 - `ansi::style::colors_enabled` is a `std::atomic<bool>`, safe to set from any thread; `ansi::red("text")` and friends hold a `string_view`, not a reference to the array.
@@ -56,6 +58,15 @@ microfmt is being ported to reloco's Rust-style memory safety (checked by reloco
 - `memory_buffer<N>` is built on `reloco::sso_vector<char, N>`: its iterators are reloco's checked iterators, and
   `detail::memory_buffer_base` is gone.
 - GDB/LLDB printers follow the new `memory_buffer`, `buffer_sink`, `c_string_sink` and `c_string_span_sink` layouts.
+- Breaking: symbol views (`remote_symbol_view`, `remote_fn_ptr`, `remote_diag_ref`, trap/frame/hybrid backtrace
+  views) take a `symbol_resolution_cell` (`reloco::ref_cell<symbol_resolution_context>`); a view whose context is
+  already borrowed prints the bare address. `arm_exidx_unwinder_context::elf_img_storage` is a
+  `const reloco::ref_cell<elf_image_info> &`.
+- Breaking: raw-pointer factories are unsafe: `raw_range`, `filter(ptr, count, pred)`, `escaped(ptr, len)` and
+  `as_wide_string(ptr[, len])`. `filter(span, pred)` and an array `as_wide_string` overload are new.
+- Breaking: `sbuf_sink` borrows `SBufT &`; `space_notifier` wraps a `reloco::function_ref<void()>`; wait channels'
+  `unlock`/`wait_for` are unsafe (the caller holds the lock), as with `lock_api`.
+- `reg_view::desc` is an `optional_ref`; `vec3_view::values` is a `reloco::array`.
 
 ### Removed
 
@@ -65,6 +76,8 @@ microfmt is being ported to reloco's Rust-style memory safety (checked by reloco
 
 - A float precision or pointer width too large for `int` (`{:.99999999999999999999f}`) overflowed while
   parsing the format; both saturate as the float width does. Found by `fuzz_format`.
+- GDB packet metadata was out of order from `halt_reason` to `restart`: `client_request_encoder` wrote `!` for
+  `halt_reason`, `?` for `continue_exec` and so on. The table is now generated from the packet list.
 
 ## v0.7.0
 

@@ -62,8 +62,9 @@ microfmt::format_to(out, "{}", microfmt::zip(ids, temps));
 
 ## `filter_view.hpp`
 
-`filter(range, predicate)` and `filter(pointer, count, predicate)` create a
-view that visits only matching elements.
+`filter(range, predicate)` and `filter(span, predicate)` create a view that
+visits only matching elements. `filter(pointer, count, predicate)` is the
+unsafe raw-pointer form.
 
 ```cpp
 auto even = microfmt::filter(values, [](int value) {

@@ -171,7 +171,7 @@ template <typename T> struct Debug<rc<T>> {
     if (!val) {
       out.write("(null)");
     } else {
-      microfmt::format_to(out, "{}", microfmt::as_debug(*val.get()));
+      microfmt::format_to(out, "{}", microfmt::as_debug(*val));
     }
     out.write(" }");
   }
@@ -191,7 +191,7 @@ template <typename T> struct Debug<weak_rc<T>> {
     if (!locked.has_value()) {
       out.write("(expired)");
     } else {
-      microfmt::format_to(out, "{}", microfmt::as_debug(*locked.value().get()));
+      microfmt::format_to(out, "{}", microfmt::as_debug(*locked.value()));
     }
     out.write(" }");
   }

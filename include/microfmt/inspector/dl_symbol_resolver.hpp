@@ -31,20 +31,25 @@ inline bool dl_resolve_symbol(uintptr_t addr, raw_resolved_symbol &out_raw) noex
   if (addr == 0)
     return false;
 
-  Dl_info info{};
-  // NOLINTNEXTLINE(performance-no-int-to-ptr)
-  if (::dladdr(reinterpret_cast<const void *>(addr), &info) == 0 || info.dli_fbase == nullptr)
-    return false;
-
   raw_resolved_symbol result{};
-  result.image_name =
-      (info.dli_fname != nullptr && info.dli_fname[0] != '\0') ? string_view(info.dli_fname) : string_view("");
-  result.image_load_base = reinterpret_cast<uintptr_t>(info.dli_fbase);
+  RELOCO_UNSAFE("dladdr only looks the address up (it never dereferences it) and fills info; dli_fname and "
+                "dli_sname are NUL-terminated strings owned by the dynamic linker, valid while the image stays "
+                "loaded, which symbol_resolver_traits documents for the views returned here") {
+    Dl_info info{};
+    // NOLINTNEXTLINE(performance-no-int-to-ptr)
+    if (::dladdr(reinterpret_cast<const void *>(addr), &info) == 0 || info.dli_fbase == nullptr)
+      return false;
 
-  if (info.dli_sname != nullptr && info.dli_sname[0] != '\0' && info.dli_saddr != nullptr) {
-    result.symbol_name = string_view(info.dli_sname);
-    result.symbol_base = reinterpret_cast<uintptr_t>(info.dli_saddr);
-    result.is_exact = (result.symbol_base == addr);
+    const string_view image = info.dli_fname != nullptr ? string_view(info.dli_fname) : string_view();
+    result.image_name = image.empty() ? string_view("") : image;
+    result.image_load_base = reinterpret_cast<uintptr_t>(info.dli_fbase);
+
+    const string_view symbol = info.dli_sname != nullptr ? string_view(info.dli_sname) : string_view();
+    if (!symbol.empty() && info.dli_saddr != nullptr) {
+      result.symbol_name = symbol;
+      result.symbol_base = reinterpret_cast<uintptr_t>(info.dli_saddr);
+      result.is_exact = (result.symbol_base == addr);
+    }
   }
 
   out_raw = result;

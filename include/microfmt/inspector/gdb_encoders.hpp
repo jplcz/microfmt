@@ -233,8 +233,7 @@ public:
 
     case server_response_type::console_output:
       target.put('O');
-      detail::emit_hex_bytes(
-          target, span<const uint8_t>(reinterpret_cast<const uint8_t *>(view.text.data()), view.text.size()));
+      detail::emit_hex_bytes(target, span<const char>(view.text).cast_to<const uint8_t>());
       break;
 
     case server_response_type::thread_list:

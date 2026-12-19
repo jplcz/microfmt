@@ -276,11 +276,8 @@ public:
    * @return Always `true`.
    */
   [[nodiscard]] constexpr bool enumerate(span<elf_image_info> out_buffer, size_t &out_count) const noexcept {
-    size_t copy_count = (image_count_ < out_buffer.size()) ? image_count_ : out_buffer.size();
-    for (size_t i = 0; i < copy_count; ++i) {
-
-      out_buffer[i] = images_[i];
-    }
+    const size_t copy_count = (image_count_ < out_buffer.size()) ? image_count_ : out_buffer.size();
+    out_buffer.first(copy_count).copy_from(images_.as_span().first(copy_count));
     out_count = copy_count;
     return true;
   }
@@ -292,10 +289,9 @@ public:
    * @return `true` when an owning image was found.
    */
   [[nodiscard]] constexpr bool find_by_pc(uintptr_t pc, elf_image_info &out_info) const noexcept {
-
-    for (size_t i = 0; i < image_count_; ++i) {
-      if (images_[i].contains(pc)) {
-        out_info = images_[i];
+    for (const elf_image_info &image : images_.as_span().first(image_count_)) {
+      if (image.contains(pc)) {
+        out_info = image;
         return true;
       }
     }
@@ -311,7 +307,7 @@ public:
 
 private:
   /// Registered image records.
-  elf_image_info images_[MaxImages]{};
+  reloco::array<elf_image_info, MaxImages> images_{};
   /// Number of occupied entries.
   size_t image_count_{0};
 };

@@ -34,8 +34,7 @@ template <typename CharT, typename Traits, typename Alloc> struct formatter<std:
    * @param out Destination sink.
    */
   void format(const std::basic_string<CharT, Traits, Alloc> &val, const sink &out) const noexcept {
-
-    out.write(std::basic_string_view<CharT, Traits>(val.data(), val.size()));
+    out.write(std::basic_string_view<CharT, Traits>(val));
   }
 };
 
@@ -144,11 +143,11 @@ inline constexpr parsed_string_spec parse_advanced_string_spec(microfmt::string_
  * @param count Number of characters to emit.
  */
 inline void write_fill_chars(const sink &out, char fill, size_t count) noexcept {
-  char buf[32] = {};
-  std::fill_n(buf, std::min<size_t>(count, sizeof(buf)), fill);
+  reloco::array<char, 32> buf{};
+  buf.fill(fill);
   while (count > 0) {
-    const size_t chunk = std::min<size_t>(count, sizeof(buf));
-    out.write(microfmt::string_view(buf, chunk));
+    const size_t chunk = std::min<size_t>(count, buf.size());
+    out.write(microfmt::string_view(buf.as_span().first(chunk)));
     count -= chunk;
   }
 }
@@ -181,11 +180,11 @@ inline void write_escaped_character(const sink &out, char ch) noexcept {
   default:
     if (static_cast<unsigned char>(ch) < 0x20 || static_cast<unsigned char>(ch) == 0x7F) {
       static constexpr microfmt::string_view hex_chars = "0123456789abcdef";
-      char hex[4] = {'\\', 'x', hex_chars[(static_cast<unsigned char>(ch) >> 4) & 0x0F],
-                     hex_chars[static_cast<unsigned char>(ch) & 0x0F]};
-      out.write(microfmt::string_view(hex, 4));
+      const reloco::array<char, 4> hex{'\\', 'x', hex_chars[(static_cast<unsigned char>(ch) >> 4) & 0x0F],
+                                       hex_chars[static_cast<unsigned char>(ch) & 0x0F]};
+      out.write(microfmt::string_view(hex.as_span()));
     } else {
-      out.write(microfmt::string_view(&ch, 1));
+      out.put(ch);
     }
     break;
   }

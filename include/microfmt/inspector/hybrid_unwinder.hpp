@@ -334,24 +334,26 @@ public:
    * @param symbol_context Caller-owned symbol-resolution scratch and state.
    * @param max_depth Maximum number of frames to render.
    */
-  constexpr explicit hybrid_backtrace_view(hybrid_stack_unwinder &unwinder RELOCO_LIFETIMEBOUND,
+  constexpr explicit hybrid_backtrace_view(const hybrid_stack_unwinder &unwinder RELOCO_LIFETIMEBOUND,
                                            symbol_resolver_ref resolver RELOCO_LIFETIMEBOUND,
-                                           symbol_resolution_context &symbol_context RELOCO_LIFETIMEBOUND,
+                                           const symbol_resolution_cell &symbol_context RELOCO_LIFETIMEBOUND,
                                            uint32_t max_depth = 32) noexcept
-      : unwinder_(&unwinder), resolver_(resolver), symbol_context_(&symbol_context), max_depth_(max_depth) {}
+      : unwinder_(unwinder), resolver_(resolver), symbol_context_(symbol_context), max_depth_(max_depth) {}
 
   /**
    * @brief Returns the underlying unwinder.
    * @return Reference to the @ref hybrid_stack_unwinder.
    */
-  [[nodiscard]] constexpr hybrid_stack_unwinder &unwinder() const noexcept RELOCO_LIFETIMEBOUND { return *unwinder_; }
+  [[nodiscard]] constexpr const hybrid_stack_unwinder &unwinder() const noexcept RELOCO_LIFETIMEBOUND {
+    return unwinder_;
+  }
   /**
    * @brief Returns the symbol resolver handle.
    * @return Bound @ref symbol_resolver_ref.
    */
   [[nodiscard]] constexpr symbol_resolver_ref resolver() const noexcept { return resolver_; }
-  [[nodiscard]] constexpr symbol_resolution_context &symbol_context() const noexcept RELOCO_LIFETIMEBOUND {
-    return *symbol_context_;
+  [[nodiscard]] constexpr const symbol_resolution_cell &symbol_context() const noexcept RELOCO_LIFETIMEBOUND {
+    return symbol_context_;
   }
   /**
    * @brief Returns the maximum frame depth.
@@ -361,11 +363,11 @@ public:
 
 private:
   /// Unwinder cursor, stored by reference to eliminate stack bloat.
-  value_ptr<hybrid_stack_unwinder> unwinder_;
+  const hybrid_stack_unwinder &unwinder_;
   /// Symbol resolver handle.
   symbol_resolver_ref resolver_{};
   /// Caller-owned symbol-resolution scratch and state.
-  value_ptr<symbol_resolution_context> symbol_context_{};
+  const symbol_resolution_cell &symbol_context_;
   /// Maximum number of frames to render.
   uint32_t max_depth_{32};
 };

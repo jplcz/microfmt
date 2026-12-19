@@ -315,20 +315,20 @@ Scratch smaller than `2*bytes_per_row` → `[ERROR: Scratch buffer too small for
 ### Symbol resolution: `remote_symbol_view`, `remote_fn_ptr`, `demangle_view`, `remote_diag_ref`
 **Setup** (see `examples/unwinder_demo.cpp`): implement `symbol_resolver_traits<Tag>` with `using context_type = void;` and `static bool resolve(uintptr_t addr, span<char> scratch, raw_resolved_symbol& out)` (fields `symbol_name`, `symbol_base`, `image_name`, `image_load_base`, `is_exact`); handle: `symbol_resolver_ref resolver = symbol_resolver_ref::make<Tag>();` and `char scratch[64]; symbol_resolution_context ctx{scratch};`.
 
-`remote_symbol_view(uintptr_t addr, symbol_resolver_ref, symbol_resolution_context&, bool demangle = true)` / `make_remote_symbol(...)`. **Spec:** a leading `#` = verbose (prefixes `image!`).
+`remote_symbol_view(uintptr_t addr, symbol_resolver_ref, const symbol_resolution_cell&, bool demangle = true)` / `make_remote_symbol(...)`. **Spec:** a leading `#` = verbose (prefixes `image!`).
 - `{}` → `core::database::query(char const*)+0x44`; `{:#}` → `user_app!core::database::query(char const*)+0x44`; `demangle=false` → `_ZN4core8database5queryEPKc+0x44`; exact hit → `main` / `user_app!main`; unknown → `<unknown@0x1234>`; null → `(null)`; no resolver → `0x1234`.
 
-`remote_fn_ptr(uintptr_t, symbol_resolver_ref, symbol_resolution_context&)`. **Spec:** first char selects the mode: none = `symbol+0xoff` (demangled); `#` = `image!symbol+0xoff`; `x` or `p` = raw `0x401044`.
+`remote_fn_ptr(uintptr_t, symbol_resolver_ref, const symbol_resolution_cell&)`. **Spec:** first char selects the mode: none = `symbol+0xoff` (demangled); `#` = `image!symbol+0xoff`; `x` or `p` = raw `0x401044`.
 - `{}` → `core::database::query(char const*)+0x44`; `{:#}` → `user_app!core::database::query(char const*)+0x44`; `{:x}`/`{:p}` → `0x401044`; null → `(null)`; unresolved → `<unknown@0x1234>`; no resolver → `0x401044`.
 
 `as_demangled(string_view)` (demangle.hpp), no spec — Itanium ABI demangler: `_ZN4core8database5queryEPKc` → `core::database::query(char const*)`; `_Z3fooi` → `foo(int)`; `main` → `main`; `_ZNSt6vectorIiSaIiEE9push_backERKi` → `std::vector<int, std::allocator<int>>::push_back(int const&)`; invalid `_Zgarbage` → printed unchanged; empty → empty.
 
-`remote_diag_ref<T>(uintptr_t, address_space_ref, symbol_resolver_ref, span<std::byte> scratch, symbol_resolution_context&)`: forwards the spec to `formatter<T>`; null → `(null)`; read failure prints a fault note: `<fault:0x1234>` (plain address), `<fault:nullptr>`, `<fault@image!sym+0xoff>` when the failing address resolves (e.g. `<fault@user_app!core::database::query(char const*)+0x44>`). `format_remote_fault(sink, addr, resolver, ctx)` is the helper.
+`remote_diag_ref<T>(uintptr_t, address_space_ref, symbol_resolver_ref, span<std::byte> scratch, const symbol_resolution_cell&)`: forwards the spec to `formatter<T>`; null → `(null)`; read failure prints a fault note: `<fault:0x1234>` (plain address), `<fault:nullptr>`, `<fault@image!sym+0xoff>` when the failing address resolves (e.g. `<fault@user_app!core::database::query(char const*)+0x44>`). `format_remote_fault(sink, addr, resolver, ctx)` is the helper.
 
 ### Trap / backtrace views (exception_frame.hpp, frame_pointer.hpp, hybrid_unwinder.hpp)
 All take a leading `#` spec for verbose symbols. Full setup is in `examples/unwinder_demo.cpp` (`frame_unwinder_traits`, `exception_frame_traits<Tag>`, `exception_matcher_traits<Tag>`, `make_register_context_ref`, `hybrid_stack_unwinder`).
 
-`remote_trap_view(const trap_context&, exception_frame_ref decoder, symbol_resolver_ref, symbol_resolution_context&)`:
+`remote_trap_view(const trap_context&, exception_frame_ref decoder, symbol_resolver_ref, const symbol_resolution_cell&)`:
 
 ```
 [Trap Level 0 @ 0xffff800000200000] Mode: Kernel

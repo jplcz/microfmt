@@ -426,8 +426,8 @@ public:
    */
   constexpr remote_trap_view(const trap_context &trap, exception_frame_ref decoder RELOCO_LIFETIMEBOUND,
                              symbol_resolver_ref resolver RELOCO_LIFETIMEBOUND,
-                             symbol_resolution_context &symbol_context RELOCO_LIFETIMEBOUND) noexcept
-      : trap_(trap), decoder_(decoder), resolver_(resolver), symbol_context_(&symbol_context) {}
+                             const symbol_resolution_cell &symbol_context RELOCO_LIFETIMEBOUND) noexcept
+      : trap_(trap), decoder_(decoder), resolver_(resolver), symbol_context_(symbol_context) {}
 
   /**
    * @brief Returns the wrapped trap context.
@@ -444,8 +444,8 @@ public:
    * @return Bound @ref symbol_resolver_ref.
    */
   [[nodiscard]] constexpr symbol_resolver_ref resolver() const noexcept { return resolver_; }
-  [[nodiscard]] constexpr symbol_resolution_context &symbol_context() const noexcept RELOCO_LIFETIMEBOUND {
-    return *symbol_context_;
+  [[nodiscard]] constexpr const symbol_resolution_cell &symbol_context() const noexcept RELOCO_LIFETIMEBOUND {
+    return symbol_context_;
   }
 
 private:
@@ -456,7 +456,7 @@ private:
   /// Symbol resolver handle.
   symbol_resolver_ref resolver_{};
   /// Caller-owned symbol-resolution scratch and state.
-  value_ptr<symbol_resolution_context> symbol_context_{};
+  const symbol_resolution_cell &symbol_context_;
 };
 
 /**

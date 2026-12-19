@@ -111,7 +111,6 @@ public:
 
     if (bytes_remaining_in_word_ > 0) {
 
-      RELOCO_DEBUG_ASSERT(buffer_idx_ < std::size(current_word_buffer_), "Index out of range");
       out_byte = current_word_buffer_[buffer_idx_++];
 
       bytes_remaining_in_word_--;
@@ -123,7 +122,7 @@ public:
 private:
   address_space_ref space_;
   uintptr_t current_word_addr_;
-  uint8_t current_word_buffer_[4]{};
+  reloco::array<uint8_t, 4> current_word_buffer_{};
   uint8_t buffer_idx_{0};
   uint8_t bytes_remaining_in_word_{0};
   bool is_first_word_{true};

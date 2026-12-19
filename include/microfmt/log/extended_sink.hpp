@@ -225,7 +225,13 @@ template <std::size_t MaxSinks, typename Channel = null_wait_channel> class fano
 
   struct RELOCO_POINTER channel_guard {
     explicit channel_guard(Channel &c RELOCO_LIFETIMEBOUND) noexcept : c_(c) { c_.lock(); }
-    ~channel_guard() noexcept { c_.unlock(); }
+    ~channel_guard() noexcept {
+      RELOCO_UNSAFE("the constructor took the lock, and this guard holds it until now") { c_.unlock(); }
+    }
+    // Waits on the channel; the guard is the proof the lock is held (as Condvar::wait takes the MutexGuard).
+    template <typename Pred> [[nodiscard]] bool wait_for(std::uint64_t timeout_us, Pred pred) noexcept {
+      RELOCO_UNSAFE("this guard holds the channel's lock") { return c_.wait_for(timeout_us, pred); }
+    }
     channel_guard(const channel_guard &) = delete;
     channel_guard &operator=(const channel_guard &) = delete;
     Channel &c_;
@@ -269,7 +275,7 @@ public:
 
   /** @brief @ref notify_space as a callback for a pin's consumer. */
   [[nodiscard]] space_notifier notifier() & noexcept RELOCO_LIFETIMEBOUND {
-    return space_notifier(this, [](void *self) noexcept { static_cast<fanout_log_sink *>(self)->notify_space(); });
+    return space_notifier(reloco::function_ref<void()>(reloco::nontype<&fanout_log_sink::notify_space>, *this));
   }
 
   /** @brief Thread records discarded because a pin stayed full for the whole wait. */
@@ -286,9 +292,9 @@ public:
       channel_guard g(channel_);
       const std::uint32_t ticket = next_ticket_++;
       // Strict arrival order: sleep (never spin) until every earlier writer finished.
-      (void)channel_.wait_for(wait_forever, [this, ticket] { return serving_ == ticket; });
-      accepted = !any_full(msg) || channel_.wait_for(timeout_us_.load(std::memory_order_relaxed),
-                                                     [this, &msg] { return !any_full(msg); });
+      (void)g.wait_for(wait_forever, [this, ticket] { return serving_ == ticket; });
+      accepted = !any_full(msg) || g.wait_for(timeout_us_.load(std::memory_order_relaxed),
+                                              [this, &msg] { return !any_full(msg); });
     }
 
     if (accepted) {

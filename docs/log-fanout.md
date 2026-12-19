@@ -208,8 +208,9 @@ A `Channel` pairs the outer lock with the sleep/wake primitive:
 ```cpp
 struct my_channel {
   void lock() noexcept;
-  void unlock() noexcept;
-  template <typename Pred> bool wait_for(std::uint64_t timeout_us, Pred pred) noexcept;
+  RELOCO_UNSAFE("the caller holds the lock") void unlock() noexcept;
+  template <typename Pred>
+  RELOCO_UNSAFE("the caller holds the lock") bool wait_for(std::uint64_t timeout_us, Pred pred) noexcept;
   void wake_all() noexcept;
 };
 ```
@@ -218,7 +219,9 @@ struct my_channel {
 waiting for a FIFO turn).
 
 `wait_for` is called with the lock held, sleeps releasing it, re-evaluates
-`pred()` under the lock, and returns the final `pred()`.
+`pred()` under the lock, and returns the final `pred()`. As with Rust's
+`lock_api::RawMutex`, `unlock` and `wait_for` are `RELOCO_UNSAFE` (the caller
+must hold the lock); the fan-out calls them only through its own lock guard.
 
 FreeBSD kernel sketch (not compiled here):
 

@@ -14,6 +14,7 @@
 #include "elf_enumerator.hpp"
 #include "frame_pointer.hpp"
 #include <cstdint>
+#include <reloco/cell.hpp>
 
 namespace microfmt {
 
@@ -58,8 +59,9 @@ struct MICROFMT_API_CLASS arm_exidx_unwinder_context {
   address_space_ref space;
   /// ELF image enumerator used to bind PCs to modules.
   elf_image_enumerator_ref enumerator;
-  /// Caller-supplied off-stack storage for the located ELF image.
-  elf_image_info *elf_img_storage{nullptr};
+  /// Caller-supplied off-stack storage for the located ELF image. A ref_cell: step() reaches it through a shared
+  /// context, so writing it is interior mutability (Rust's `&RefCell<T>`); a nested step finds it borrowed and fails.
+  const reloco::ref_cell<elf_image_info> &elf_img_storage;
 };
 
 /**
@@ -105,7 +107,7 @@ template <typename AbiTraits> struct frame_unwinder_traits<arm_exidx_unwinder_ta
     if (!reg_ctx)
       return false;
 
-    if (!context.elf_img_storage || !context.enumerator)
+    if (!context.enumerator)
       return false;
 
     // Read the current SP from register context; the untouched hardware LR
@@ -122,7 +124,10 @@ template <typename AbiTraits> struct frame_unwinder_traits<arm_exidx_unwinder_ta
     uintptr_t virtual_sp = static_cast<uintptr_t>(current_sp);
     bool unwind_applied = false;
 
-    elf_image_info &img = *context.elf_img_storage;
+    auto img_borrow = context.elf_img_storage.try_borrow_mut();
+    if (!img_borrow.has_value())
+      return false;
+    elf_image_info &img = *img_borrow.value();
     img = {};
 
     // Query which loaded ELF module owns the faulting program counter
@@ -226,7 +231,7 @@ template <typename AbiTraits> struct frame_unwinder_traits<arm_exidx_unwinder_ta
  */
 template <typename AbiTraits = arm_abi_traits> struct arm_exidx_unwinder_holder {
   /// Storage for the located ELF image.
-  elf_image_info img_storage{};
+  reloco::ref_cell<elf_image_info> img_storage{};
   /// Unwinder context referencing the owned storage.
   arm_exidx_unwinder_context ctx;
 
@@ -236,7 +241,7 @@ template <typename AbiTraits = arm_abi_traits> struct arm_exidx_unwinder_holder 
    * @param enumerator ELF image enumerator.
    */
   arm_exidx_unwinder_holder(address_space_ref space, elf_image_enumerator_ref enumerator) noexcept
-      : ctx{space, enumerator, &img_storage} {}
+      : ctx{space, enumerator, img_storage} {}
 
   /// Copying is disabled to ensure pointer stability.
   arm_exidx_unwinder_holder(const arm_exidx_unwinder_holder &) = delete;

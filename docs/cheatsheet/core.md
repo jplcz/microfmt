@@ -332,7 +332,7 @@ crc32_of("123456789") [cbf43926]  crc32c_of("123456789") [e3069283]  xxh64_of(""
 - **Include:** `<microfmt/formatters/escaped.hpp>`
 - **Factories → `escaped_view{span<const char> data; bool quote=true; bool escape_quotes=true}`** (borrows):
   - `escaped(string_view sv, bool quote=true, bool escape_quotes=true)`
-  - `escaped(const char* str, size_t len, bool quote=true, bool escape_quotes=true)`
+  - `escaped(const char* str, size_t len, bool quote=true, bool escape_quotes=true)` — unsafe (`RELOCO_UNSAFE` block); prefer a string_view or span
   - `escaped(span<const uint8_t> bytes, bool quote=true, bool escape_quotes=true)`
   - `escaped(const char (&arr)[N], quote, escape_quotes)` — drops ONE trailing `\0`, **keeps embedded `\0`** (so literals with `\0` in the middle render fully, unlike the string_view overload)
   - `escaped(const uint8_t (&arr)[N], ...)` — all N bytes
@@ -341,7 +341,7 @@ crc32_of("123456789") [cbf43926]  crc32c_of("123456789") [e3069283]  xxh64_of(""
 
 ```text
 escaped("line 1\nline 2") ["line 1\nline 2"]   escaped("q\"uote'") ["q\"uote'"]   escaped("q\"uote'",false,false) [q"uote']   escaped("q\"uote",true,false) ["q"uote"]
-escaped("a\tb\\c\x01\x7f\xc3\xa9\a\b\v\f\r\0z") ["a\tb\\c\x01\x7f\xc3\xa9\a\b\v\f\r\0z"]   escaped("abc",2) ["ab"]   escaped(uint8_t[]{'M','a','n'}) ["Man"]
+escaped("a\tb\\c\x01\x7f\xc3\xa9\a\b\v\f\r\0z") ["a\tb\\c\x01\x7f\xc3\xa9\a\b\v\f\r\0z"]   escaped(string_view("abc",2)) ["ab"]   escaped(uint8_t[]{'M','a','n'}) ["Man"]
 ```
 
 ## `text_encoding.hpp` — URL, CSV, shell escaping
@@ -363,7 +363,7 @@ shell_quoted("my file's.txt") ['my file'"'"'s.txt']  shell_quoted("$HOME") ['$HO
 - **Spec:** `?` → quoted, ASCII escaped like `string_view`'s `{:?}`, non-ASCII and malformed units as `\u{hex}`. Without `?`, malformed units → U+FFFD.
 ```cpp
 as_wide_string(u"héllo \U0001F600") [héllo 😀]  as_wide_string(U"zß") [zß]  {:?} {u'a',0xD800,u'"',u'\n',0xE9} ["a\u{d800}\"\n\u{e9}"]
-{u'a',0xD800,u'b',0xDC00} [a�b�]  as_wide_string((const char16_t *)nullptr) [(null)]  std::u16string_view(u"std16") [std16]
+{u'a',0xD800,u'b',0xDC00} [a�b�]  as_wide_string((const char16_t *)nullptr) [(null)] (pointer overloads are unsafe)  std::u16string_view(u"std16") [std16]
 ```
 
 ## `engineering.hpp` — floating-point SI prefixes and engineering notation

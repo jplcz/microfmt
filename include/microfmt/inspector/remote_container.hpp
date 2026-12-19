@@ -60,18 +60,18 @@ public:
       : state_(initial_state), formatter_fn_(formatter) {}
 
   /**
-   * @brief Invokes the stored formatter through the type-erased view API.
-   * @param raw_ctx Pointer to this context.
+   * @brief Invokes the stored formatter on a copy of the traversal state, so every format starts from the same
+   * state and shared views never mutate the context.
    * @param space Address space containing the container.
    * @param scratch Reusable scratch storage for remote reads.
    * @param out Output destination.
    * @param opts Rendering options selected by the view.
    * @return The result reported by the stored formatter.
    */
-  static bool format_thunk(void *raw_ctx, address_space_ref space, span<std::byte> scratch, const sink &out,
-                           const container_options &opts) noexcept {
-    auto *self = static_cast<container_context *>(raw_ctx);
-    return self->formatter_fn_(self->state_, opts, space, scratch, out);
+  bool format_remote(address_space_ref space, span<std::byte> scratch, const sink &out,
+                     const container_options &opts) const noexcept {
+    IteratorState state = state_;
+    return formatter_fn_(state, opts, space, scratch, out);
   }
 
   /**
@@ -118,15 +118,14 @@ public:
 
   [[nodiscard]] constexpr remote_container_view
   view(address_space_ref space RELOCO_LIFETIMEBOUND, span<std::byte> scratch RELOCO_LIFETIMEBOUND,
-       container_options options RELOCO_LIFETIMEBOUND = {}) & noexcept RELOCO_LIFETIMEBOUND;
+       container_options options RELOCO_LIFETIMEBOUND = {}) const & noexcept RELOCO_LIFETIMEBOUND;
 
-  remote_container_view view(address_space_ref, span<std::byte>, container_options = {}) && = delete;
+  remote_container_view view(address_space_ref, span<std::byte>, container_options = {}) const && = delete;
 
-  static bool format_thunk(void *raw_ctx, address_space_ref space, span<std::byte> scratch, const sink &out,
-                           const container_options &opts) noexcept {
-    auto &self = *static_cast<basic_remote_container *>(raw_ctx);
-    return Dispatcher::format(self.context_, self.container_addr_, opts, space, scratch,
-                              out);
+  /** @brief Formats the container through its dispatcher (what a view of it calls). */
+  bool format_remote(address_space_ref space, span<std::byte> scratch, const sink &out,
+                     const container_options &opts) const noexcept {
+    return Dispatcher::format(context_, container_addr_, opts, space, scratch, out);
   }
 
 private:
@@ -157,7 +156,7 @@ public:
   /**
    * @brief Type-erased function signature used to format a container.
    */
-  using format_fn_t = bool (*)(void *ctx, address_space_ref space, span<std::byte> scratch, const sink &out,
+  using format_fn_t = bool (*)(const void *ctx, address_space_ref space, span<std::byte> scratch, const sink &out,
                                const container_options &opts) noexcept;
 
   /**
@@ -167,20 +166,24 @@ public:
 
   /**
    * @brief Constructs a remote-container view with explicit options.
-   * @tparam Context Concrete @ref container_context type.
+   * @tparam Context A @ref container_context or a @ref basic_remote_container: anything with a const
+   * `format_remote(space, scratch, out, options)`.
    * @param container_addr Address of the remote container.
    * @param space Address space containing the container.
    * @param scratch Reusable scratch storage for traversal.
-   * @param ctx Required context whose lifetime must exceed this view.
+   * @param ctx The context, borrowed for as long as the view lives.
    * @param options Formatting configuration.
    */
   template <typename Context>
   constexpr remote_container_view(uintptr_t container_addr, address_space_ref space RELOCO_LIFETIMEBOUND,
                                   span<std::byte> scratch RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS,
-                                  value_ref<Context> ctx RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS,
+                                  const Context &ctx RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS,
                                   container_options options RELOCO_LIFETIMEBOUND = {}) noexcept
-      : container_addr_(container_addr), space_(space), scratch_(scratch), ctx_(ctx.pointer()),
-        format_fn_(&Context::format_thunk), options_(options) {}
+      : container_addr_(container_addr), space_(space), scratch_(scratch), ctx_(std::addressof(ctx)),
+        format_fn_(&format_entry<Context>), options_(options) {}
+
+  template <typename Context, std::enable_if_t<!std::is_lvalue_reference_v<Context>, int> = 0>
+  remote_container_view(uintptr_t, address_space_ref, span<std::byte>, Context &&, container_options = {}) = delete;
 
   /**
    * @brief Returns the remote container address.
@@ -228,10 +231,25 @@ public:
   [[nodiscard]] constexpr explicit operator bool() const noexcept { return !is_null(); }
 
 private:
+  // The context the constructor stored for format_entry<Context>: a Context.
+  template <typename Context>
+  [[nodiscard]] static const Context &context_of(const void *ctx RELOCO_LIFETIMEBOUND) noexcept {
+    RELOCO_UNSAFE("format_entry<Context> is paired only with the address of a Context, stored by the constructor, "
+                  "which keeps it borrowed (lifetime_capture_by) for as long as the view lives") {
+      return *static_cast<const Context *>(ctx);
+    }
+  }
+
+  template <typename Context>
+  static bool format_entry(const void *ctx, address_space_ref space, span<std::byte> scratch, const sink &out,
+                           const container_options &opts) noexcept {
+    return context_of<Context>(ctx).format_remote(space, scratch, out, opts);
+  }
+
   uintptr_t container_addr_{0};
   address_space_ref space_{};
   span<std::byte> scratch_{};
-  value_ptr<void> ctx_{};
+  value_ptr<const void> ctx_{};
   format_fn_t format_fn_{nullptr};
   container_options options_;
 };
@@ -239,8 +257,8 @@ private:
 template <typename Tag, typename Dispatcher>
 [[nodiscard]] constexpr remote_container_view
 basic_remote_container<Tag, Dispatcher>::view(address_space_ref space, span<std::byte> scratch,
-                                              container_options options) & noexcept {
-  return remote_container_view(container_addr_, space, scratch, value_ref<basic_remote_container>(*this), options);
+                                              container_options options) const & noexcept {
+  return remote_container_view(container_addr_, space, scratch, *this, options);
 }
 
 } // namespace microfmt

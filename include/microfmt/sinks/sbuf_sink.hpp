@@ -18,11 +18,12 @@ namespace microfmt {
 template <typename SBufT> class RELOCO_POINTER sbuf_sink {
 public:
   /**
-   * @brief Constructs an sbuf sink over an existing buffer pointer.
+   * @brief Constructs an sbuf sink borrowing an existing buffer (`sbuf_sink(*sb)` for a `struct sbuf *sb`).
    *
-   * @param sb The target sbuf pointer.
+   * @param sb The target sbuf.
    */
-  explicit constexpr sbuf_sink(SBufT *sb RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept : m_sbuf(sb) {}
+  explicit constexpr sbuf_sink(SBufT &sb RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept : m_sbuf(sb) {}
+  sbuf_sink(SBufT &&) = delete;
 
   /**
    * @brief Creates a type-erased @ref sink adapter pointing to this instance.
@@ -30,15 +31,18 @@ public:
    * @return A lightweight @ref sink struct configured with a callback to append
    * to this sbuf.
    */
-  [[nodiscard]] sink as_sink() const noexcept RELOCO_LIFETIMEBOUND {
-    return sink{.ctx = m_sbuf, .write_fn = [](void *ctx, microfmt::string_view sv) noexcept {
-                  auto *self = static_cast<SBufT *>(ctx);
-                  if (!sv.empty()) {
-                    // ADL / deferred lookup will resolve sbuf_bcat at instantiation
-                    // time if <sys/sbuf.h> is included by the user.
-                    sbuf_bcat(self, sv.data(), sv.size());
-                  }
-                }};
+  [[nodiscard]] sink as_sink() & noexcept RELOCO_LIFETIMEBOUND { return sink::to<&sbuf_sink::append>(*this); }
+
+  /** @brief Appends @p sv to the sbuf. */
+  void append(microfmt::string_view sv) noexcept {
+    if (sv.empty()) {
+      return;
+    }
+    // ADL / deferred lookup will resolve sbuf_bcat at instantiation
+    // time if <sys/sbuf.h> is included by the user.
+    RELOCO_UNSAFE("sbuf_bcat reads sv.size() bytes at sv.data(); m_sbuf is the live sbuf this sink borrows") {
+      sbuf_bcat(&m_sbuf, sv.data(), sv.size());
+    }
   }
 
   /**
@@ -46,10 +50,10 @@ public:
    *
    * @return The wrapped sbuf instance.
    */
-  [[nodiscard]] constexpr SBufT *native_handle() const noexcept { return m_sbuf; }
+  [[nodiscard]] constexpr SBufT *native_handle() const noexcept RELOCO_LIFETIMEBOUND { return &m_sbuf; }
 
 private:
-  SBufT *m_sbuf;
+  SBufT &m_sbuf;
 };
 
 } // namespace microfmt

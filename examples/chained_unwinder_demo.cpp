@@ -180,9 +180,9 @@ int main() {
                                .buffer_size = sizeof(target_memory)};
   microfmt::address_space_ref space(simulated_space_tag{}, sctx);
   microfmt::symbol_resolver_ref resolver = microfmt::symbol_resolver_ref::make<full_demo_sym_tag>();
-  microfmt::elf_image_info off_stack_img_storage{};
+  reloco::ref_cell<microfmt::elf_image_info> off_stack_img_storage{};
   microfmt::arm_exidx_unwinder_context exidx_ctx{
-      .space = space, .enumerator = enumerator, .elf_img_storage = &off_stack_img_storage};
+      .space = space, .enumerator = enumerator, .elf_img_storage = off_stack_img_storage};
   microfmt::frame_unwinder_ref exidx_unwinder(microfmt::arm_exidx_unwinder_tag<>{}, exidx_ctx);
   microfmt::frame_unwinder_ref fp_unwinder(standard_fp_unwinder_tag{}, space);
   microfmt::chained_unwinder_context<microfmt::arm_abi_traits> chained_ctx{
@@ -190,7 +190,7 @@ int main() {
   microfmt::frame_unwinder_ref robust_unwinder(microfmt::chained_unwinder_tag<microfmt::arm_abi_traits>{}, chained_ctx);
 
   char scratch[64];
-  microfmt::symbol_resolution_context symbol_context{scratch};
+  microfmt::symbol_resolution_cell symbol_context{microfmt::symbol_resolution_context{scratch}};
   uintptr_t initial_fp = stack_base;
   uintptr_t initial_pc = 0x0800'1081;
   arm_register_file register_file;

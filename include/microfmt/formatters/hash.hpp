@@ -61,11 +61,11 @@ public:
    * @brief Computes the hash of the referenced value.
    * @return Result of `std::hash<T>{}` applied to the stored value.
    */
-  [[nodiscard]] std::size_t compute_hash() const noexcept { return std::hash<T>{}(*val_); }
+  [[nodiscard]] std::size_t compute_hash() const noexcept { return std::hash<T>{}(val_); }
 
 private:
   /// Referenced value.
-  value_ref<const T> val_;
+  const T &val_;
 };
 
 // ============================================================================

@@ -51,13 +51,11 @@ template <> struct formatter<std::chrono::month> {
   bool as_name{false};
   constexpr void parse(format_parse_context &ctx) noexcept { as_name = ctx.spec() == microfmt::string_view("s"); }
   void format(std::chrono::month m, const sink &out) const noexcept {
-    // constant string table, indexed after a range check
-    static constexpr microfmt::string_view names[] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun",
-                                                      "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
+    static constexpr reloco::array<microfmt::string_view, 12> names{"Jan", "Feb", "Mar", "Apr", "May", "Jun",
+                                                                    "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
     const unsigned value = static_cast<unsigned>(m);
     if (as_name && m.ok()) {
-      // index is range-checked by m.ok() above
-      out.write(names[value - 1]);
+      out.write(names[value - 1]); // m.ok(): 1..12
     } else {
       detail::put_padded(out, value, 2);
     }
@@ -76,11 +74,9 @@ template <> struct formatter<std::chrono::day> {
 template <> struct formatter<std::chrono::weekday> {
   constexpr void parse(format_parse_context &) noexcept {}
   void format(std::chrono::weekday wd, const sink &out) const noexcept {
-    // constant string table, indexed after a range check
-    static constexpr microfmt::string_view names[] = {"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"};
+    static constexpr reloco::array<microfmt::string_view, 7> names{"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"};
     if (wd.ok()) {
-      // index is range-checked by wd.ok() above
-      out.write(names[wd.c_encoding()]);
+      out.write(names[wd.c_encoding()]); // wd.ok(): 0..6
     } else {
       out.put('?');
     }

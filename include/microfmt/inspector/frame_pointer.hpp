@@ -303,9 +303,9 @@ public:
    */
   constexpr remote_backtrace_view(frame_pointer_iterator iter RELOCO_LIFETIMEBOUND,
                                   symbol_resolver_ref resolver RELOCO_LIFETIMEBOUND,
-                                  symbol_resolution_context &symbol_context RELOCO_LIFETIMEBOUND,
+                                  const symbol_resolution_cell &symbol_context RELOCO_LIFETIMEBOUND,
                                   uint32_t max_depth = 16) noexcept
-      : iter_(iter), resolver_(resolver), symbol_context_(&symbol_context), max_depth_(max_depth) {}
+      : iter_(iter), resolver_(resolver), symbol_context_(symbol_context), max_depth_(max_depth) {}
 
   /**
    * @brief Returns the underlying frame cursor.
@@ -317,8 +317,8 @@ public:
    * @return Bound @ref symbol_resolver_ref.
    */
   [[nodiscard]] constexpr symbol_resolver_ref resolver() const noexcept { return resolver_; }
-  [[nodiscard]] constexpr symbol_resolution_context &symbol_context() const noexcept RELOCO_LIFETIMEBOUND {
-    return *symbol_context_;
+  [[nodiscard]] constexpr const symbol_resolution_cell &symbol_context() const noexcept RELOCO_LIFETIMEBOUND {
+    return symbol_context_;
   }
   /**
    * @brief Returns the maximum frame depth.
@@ -332,7 +332,7 @@ private:
   /// Symbol resolver handle.
   symbol_resolver_ref resolver_{};
   /// Caller-owned symbol-resolution temporaries.
-  value_ptr<symbol_resolution_context> symbol_context_{};
+  const symbol_resolution_cell &symbol_context_;
   /// Maximum number of frames to render.
   uint32_t max_depth_{16};
 };

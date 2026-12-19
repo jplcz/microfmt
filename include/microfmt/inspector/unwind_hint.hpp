@@ -242,10 +242,9 @@ public:
    * @return `true` when a hint matched.
    */
   [[nodiscard]] constexpr bool find_hint(uintptr_t pc, unwind_hint &out_hint) const noexcept {
-
-    for (size_t i = 0; i < hint_count_; ++i) {
-      if (hints_[i].contains(pc)) {
-        out_hint = hints_[i];
+    for (const unwind_hint &hint : hints_.as_span().first(hint_count_)) {
+      if (hint.contains(pc)) {
+        out_hint = hint;
         return true;
       }
     }
@@ -261,7 +260,7 @@ public:
 
 private:
   /// Stored hints.
-  unwind_hint hints_[MaxHints]{};
+  reloco::array<unwind_hint, MaxHints> hints_{};
   /// Number of stored hints.
   size_t hint_count_{0};
 };

@@ -13,6 +13,7 @@
 #include <microfmt/inspector/register_context.hpp>
 #include <microfmt/inspector/register_view.hpp>
 #include <microfmt/inspector/remote_binary_tree.hpp>
+#include <microfmt/inspector/remote_diagnostics.hpp>
 #include <microfmt/inspector/remote_forward_list.hpp>
 #include <microfmt/inspector/remote_hash_table.hpp>
 #include <microfmt/inspector/remote_smart_ptr.hpp>
@@ -1339,8 +1340,7 @@ TEST(InspectorContainer, InvokesTypeErasedContextAndReportsFailures) {
     return true;
   });
   int container = 0;
-  microfmt::remote_container_view view(address_of(container), local_space(), scratch, microfmt::value_ref(context),
-                                       options);
+  microfmt::remote_container_view view(address_of(container), local_space(), scratch, context, options);
 
   EXPECT_TRUE(view);
   EXPECT_FALSE(view.is_null());
@@ -1360,8 +1360,7 @@ TEST(InspectorContainer, InvokesTypeErasedContextAndReportsFailures) {
   auto failing_context = microfmt::make_container_context(0, [](int &, const microfmt::container_options &,
                                                                 microfmt::address_space_ref, microfmt::span<std::byte>,
                                                                 const microfmt::sink &) noexcept { return false; });
-  microfmt::remote_container_view failing_view(address_of(container), local_space(), scratch,
-                                               microfmt::value_ref(failing_context));
+  microfmt::remote_container_view failing_view(address_of(container), local_space(), scratch, failing_context);
   EXPECT_FALSE(failing_view.format(out.as_sink()));
   {
     const auto result11 = microfmt::format<32>("{}", failing_view);
@@ -1725,3 +1724,38 @@ TEST(RemoteSmartPointerTest, StructFieldsRenderPointeeFromForeignAddressSpace) {
 }
 
 } // namespace
+
+TEST(InspectorSymbolViews, ResolveThroughTheContextCellAndFallBackWhenItIsBorrowed) {
+  microfmt::array<char, 32> scratch{};
+  microfmt::symbol_resolver<scanner_symbol_tag> symbol_owner{scanner_symbol_context{.data_address = 0x1000,
+                                                                                    .code_address = 0x2000,
+                                                                                    .expected_scratch = nullptr,
+                                                                                    .expected_scratch_size = 0,
+                                                                                    .expected_raw_symbol = nullptr}};
+  const auto resolver = symbol_owner.ref();
+  const microfmt::symbol_resolution_cell context{microfmt::symbol_resolution_context(scratch.as_span())};
+
+  const auto out1 = microfmt::format<64>("{}", microfmt::remote_fn_ptr(0x2000, resolver, context));
+
+  EXPECT_EQ(out1.view(), "kernel_entry");
+  const auto out2 = microfmt::format<64>("{}", microfmt::make_remote_symbol(0x3000, resolver, context));
+
+  EXPECT_EQ(out2.view(), "<unknown@0x3000>");
+  const auto out3 = microfmt::format<64>("{}", microfmt::remote_fn_ptr());
+
+  EXPECT_EQ(out3.view(), "(null)");
+
+  // A view formatted while its context is borrowed (inside another view's resolve) prints the bare address.
+  {
+    const auto held = context.borrow_mut();
+    const auto out4 = microfmt::format<64>("{}", microfmt::remote_fn_ptr(0x2000, resolver, context));
+
+    EXPECT_EQ(out4.view(), "0x2000");
+    const auto out5 = microfmt::format<64>("{}", microfmt::make_remote_symbol(0x2000, resolver, context));
+
+    EXPECT_EQ(out5.view(), "0x2000");
+  }
+  const auto out6 = microfmt::format<64>("{}", microfmt::make_remote_symbol(0x2000, resolver, context));
+
+  EXPECT_EQ(out6.view(), "kernel_entry");
+}

@@ -81,53 +81,59 @@ TEST(PointerTest, FormatsTypedPointersAndAllNullRepresentations) {
 }
 
 TEST(PointerTest, FormatsPointerRangesFromBeginEndAndCount) {
+  RELOCO_UNSAFE("every pointer pair lies in a local array that outlives the views (or is the null/reversed case)") {
 
-  microfmt::buffer_sink<128> output;
-  const std::array<int, 3> values{{7, 42, -1}};
+    microfmt::buffer_sink<128> output;
+    const std::array<int, 3> values{{7, 42, -1}};
 
-  microfmt::format_to(output.as_sink(), "{}", microfmt::raw_range(values.data(), values.data() + values.size()));
-  EXPECT_EQ(output.view(), "[7, 42, -1]");
+    microfmt::format_to(output.as_sink(), "{}", microfmt::raw_range(values.data(), values.data() + values.size()));
+    EXPECT_EQ(output.view(), "[7, 42, -1]");
 
-  output.reset();
-  microfmt::format_to(output.as_sink(), "{}", microfmt::raw_range(values.data() + 1, size_t{2}));
-  EXPECT_EQ(output.view(), "[42, -1]");
+    output.reset();
+    microfmt::format_to(output.as_sink(), "{}", microfmt::raw_range(values.data() + 1, size_t{2}));
+    EXPECT_EQ(output.view(), "[42, -1]");
+  }
 }
 
 TEST(PointerTest, FormatsEmptyAndNullPointerRanges) {
+  RELOCO_UNSAFE("every pointer pair lies in a local array that outlives the views (or is the null/reversed case)") {
 
-  microfmt::buffer_sink<64> output;
-  const int values[] = {1, 2};
+    microfmt::buffer_sink<64> output;
+    const int values[] = {1, 2};
 
-  const auto empty = microfmt::raw_range(values, values);
-  EXPECT_EQ(empty.size(), 0U);
-  microfmt::format_to(output.as_sink(), "{}", empty);
-  EXPECT_EQ(output.view(), "[]");
+    const auto empty = microfmt::raw_range(values, values);
+    EXPECT_EQ(empty.size(), 0U);
+    microfmt::format_to(output.as_sink(), "{}", empty);
+    EXPECT_EQ(output.view(), "[]");
 
-  output.reset();
-  const auto null_range = microfmt::raw_range(static_cast<const int *>(nullptr), size_t{8});
-  EXPECT_EQ(null_range.size(), 0U);
-  microfmt::format_to(output.as_sink(), "{}", null_range);
-  EXPECT_EQ(output.view(), "[]");
+    output.reset();
+    const auto null_range = microfmt::raw_range(static_cast<const int *>(nullptr), size_t{8});
+    EXPECT_EQ(null_range.size(), 0U);
+    microfmt::format_to(output.as_sink(), "{}", null_range);
+    EXPECT_EQ(output.view(), "[]");
 
-  output.reset();
-  const auto reversed = microfmt::raw_range(values + 2, values);
-  EXPECT_EQ(reversed.size(), 0U);
-  microfmt::format_to(output.as_sink(), "{}", reversed);
-  EXPECT_EQ(output.view(), "[]");
+    output.reset();
+    const auto reversed = microfmt::raw_range(values + 2, values);
+    EXPECT_EQ(reversed.size(), 0U);
+    microfmt::format_to(output.as_sink(), "{}", reversed);
+    EXPECT_EQ(output.view(), "[]");
+  }
 }
 
 TEST(PointerTest, ForwardsRangeSpecifiersAndSelectsDelimiters) {
-  microfmt::buffer_sink<128> output;
-  const uint16_t registers[] = {0x000A, 0x00B0};
+  RELOCO_UNSAFE("every pointer pair lies in a local array that outlives the views (or is the null/reversed case)") {
+    microfmt::buffer_sink<128> output;
+    const uint16_t registers[] = {0x000A, 0x00B0};
 
-  microfmt::format_to(output.as_sink(), "{:c04X}", microfmt::raw_range(registers, size_t{2}));
-  EXPECT_EQ(output.view(), "{000A, 00B0}");
+    microfmt::format_to(output.as_sink(), "{:c04X}", microfmt::raw_range(registers, size_t{2}));
+    EXPECT_EQ(output.view(), "{000A, 00B0}");
 
-  output.reset();
-  microfmt::format_to(output.as_sink(), "{:n02x}", microfmt::raw_range(registers, size_t{2}));
-  EXPECT_EQ(output.view(), "0a, b0");
+    output.reset();
+    microfmt::format_to(output.as_sink(), "{:n02x}", microfmt::raw_range(registers, size_t{2}));
+    EXPECT_EQ(output.view(), "0a, b0");
 
-  output.reset();
-  microfmt::format_to(output.as_sink(), "{:b}", microfmt::raw_range(registers, size_t{2}));
-  EXPECT_EQ(output.view(), "[10, 176]");
+    output.reset();
+    microfmt::format_to(output.as_sink(), "{:b}", microfmt::raw_range(registers, size_t{2}));
+    EXPECT_EQ(output.view(), "[10, 176]");
+  }
 }

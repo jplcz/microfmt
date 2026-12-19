@@ -640,6 +640,8 @@ if(JPLCZ_MICROFMT_BUILD_TESTS)
         tests/test_base_views.cpp
         tests/test_math.cpp
         tests/test_map_view.cpp
+    tests/test_arm_exidx_decoder.cpp
+    tests/test_markdown.cpp
         tests/test_monad.cpp
         tests/test_reloco_formatters.cpp
         tests/test_reloco_json.cpp

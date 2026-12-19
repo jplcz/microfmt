@@ -14,6 +14,7 @@
  *  each matching element.
  */
 
+#include "../detail/borrowed_range.hpp"
 #include "../microfmt.hpp"
 #include <cstddef>
 #include <iterator>
@@ -25,17 +26,16 @@ namespace microfmt {
 
 /** Non-owning range plus predicate configuration for filtered formatting. */
 template <typename Range, typename Predicate> struct RELOCO_POINTER filtered_range_view {
-  const Range &range;
+  detail::range_ref<Range> range;
   Predicate predicate;
   char open_delim{'['};
   char close_delim{']'};
   microfmt::string_view separator{", "};
 };
 
-/** Non-owning pointer/count range plus predicate configuration. */
+/** Non-owning contiguous range (a span) plus predicate configuration. */
 template <typename T, typename Predicate> struct RELOCO_POINTER filtered_pointer_range_view {
-  const T *data{nullptr};
-  size_t count{0};
+  span<const T> data{};
   Predicate predicate;
   char open_delim{'['};
   char close_delim{']'};
@@ -45,17 +45,35 @@ template <typename T, typename Predicate> struct RELOCO_POINTER filtered_pointer
 /** Create a filtered view over @p rng using @p pred. */
 template <typename Range, typename Predicate>
 [[nodiscard]] constexpr auto filter(const Range &rng RELOCO_LIFETIMEBOUND, Predicate &&pred) noexcept {
-  return filtered_range_view<Range, std::decay_t<Predicate>>{rng, std::forward<Predicate>(pred)};
+  return filtered_range_view<Range, std::decay_t<Predicate>>{detail::range_ref<Range>(rng),
+                                                             std::forward<Predicate>(pred)};
 }
 
-template <typename Range, typename Predicate, std::enable_if_t<!std::is_lvalue_reference_v<Range>, int> = 0>
+template <typename Range, typename Predicate,
+          std::enable_if_t<!std::is_lvalue_reference_v<Range> &&
+                               !reloco::detail::is_span_v<std::remove_cv_t<std::remove_reference_t<Range>>>,
+                           int> = 0>
 [[nodiscard]] constexpr auto filter(Range &&, Predicate &&) noexcept = delete;
 
-/** Create a filtered view over @p count elements beginning at @p ptr. */
+/** Create a filtered view over a span (`items.subspan(2)`, say), which is held by value: it is already a view. */
 template <typename T, typename Predicate>
+[[nodiscard]] constexpr auto filter(span<T> items RELOCO_LIFETIMEBOUND, Predicate &&pred) noexcept {
+  return filtered_pointer_range_view<std::remove_const_t<T>, std::decay_t<Predicate>>{span<const T>(items),
+                                                                                      std::forward<Predicate>(pred)};
+}
+
+/** Create a filtered view over a C array (viewed as a span). */
+template <typename T, size_t N, typename Predicate>
+[[nodiscard]] constexpr auto filter(const T (&items RELOCO_LIFETIMEBOUND)[N], Predicate &&pred) noexcept {
+  return filter(span<const T>(items), std::forward<Predicate>(pred));
+}
+
+/** Create a filtered view over @p count elements beginning at @p ptr (none when null). Unsafe: prefer a span. */
+template <typename T, typename Predicate>
+RELOCO_UNSAFE("ptr is null or points to count readable elements that outlive the view")
 [[nodiscard]] constexpr auto filter(const T *ptr RELOCO_LIFETIMEBOUND, size_t count, Predicate &&pred) noexcept {
-  return filtered_pointer_range_view<T, std::decay_t<Predicate>>{ptr, ptr == nullptr ? 0 : count,
-                                                                 std::forward<Predicate>(pred)};
+  return filtered_pointer_range_view<T, std::decay_t<Predicate>>{
+      ptr == nullptr ? span<const T>() : span<const T>(ptr, count), std::forward<Predicate>(pred)};
 }
 
 /** Formatter for @ref filtered_range_view.
@@ -96,7 +114,7 @@ template <typename Range, typename Predicate> struct formatter<filtered_range_vi
       out.put(open_c);
     }
 
-    using ElementReference = decltype(*std::begin(fv.range));
+    using ElementReference = decltype(*fv.range.begin());
     using ElemType = typename std::remove_cv<typename std::remove_reference<ElementReference>::type>::type;
     detail::element_formatter<ElemType> elem_fmt;
     format_parse_context elem_ctx(forwarded_spec);
@@ -160,9 +178,7 @@ template <typename T, typename Predicate> struct formatter<filtered_pointer_rang
     elem_fmt.parse(elem_ctx);
 
     size_t matched_count = 0;
-    for (size_t i = 0; i < fv.count; ++i) {
-      const T &item = fv.data[i];
-
+    for (const T &item : fv.data) {
       if (fv.predicate(item)) {
         if (matched_count++ > 0) {
           out.write(fv.separator);

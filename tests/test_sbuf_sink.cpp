@@ -23,7 +23,7 @@ TEST(SBufSinkTest, BasicFormatting) {
   mock_sbuf sb;
 
   // Instantiate the decoupled template with our mock type
-  sbuf_sink<mock_sbuf> sink(&sb);
+  sbuf_sink<mock_sbuf> sink(sb);
 
   // Format into the sbuf via the type-erased sink adapter
   format_to(sink.as_sink(), "Hello {}, the answer is {}", "sbuf", 42);
@@ -34,7 +34,7 @@ TEST(SBufSinkTest, BasicFormatting) {
 
 TEST(SBufSinkTest, EmptyWritesAreIgnored) {
   mock_sbuf sb;
-  sbuf_sink<mock_sbuf> sink(&sb);
+  sbuf_sink<mock_sbuf> sink(sb);
 
   // Empty format string and empty arguments
   format_to(sink.as_sink(), "");
@@ -44,7 +44,7 @@ TEST(SBufSinkTest, EmptyWritesAreIgnored) {
 
 TEST(SBufSinkTest, NativeHandleAccess) {
   mock_sbuf sb;
-  sbuf_sink<mock_sbuf> sink(&sb);
+  sbuf_sink<mock_sbuf> sink(sb);
 
   // Verify that we can retrieve the exact pointer back
   EXPECT_EQ(sink.native_handle(), &sb);
@@ -52,7 +52,7 @@ TEST(SBufSinkTest, NativeHandleAccess) {
 
 TEST(SBufSinkTest, BackInserterCompatibility) {
   mock_sbuf sb;
-  sbuf_sink<mock_sbuf> sink(&sb);
+  sbuf_sink<mock_sbuf> sink(sb);
   auto type_erased_sink = sink.as_sink();
 
   std::string_view sv = "Streamed directly";

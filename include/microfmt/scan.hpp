@@ -85,22 +85,43 @@ using scan_outcome = reloco::expected<std::size_t, scan_error>;
 using scan_fn = scan_outcome (*)(void *target, microfmt::string_view spec, microfmt::string_view in,
                                  const scan_context &ctx) noexcept;
 
-struct scan_arg {
-  void *target;
-  scan_fn fn;
-};
+/** One scan target, type-erased: it borrows the target exclusively, as `&mut T`, for as long as it lives. */
+class RELOCO_POINTER scan_arg {
+public:
+  template <typename U>
+  explicit scan_arg(U &target RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept
+      : target_(static_cast<void *>(std::addressof(target))), fn_(&thunk<std::remove_cv_t<U>>) {}
 
-template <typename T>
-scan_outcome scan_thunk(void *target, microfmt::string_view spec, microfmt::string_view in,
-                        const scan_context &ctx) noexcept {
-  scanner<T> field_scanner;
-  format_parse_context spec_ctx(spec);
-  field_scanner.parse(spec_ctx);
-  if (!spec_ctx.empty()) {
-    return reloco::unexpected(scan_error{scan_errc::bad_format, 0, 0, number_errc::empty});
+  /** Scans @p in into the target according to @p spec. */
+  [[nodiscard]] scan_outcome scan(microfmt::string_view spec, microfmt::string_view in,
+                                  const scan_context &ctx) const noexcept {
+    return fn_(target_.get(), spec, in, ctx);
   }
-  return field_scanner.scan(in, *static_cast<T *>(target), ctx);
-}
+
+private:
+  // The target the constructor stored for thunk<T>: a T.
+  template <typename T> [[nodiscard]] static T &target_of(void *target RELOCO_LIFETIMEBOUND) noexcept {
+    RELOCO_UNSAFE("thunk<T> is paired only with the address of a T, stored by the constructor, which keeps it "
+                  "borrowed (lifetime_capture_by) for as long as the scan_arg lives") {
+      return *static_cast<T *>(target);
+    }
+  }
+
+  template <typename T>
+  static scan_outcome thunk(void *target, microfmt::string_view spec, microfmt::string_view in,
+                            const scan_context &ctx) noexcept {
+    scanner<T> field_scanner;
+    format_parse_context spec_ctx(spec);
+    field_scanner.parse(spec_ctx);
+    if (!spec_ctx.empty()) {
+      return reloco::unexpected(scan_error{scan_errc::bad_format, 0, 0, number_errc::empty});
+    }
+    return field_scanner.scan(in, target_of<T>(target), ctx);
+  }
+
+  value_ptr<void> target_;
+  scan_fn fn_;
+};
 
 [[nodiscard]] constexpr char scan_at(microfmt::string_view text, std::size_t index) noexcept {
   return index < text.size() ? text[index] : '\0';
@@ -137,7 +158,7 @@ struct scan_field {
   bool valid{true};
 };
 
-[[nodiscard]] constexpr scan_field parse_scan_field(microfmt::string_view body) noexcept {
+[[nodiscard]] constexpr scan_field parse_scan_field(microfmt::string_view body RELOCO_LIFETIMEBOUND) noexcept {
   scan_field field;
   std::size_t pos = 0;
   while (pos < body.size() && body[pos] >= '0' && body[pos] <= '9') {
@@ -192,7 +213,7 @@ vscan(microfmt::string_view text, microfmt::string_view fmt, reloco::span<const 
         return failure(scan_fail(scan_errc::eof, in_pos, index));
       }
       const scan_arg &arg = args[index];
-      auto outcome = arg.fn(arg.target, field.spec, text.substr(in_pos), scan_context_after(fmt, close + 1));
+      auto outcome = arg.scan(field.spec, text.substr(in_pos), scan_context_after(fmt, close + 1));
       if (!outcome) {
         scan_error err = outcome.error();
         err.offset += in_pos;
@@ -235,17 +256,13 @@ struct is_scan_target
     : std::bool_constant<(std::is_lvalue_reference_v<Arg> && !std::is_const_v<std::remove_reference_t<Arg>>) ||
                          is_scan_wrapper<std::remove_reference_t<Arg>>::value> {};
 
-template <typename U> [[nodiscard]] scan_arg make_scan_arg(U &value RELOCO_LIFETIMEBOUND) noexcept {
-  return scan_arg{static_cast<void *>(&value), &scan_thunk<std::remove_cv_t<U>>};
-}
-
 template <typename... Args>
 [[nodiscard]] reloco::expected<scan_result, scan_error>
 scan_dispatch(microfmt::string_view text, microfmt::string_view fmt, bool whole, Args &&...args) noexcept {
   static_assert(((is_scan_target<Args>::value) && ...),
                 "scan targets must be non-const lvalues (or scan wrappers such as via_from_str)");
-  const scan_arg table[sizeof...(Args) + 1] = {make_scan_arg(args)..., scan_arg{nullptr, nullptr}};
-  return vscan(text, fmt, reloco::span<const scan_arg>(table, sizeof...(Args)), whole);
+  const reloco::array<scan_arg, sizeof...(Args)> table{scan_arg(args)...};
+  return vscan(text, fmt, table.as_span(), whole);
 }
 
 } // namespace detail

@@ -95,9 +95,14 @@ template <> struct scanner<reloco::string> {
 };
 
 /** @brief Scan target that reads a `T` through `reloco::from_str<T>`; create it with `via_from_str`. */
-template <typename T> struct RELOCO_POINTER from_str_ref : scan_wrapper {
-  T *target;
-  explicit from_str_ref(T &value RELOCO_LIFETIMEBOUND) noexcept : target(&value) {}
+template <typename T> class RELOCO_POINTER from_str_ref : public scan_wrapper {
+public:
+  explicit from_str_ref(T &value RELOCO_LIFETIMEBOUND) noexcept : target_(value) {}
+  /** @brief The borrowed target: writable only through a non-const wrapper (`&mut`). */
+  [[nodiscard]] T &target() & noexcept RELOCO_LIFETIMEBOUND { return target_; }
+
+private:
+  T &target_;
 };
 
 /** @brief Wraps @p value so `scan(text, "{}", via_from_str(value))` parses it with `reloco::from_str<T>`. */
@@ -118,7 +123,7 @@ template <typename T> struct scanner<from_str_ref<T>> {
     if (!value) {
       return reloco::unexpected(detail::scan_fail(scan_errc::invalid_value, 0));
     }
-    *out.target = std::move(*value);
+    out.target() = std::move(*value);
     return len;
   }
 };

@@ -1631,8 +1631,13 @@ namespace detail {
  * its own beyond a reference to the wrapped value; all the priority logic
  * lives in `formatter<debug_view<T>>::format` below.
  */
-template <typename T> struct RELOCO_POINTER debug_view {
-  const T &value;
+template <typename T> class RELOCO_POINTER debug_view {
+public:
+  constexpr explicit debug_view(const T &value RELOCO_LIFETIMEBOUND) noexcept : value_(value) {}
+  [[nodiscard]] constexpr const T &get() const noexcept RELOCO_LIFETIMEBOUND { return value_; }
+
+private:
+  const T &value_;
 };
 
 } // namespace detail
@@ -1654,7 +1659,7 @@ template <typename T> struct RELOCO_POINTER debug_view {
  * @return A `debug_view<T>` usable directly as a `format`/`format_to` argument.
  */
 template <typename T> [[nodiscard]] constexpr auto as_debug(const T &value RELOCO_LIFETIMEBOUND) noexcept {
-  return detail::debug_view<T>{value};
+  return detail::debug_view<T>(value);
 }
 
 // Rejects rvalue/temporary bindings (a plain `template <typename T> auto
@@ -1685,11 +1690,11 @@ template <typename T> struct formatter<detail::debug_view<T>> {
 
   void format(const detail::debug_view<T> &view, const sink &out) const noexcept {
     if constexpr (reloco::has_debug_v<DecayedT>) {
-      reloco::Debug<DecayedT>::format(view.value, out);
+      reloco::Debug<DecayedT>::format(view.get(), out);
     } else if constexpr (detail::has_formatter_v<DecayedT>) {
-      underlying.format(view.value, out);
+      underlying.format(view.get(), out);
     } else if constexpr (reloco::has_display_v<DecayedT>) {
-      reloco::Display<DecayedT>::format(view.value, out);
+      reloco::Display<DecayedT>::format(view.get(), out);
     } else {
       static_assert(reloco::has_debug_v<DecayedT> || detail::has_formatter_v<DecayedT> ||
                         reloco::has_display_v<DecayedT>,

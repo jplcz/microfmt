@@ -24,8 +24,10 @@ structures so a corrupt cycle or implausibly large size cannot produce
 unbounded output.
 
 `make_container_context` remains available for one-off container formatters.
-Its required borrow is passed as `value_ref(context)` when constructing a
-`remote_container_view`.
+Pass the context itself (`remote_container_view(address, space, scratch,
+context)`); the view borrows it. Each format runs the formatter on a copy of the
+context's initial state, so formatting twice prints the same thing and copies
+of a view never change the context.
 
 ## Standard layout helpers
 

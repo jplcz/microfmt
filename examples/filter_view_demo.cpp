@@ -28,5 +28,6 @@ int main() {
   microfmt::format_to(output, "high registers: {:c04X}\n",
                       microfmt::filter(registers, [](uint16_t value) noexcept { return value >= 0x0010; }));
   microfmt::format_to(output, "odd register values: {:n02x}\n",
-                      microfmt::filter(registers, size_t{4}, [](uint16_t value) noexcept { return value % 2 != 0; }));
+                      microfmt::filter(microfmt::span<const uint16_t>(registers).first(4),
+                                       [](uint16_t value) noexcept { return value % 2 != 0; }));
 }
