@@ -34,11 +34,9 @@ net_cfg sample() {
   return c;
 }
 
-template <std::size_t N> std::string str(const microfmt::buffer_sink<N> &b) {
-  return std::string(b.view().data(), b.view().size());
-}
+template <std::size_t N> std::string str(const microfmt::buffer_sink<N> &b) { return std::string(b.view().to_std()); }
 
-std::string str(reloco::string_view s) { return std::string(s.data(), s.size()); }
+std::string str(reloco::string_view s) { return std::string(s.to_std()); }
 
 // Lowercase hex of CBOR bytes, from reloco's own writer: what cbor_of must produce.
 template <typename T> std::string reference_cbor_hex(const T &v) {
@@ -129,7 +127,7 @@ TEST(RelocoJsonFormatterTest, DataTargetsForwardWriterOutput) {
 
 namespace {
 
-microfmt::log::log_msg record(microfmt::string_view text) {
+microfmt::log::log_msg record(microfmt::string_view text RELOCO_LIFETIMEBOUND) {
   microfmt::log::log_msg m;
   m.logger_name = "net";
   m.lvl = microfmt::log::level::warn;
@@ -182,8 +180,8 @@ TEST(StructuredLogSinkTest, LongAndBinaryMessages) {
   auto sink = jsonl.as_sink();
   // Too long: cut to the longest prefix that fits, on a character boundary (here inside the two-byte e-acute).
   std::string text(200, 'a');
-  text[60] = '\xc3';
-  text[61] = '\xa9';
+  text.at(60) = '\xc3';
+  text.at(61) = '\xa9';
   sink.log(record(microfmt::string_view(text.data(), text.size())));
   const std::string first = str(out);
   ASSERT_FALSE(first.empty());
@@ -247,12 +245,22 @@ struct extra_state {
 };
 
 // Printers that ignore the value and print fixed text of each kind.
-template <const char *Text> void print_text(const int &, const microfmt::sink &o) noexcept { o.write(Text); }
-constexpr char ratio_text[] = "1.5";
-constexpr char ok_text[] = "true";
-constexpr char escaped_text[] = R"("a\nb")";
-constexpr char list_text[] = "[1]";
-constexpr char neg_text[] = "-3";
+template <typename Text> void print_text(const int &, const microfmt::sink &o) noexcept { o.write(Text::value); }
+struct ratio_text {
+  static constexpr microfmt::string_view value = "1.5";
+};
+struct ok_text {
+  static constexpr microfmt::string_view value = "true";
+};
+struct escaped_text {
+  static constexpr microfmt::string_view value = R"("a\nb")";
+};
+struct list_text {
+  static constexpr microfmt::string_view value = "[1]";
+};
+struct neg_text {
+  static constexpr microfmt::string_view value = "-3";
+};
 
 bool next_extra(extra_state &s, microfmt::property_entry &out) noexcept {
   switch (s.step++) {
@@ -282,9 +290,8 @@ bool next_extra(extra_state &s, microfmt::property_entry &out) noexcept {
 
 } // namespace
 
-TEST(InspectorStructuredTest, TaskWithThreadsAsJsonAndCbor) {
-  thread_gen gen;
-  extra_state extra;
+// A task whose threads and extra metadata come from @p gen and @p extra, which it borrows.
+microfmt::task_info make_task(thread_gen &gen RELOCO_LIFETIMEBOUND, extra_state &extra RELOCO_LIFETIMEBOUND) {
   microfmt::task_info task;
   task.team_id = 7;
   task.name = "in\"it";
@@ -294,6 +301,13 @@ TEST(InspectorStructuredTest, TaskWithThreadsAsJsonAndCbor) {
   task.memory_usage = 4096;
   task.threads = microfmt::thread_source::of<&next_thread>(gen);
   task.extended_metadata = microfmt::metadata_map::of<&next_extra>(extra);
+  return task;
+}
+
+TEST(InspectorStructuredTest, TaskWithThreadsAsJsonAndCbor) {
+  thread_gen gen;
+  extra_state extra;
+  const microfmt::task_info task = make_task(gen, extra);
 
   reloco::array<char, 128> scratch{};
   microfmt::buffer_sink<2048> out;
@@ -308,13 +322,14 @@ TEST(InspectorStructuredTest, TaskWithThreadsAsJsonAndCbor) {
                       R"("missing":null,"threads":[{"thread_id":1,"name":"main",)" +
                           thread + R"(,{"thread_id":2,"name":"worker",)" + thread + "]}");
 
-  // The same through CBOR: the number that is not an integer stays a string there.
-  gen = thread_gen();
-  extra = extra_state();
+  // The same through CBOR, from fresh sources: the number that is not an integer stays a string there.
+  thread_gen cbor_gen;
+  extra_state cbor_extra;
+  const microfmt::task_info cbor_task = make_task(cbor_gen, cbor_extra);
   microfmt::buffer_sink<1024> raw;
   microfmt::sink_data_target raw_target(raw.as_sink());
   reloco::cbor_writer c(raw_target);
-  microfmt::write_task_data(c, task, scratch.as_span());
+  microfmt::write_task_data(c, cbor_task, scratch.as_span());
   ASSERT_TRUE(c.finish());
   auto doc = reloco::json::from_cbor(raw.view().as_bytes());
   ASSERT_TRUE(doc);

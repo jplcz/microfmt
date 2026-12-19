@@ -46,12 +46,12 @@ public:
   once_flag &operator=(const once_flag &) = delete;
 
   /** @brief True for the first call only (across threads). */
-  [[nodiscard]] bool first() noexcept {
+  [[nodiscard]] bool first() const noexcept {
     return !done_.load(std::memory_order_relaxed) && !done_.exchange(true, std::memory_order_relaxed);
   }
 
 private:
-  std::atomic<bool> done_{false};
+  mutable std::atomic<bool> done_{false};
 };
 
 /** @brief True for the 1st, (n+1)th, (2n+1)th, ... call. */
@@ -62,7 +62,7 @@ public:
   every_n_counter &operator=(const every_n_counter &) = delete;
 
   /** @brief True on every @p n th call, starting with the first; @p n of 0 or 1 means every call. */
-  [[nodiscard]] bool next(std::uint32_t n) noexcept {
+  [[nodiscard]] bool next(std::uint32_t n) const noexcept {
     if (n <= 1) {
       return true;
     }
@@ -75,7 +75,7 @@ public:
   }
 
 private:
-  std::atomic<std::uint32_t> count_{0};
+  mutable std::atomic<std::uint32_t> count_{0};
 };
 
 /** @brief What `rate_limiter::try_acquire` decided. */
@@ -100,17 +100,20 @@ public:
    * @brief Takes one event at @p now_ns (any monotonic nanosecond clock), allowing at most @p burst per
    * @p period_ns. A @p burst of 0 refuses everything; a @p period_ns of 0 allows everything.
    */
-  [[nodiscard]] rate_decision try_acquire(std::uint64_t now_ns, std::uint32_t burst, std::uint64_t period_ns) noexcept {
+  [[nodiscard]] rate_decision try_acquire(std::uint64_t now_ns, std::uint32_t burst,
+                                          std::uint64_t period_ns) const noexcept {
     if (burst == 0 || busy_.exchange(true, std::memory_order_acquire)) {
       count_suppressed();
       return {false, 0};
     }
     const std::uint64_t interval = period_ns / burst;
     const std::uint64_t tolerance = interval * (burst - 1U);
-    const std::uint64_t earliest = tat_ns_ > now_ns ? tat_ns_ : now_ns;
+    // busy_ (acquire/release) orders tat_ns_ between holders; relaxed is enough inside.
+    const std::uint64_t tat = tat_ns_.load(std::memory_order_relaxed);
+    const std::uint64_t earliest = tat > now_ns ? tat : now_ns;
     const bool allowed = earliest - now_ns <= tolerance;
     if (allowed) {
-      tat_ns_ = earliest + interval;
+      tat_ns_.store(earliest + interval, std::memory_order_relaxed);
     }
     busy_.store(false, std::memory_order_release);
     if (!allowed) {
@@ -122,7 +125,7 @@ public:
 
 #if RELOCO_DETAIL_INSTANT_HAS_NOW
   /** @brief As above, at `reloco::instant::now()`, with the period as a `reloco::duration`. */
-  [[nodiscard]] rate_decision try_acquire(std::uint32_t burst, reloco::duration period) noexcept {
+  [[nodiscard]] rate_decision try_acquire(std::uint32_t burst, reloco::duration period) const noexcept {
     const reloco::duration since = reloco::instant::now().saturating_duration_since(reloco::instant());
     return try_acquire(to_nanos(since), burst, to_nanos(period));
   }
@@ -135,15 +138,16 @@ private:
     return secs * 1'000'000'000U + d.subsec_nanos();
   }
 
-  void count_suppressed() noexcept {
+  void count_suppressed() const noexcept {
     std::uint32_t seen = suppressed_.load(std::memory_order_relaxed);
     while (seen != UINT32_MAX && !suppressed_.compare_exchange_weak(seen, seen + 1, std::memory_order_relaxed)) {
     }
   }
 
-  std::atomic<bool> busy_{false};
-  std::uint64_t tat_ns_ = 0;
-  std::atomic<std::uint32_t> suppressed_{0};
+  // All atomic, so call sites share one limiter from any thread (Sync), through a `static const`.
+  mutable std::atomic<bool> busy_{false};
+  mutable std::atomic<std::uint64_t> tat_ns_{0};
+  mutable std::atomic<std::uint32_t> suppressed_{0};
 };
 
 } // namespace microfmt::log
@@ -156,7 +160,7 @@ private:
 #define MICROFMT_LOGGER_LOG_ONCE(logger_instance, lvl, ...)                                                            \
   do {                                                                                                                 \
     if ((logger_instance).should_log(lvl)) {                                                                           \
-      static ::microfmt::log::once_flag microfmt_once_flag_;                                                           \
+      static const ::microfmt::log::once_flag microfmt_once_flag_;                                                     \
       if (microfmt_once_flag_.first()) {                                                                               \
         (logger_instance).log_loc(::reloco::call_location_ref::current(), lvl, __VA_ARGS__);                           \
       }                                                                                                                \
@@ -167,7 +171,7 @@ private:
 #define MICROFMT_LOGGER_LOG_EVERY_N(logger_instance, lvl, n, ...)                                                      \
   do {                                                                                                                 \
     if ((logger_instance).should_log(lvl)) {                                                                           \
-      static ::microfmt::log::every_n_counter microfmt_every_n_counter_;                                               \
+      static const ::microfmt::log::every_n_counter microfmt_every_n_counter_;                                         \
       if (microfmt_every_n_counter_.next(n)) {                                                                         \
         (logger_instance).log_loc(::reloco::call_location_ref::current(), lvl, __VA_ARGS__);                           \
       }                                                                                                                \
@@ -182,7 +186,7 @@ private:
 #define MICROFMT_LOGGER_LOG_RATE_LIMITED(logger_instance, lvl, burst, period, ...)                                     \
   do {                                                                                                                 \
     if ((logger_instance).should_log(lvl)) {                                                                           \
-      static ::microfmt::log::rate_limiter microfmt_rate_limiter_;                                                     \
+      static const ::microfmt::log::rate_limiter microfmt_rate_limiter_;                                               \
       const ::microfmt::log::rate_decision microfmt_rate_decision_ =                                                   \
           microfmt_rate_limiter_.try_acquire(burst, period);                                                           \
       if (microfmt_rate_decision_.allowed) {                                                                           \

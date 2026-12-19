@@ -7,8 +7,8 @@ namespace microfmt {
 namespace testing {
 
 TEST(CStringSpanSinkTest, BasicWrite) {
-  char buffer[16];
-  c_string_span_sink sink{reloco::span<char>(buffer)};
+  microfmt::array<char, 16> buffer{};
+  c_string_span_sink sink{span<char>(buffer)};
 
   EXPECT_EQ(sink.max_size(), 15);
   EXPECT_EQ(sink.size(), 0);
@@ -23,8 +23,8 @@ TEST(CStringSpanSinkTest, BasicWrite) {
 }
 
 TEST(CStringSpanSinkTest, SequentialWritesMoveNullTerminator) {
-  char buffer[16];
-  c_string_span_sink sink(buffer);
+  microfmt::array<char, 16> buffer{};
+  c_string_span_sink sink{span<char>(buffer)};
   auto s = sink.as_sink();
 
   s.write("Part 1");
@@ -36,8 +36,8 @@ TEST(CStringSpanSinkTest, SequentialWritesMoveNullTerminator) {
 }
 
 TEST(CStringSpanSinkTest, ExactFit) {
-  char buffer[6]; // Space for 5 chars + 1 null terminator
-  c_string_span_sink sink(buffer);
+  microfmt::array<char, 6> buffer{}; // Space for 5 chars + 1 null terminator
+  c_string_span_sink sink{span<char>(buffer)};
 
   sink.as_sink().write("12345");
 
@@ -47,8 +47,8 @@ TEST(CStringSpanSinkTest, ExactFit) {
 }
 
 TEST(CStringSpanSinkTest, TruncationSafeguard) {
-  char buffer[6]; // Space for 5 chars + 1 null terminator
-  c_string_span_sink sink(buffer);
+  microfmt::array<char, 6> buffer{}; // Space for 5 chars + 1 null terminator
+  c_string_span_sink sink{span<char>(buffer)};
 
   sink.as_sink().write("1234567890"); // Attempt to overflow
 
@@ -74,10 +74,9 @@ TEST(CStringSpanSinkTest, EmptySpanHandling) {
 }
 
 TEST(CStringSpanSinkTest, SingleByteSpanHandling) {
-  char buffer[1];  // Space only for the null terminator
-  buffer[0] = 'X'; // Pre-fill with garbage to verify constructor neutralizes it
+  microfmt::array<char, 1> buffer{'X'}; // Space only for the null terminator; 'X' is garbage the constructor clears
 
-  c_string_span_sink sink(buffer);
+  c_string_span_sink sink{span<char>(buffer)};
 
   EXPECT_EQ(sink.max_size(), 0);
   EXPECT_STREQ(sink.c_str(), ""); // Should have written \0 immediately
@@ -88,8 +87,8 @@ TEST(CStringSpanSinkTest, SingleByteSpanHandling) {
 }
 
 TEST(CStringSpanSinkTest, ResetBehavior) {
-  char buffer[10];
-  c_string_span_sink sink(buffer);
+  microfmt::array<char, 10> buffer{};
+  c_string_span_sink sink{span<char>(buffer)};
   auto s = sink.as_sink();
 
   s.write("data");
@@ -108,7 +107,7 @@ TEST(CStringSpanSinkTest, ResetBehavior) {
 
 #if RELOCO_HAS_STD_SPAN
 TEST(CStringSpanSinkTest, StdSpanConstructor) {
-  std::array<char, 8> buffer;
+  std::array<char, 8> buffer{};
   std::span<char, 8> std_buf(buffer);
 
   c_string_span_sink sink(std_buf);

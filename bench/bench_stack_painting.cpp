@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
 #include <cstdint>
-#include <cstring>
+#include <reloco/unique_ptr.hpp>
 #include <string_view>
 
 #include "microfmt/microfmt.hpp"
@@ -21,86 +21,65 @@ inline constexpr size_t ARENA_SIZE = 16384;
 #endif
 
 struct alignas(16) stack_arena {
-  uint8_t memory[ARENA_SIZE];
+  microfmt::array<uint8_t, ARENA_SIZE> memory{};
 };
 
-static stack_arena g_arena;
-
-[[gnu::always_inline]] inline uintptr_t get_sp() noexcept {
-#if defined(__x86_64__)
-  uintptr_t sp;
-  asm volatile("mov %%rsp, %0" : "=r"(sp));
-  return sp;
-#elif defined(__aarch64__)
-  uintptr_t sp;
-  asm volatile("mov %0, sp" : "=r"(sp));
-  return sp;
-#elif defined(__arm__) || defined(__thumb__)
-  uintptr_t sp;
-  asm volatile("mov %0, r13" : "=r"(sp));
-  return sp;
-#elif defined(__riscv)
-  uintptr_t sp;
-  asm volatile("mv %0, sp" : "=r"(sp));
-  return sp;
-#else
-  volatile uint8_t local = 0;
-  return reinterpret_cast<uintptr_t>(&local);
-#endif
-}
-
 inline void paint_arena(stack_arena &arena) noexcept {
-  std::memset(arena.memory, STACK_CANARY_BYTE, sizeof(arena.memory));
-}
-
-inline size_t measure_high_water_mark(const stack_arena &arena) noexcept {
-  const uint8_t *top = arena.memory + sizeof(arena.memory);
-  const uint8_t *ptr = arena.memory;
-
-  while (ptr < top && *ptr == STACK_CANARY_BYTE) {
-    ++ptr;
+  for (uint8_t &b : arena.memory) {
+    b = STACK_CANARY_BYTE;
   }
-
-  return static_cast<size_t>(top - ptr);
 }
 
+// The stack grows down from the arena's end: bytes still painted at the bottom were never touched.
+inline size_t measure_high_water_mark(const stack_arena &arena) noexcept {
+  size_t untouched = 0;
+  while (untouched < arena.memory.size() && arena.memory[untouched] == STACK_CANARY_BYTE) {
+    ++untouched;
+  }
+  return arena.memory.size() - untouched;
+}
+
+// Runs func with the stack pointer moved to the top of the arena. Unsafe: func must fit in the arena, and must
+// not unwind (it runs on a stack the unwinder does not know).
+RELOCO_UNSAFE("func runs on the arena as its stack: it must fit there and must not throw")
 NOINLINE void run_on_isolated_stack(stack_arena &arena, void (*func)()) noexcept {
   paint_arena(arena);
 
 #if defined(__x86_64__) || defined(__aarch64__) || defined(__arm__)
-  const uintptr_t new_sp = (reinterpret_cast<uintptr_t>(arena.memory + sizeof(arena.memory)) & ~uintptr_t{0xF});
+  const uintptr_t new_sp = (reinterpret_cast<uintptr_t>(arena.memory.data()) + arena.memory.size()) & ~uintptr_t{0xF};
 #endif
-
+  RELOCO_UNSAFE("switches to the arena's stack for the call and back, as this function's contract allows") {
 #if defined(__x86_64__)
-  asm volatile("mov %%rsp, %%r12\n\t"
-               "mov %0, %%rsp\n\t"
-               "call *%1\n\t"
-               "mov %%r12, %%rsp\n\t"
-               :
-               : "r"(new_sp), "r"(func)
-               : "r12", "memory");
+    asm volatile("mov %%rsp, %%r12\n\t"
+                 "mov %0, %%rsp\n\t"
+                 "call *%1\n\t"
+                 "mov %%r12, %%rsp\n\t"
+                 :
+                 : "r"(new_sp), "r"(func)
+                 : "r12", "memory");
 #elif defined(__aarch64__)
-  asm volatile("mov x19, sp\n\t"
-               "mov sp, %0\n\t"
-               "blr %1\n\t"
-               "mov sp, x19\n\t"
-               :
-               : "r"(new_sp), "r"(func)
-               : "x19", "memory");
+    asm volatile("mov x19, sp\n\t"
+                 "mov sp, %0\n\t"
+                 "blr %1\n\t"
+                 "mov sp, x19\n\t"
+                 :
+                 : "r"(new_sp), "r"(func)
+                 : "x19", "memory");
 #elif defined(__arm__)
-  asm volatile("mov r4, r13\n\t"
-               "mov r13, %0\n\t"
-               "blx %1\n\t"
-               "mov r13, r4\n\t"
-               :
-               : "r"(new_sp), "r"(func)
-               : "r4", "memory");
+    asm volatile("mov r4, r13\n\t"
+                 "mov r13, %0\n\t"
+                 "blx %1\n\t"
+                 "mov r13, r4\n\t"
+                 :
+                 : "r"(new_sp), "r"(func)
+                 : "r4", "memory");
 #else
-  volatile uint8_t stack_space[1024];
-  for (size_t i = 0; i < sizeof(stack_space); ++i)
-    stack_space[i] = STACK_CANARY_BYTE;
-  func();
+    volatile uint8_t stack_space[1024];
+    for (size_t i = 0; i < sizeof(stack_space); ++i)
+      stack_space[i] = STACK_CANARY_BYTE;
+    func();
 #endif
+  }
 }
 
 } // namespace bench::stack
@@ -111,7 +90,7 @@ NOINLINE void run_on_isolated_stack(stack_arena &arena, void (*func)()) noexcept
 
 template <typename T> [[gnu::always_inline]] inline void do_not_optimize(T const &val) noexcept {
 #if defined(__GNUC__) || defined(__clang__)
-  asm volatile("" : : "m"(val) : "memory");
+  RELOCO_UNSAFE("an empty asm: a compiler barrier that only reads val") { asm volatile("" : : "m"(val) : "memory"); }
 #else
   (void)val;
 #endif
@@ -130,7 +109,7 @@ NOINLINE void probe_microfmt_runtime_10_args() {
   std::string_view sv = "Active";
   bool b = true;
   uint64_t u64 = 0xDEADBEEFCAFEBABE;
-  void *ptr = (void *)0x20000000;
+  void *ptr = reinterpret_cast<void *>(uintptr_t{0x20000000});
   char c = 'X';
   uint32_t code = 404;
 
@@ -161,7 +140,7 @@ NOINLINE void probe_microfmt_compiled_10_args() {
   std::string_view sv = "Active";
   bool b = true;
   uint64_t u64 = 0xDEADBEEFCAFEBABE;
-  void *ptr = (void *)0x20000000;
+  void *ptr = reinterpret_cast<void *>(uintptr_t{0x20000000});
   char c = 'X';
   uint32_t code = 404;
 
@@ -188,7 +167,7 @@ NOINLINE void probe_microfmt_compiled_10_args() {
 // =============================================================================
 
 struct bench_case {
-  const char *name;
+  microfmt::string_view name;
   void (*fn)();
 };
 
@@ -197,22 +176,28 @@ int main() {
   microfmt::println(MICROFMT_STRING("   microfmt Runtime Stack High-Water Mark Benchmark (1-Byte Res)   "));
   microfmt::println(MICROFMT_STRING("==================================================================="));
 
-  bench::stack::run_on_isolated_stack(bench::stack::g_arena, probe_baseline);
-  size_t baseline_stack = bench::stack::measure_high_water_mark(bench::stack::g_arena);
+  // On the heap: the arena is the probes' stack, too large for this one.
+  auto arena = reloco::unique_ptr<bench::stack::stack_arena>::try_create().value();
+  RELOCO_UNSAFE("the probes use far less than the arena and do not throw") {
+    bench::stack::run_on_isolated_stack(*arena, probe_baseline);
+  }
+  size_t baseline_stack = bench::stack::measure_high_water_mark(*arena);
 
   microfmt::println(MICROFMT_STRING("Baseline Call Overhead: {} Bytes"), baseline_stack);
   microfmt::println(MICROFMT_STRING("-------------------------------------------------------------------"));
   microfmt::println(MICROFMT_STRING("{:<45} | {:>10} | {:>12}"), "Benchmark Probe", "Peak Stack", "Net Overhead");
   microfmt::println(MICROFMT_STRING("-------------------------------------------------------------------"));
 
-  bench_case cases[] = {
+  const microfmt::array<bench_case, 2> cases{{
       {"microfmt runtime vformat_to (10 args)", probe_microfmt_runtime_10_args},
       {"microfmt compiled MICROFMT_STRING (10 args)", probe_microfmt_compiled_10_args},
-  };
+  }};
 
   for (const auto &c : cases) {
-    bench::stack::run_on_isolated_stack(bench::stack::g_arena, c.fn);
-    size_t total_stack = bench::stack::measure_high_water_mark(bench::stack::g_arena);
+    RELOCO_UNSAFE("the probes use far less than the arena and do not throw") {
+      bench::stack::run_on_isolated_stack(*arena, c.fn);
+    }
+    size_t total_stack = bench::stack::measure_high_water_mark(*arena);
     size_t net_overhead = (total_stack >= baseline_stack) ? (total_stack - baseline_stack) : 0;
 
     microfmt::println(MICROFMT_STRING("{:<45} | {:>8} B | {:>10} B"), c.name, total_stack, net_overhead);

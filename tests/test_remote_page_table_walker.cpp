@@ -8,33 +8,30 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
 
 struct physical_space_tag {};
 
+// Physical memory seen at address `base` onward.
 struct physical_space_context {
   uintptr_t base;
-  const uint8_t *data;
-  size_t size;
+  microfmt::span<const uint8_t> data;
 };
 
 template <> struct microfmt::address_space_traits<physical_space_tag> {
   using context_type = physical_space_context;
 
-  static bool read_bytes(const context_type &context, uintptr_t address, microfmt::span<std::byte> destination) noexcept {
-    if (!destination.data())
-      return false;
+  static bool read_bytes(const context_type &context, uintptr_t address,
+                         microfmt::span<std::byte> destination) noexcept {
     if (address < context.base)
       return false;
     const uintptr_t offset = address - context.base;
-    if (offset > context.size || destination.size() > context.size - offset)
+    if (offset > context.data.size() || destination.size() > context.data.size() - offset)
       return false;
-    std::memcpy(destination.data(), context.data + offset, destination.size());
+    destination.copy_from(context.data.subspan(offset, destination.size()).as_bytes());
     return true;
   }
 
-  static bool read_string(const context_type &, uintptr_t, microfmt::span<char>, size_t &,
-                          bool &) noexcept {
+  static bool read_string(const context_type &, uintptr_t, microfmt::span<char>, size_t &, bool &) noexcept {
     return false;
   }
 };
@@ -45,7 +42,8 @@ struct test_layout_state {
   uintptr_t physical_mask;
 };
 
-bool describe_test_level(const void *, size_t level, microfmt::remote_page_table_level &description) noexcept {
+bool describe_test_level(const test_layout_state &, size_t level,
+                         microfmt::remote_page_table_level &description) noexcept {
   if (level == 0) {
     description = {14, 2, 8};
     return true;
@@ -57,11 +55,10 @@ bool describe_test_level(const void *, size_t level, microfmt::remote_page_table
   return false;
 }
 
-bool decode_test_entry(const void *opaque, size_t, uint64_t raw,
+bool decode_test_entry(const test_layout_state &state, size_t, uint64_t raw,
                        microfmt::remote_page_table_decoded_entry &entry) noexcept {
-  if (!opaque || (raw & 1U) == 0)
+  if ((raw & 1U) == 0)
     return true;
-  const auto &state = *static_cast<const test_layout_state *>(opaque);
   entry.output_address = static_cast<uintptr_t>(raw) & state.physical_mask;
   if ((raw & 2U) != 0) {
     entry.kind = microfmt::remote_page_table_entry_kind::leaf;
@@ -75,11 +72,18 @@ bool decode_test_entry(const void *opaque, size_t, uint64_t raw,
   return true;
 }
 
-void store_u64(uint8_t *memory, size_t offset, uint64_t value) { std::memcpy(memory + offset, &value, sizeof(value)); }
+// Stores @p value at @p offset of the fake physical memory (bounds-checked).
+void store_u64(microfmt::span<uint8_t> memory, size_t offset, uint64_t value) {
+  memory.subspan(offset, sizeof(value)).as_writable_bytes().copy_from(reloco::from_ref(value).as_bytes());
+}
+
+microfmt::remote_page_table_layout_ref test_layout(const test_layout_state &state RELOCO_LIFETIMEBOUND) {
+  return microfmt::remote_page_table_layout_ref::bind<&describe_test_level, &decode_test_entry>(2, state);
+}
 
 TEST(RemotePageTableWalker, WalksPhysicalTablesAndRecordsTrace) {
   constexpr uintptr_t physical_base = 0x1000;
-  uint8_t memory[0x3000]{};
+  microfmt::array<uint8_t, 0x3000> memory{};
   constexpr uintptr_t root = 0x1000;
   constexpr uintptr_t next = 0x2000;
   constexpr uintptr_t virtual_address = 0x6123;
@@ -88,14 +92,13 @@ TEST(RemotePageTableWalker, WalksPhysicalTablesAndRecordsTrace) {
   store_u64(memory, 8, next | 1U);
   store_u64(memory, 0x1000 + 16, physical_page | 1U | 2U | 4U | 8U);
 
-  const physical_space_context space_context{physical_base, memory, sizeof(memory)};
+  const physical_space_context space_context{physical_base, memory};
   const microfmt::address_space_ref physical_space(physical_space_tag{}, space_context);
   const test_layout_state layout_state{~uintptr_t{0xfff}};
-  const microfmt::remote_page_table_callbacks callbacks{2, describe_test_level, decode_test_entry};
-  const microfmt::remote_page_table_layout_ref layout(layout_state, callbacks);
+  const microfmt::remote_page_table_layout_ref layout = test_layout(layout_state);
   const microfmt::remote_page_table_walker walker(physical_space, layout);
-  microfmt::remote_page_table_walk_step steps[2]{};
-  microfmt::remote_page_table_walk_trace trace(steps);
+  microfmt::array<microfmt::remote_page_table_walk_step, 2> steps{};
+  microfmt::remote_page_table_walk_trace trace{microfmt::span<microfmt::remote_page_table_walk_step>(steps)};
 
   auto result = walker.walk(root, virtual_address, trace);
   ASSERT_TRUE(result);
@@ -115,16 +118,16 @@ TEST(RemotePageTableWalker, WalksPhysicalTablesAndRecordsTrace) {
 
 TEST(RemotePageTableWalker, KeepsBoundedTraceAndReportsInvalidEntries) {
   constexpr uintptr_t physical_base = 0x1000;
-  uint8_t memory[0x2000]{};
+  microfmt::array<uint8_t, 0x2000> memory{};
   store_u64(memory, 8, 0x2000 | 1U);
 
-  const physical_space_context space_context{physical_base, memory, sizeof(memory)};
+  const physical_space_context space_context{physical_base, memory};
   const microfmt::address_space_ref physical_space(physical_space_tag{}, space_context);
   const test_layout_state layout_state{~uintptr_t{0xfff}};
-  const microfmt::remote_page_table_layout_ref layout(layout_state, {2, describe_test_level, decode_test_entry});
+  const microfmt::remote_page_table_layout_ref layout = test_layout(layout_state);
   const microfmt::remote_page_table_walker walker(physical_space, layout);
-  microfmt::remote_page_table_walk_step steps[1]{};
-  microfmt::remote_page_table_walk_trace trace(steps);
+  microfmt::array<microfmt::remote_page_table_walk_step, 1> steps{};
+  microfmt::remote_page_table_walk_trace trace{microfmt::span<microfmt::remote_page_table_walk_step>(steps)};
 
   auto result = walker.walk(0x1000, 0x6123, trace);
   ASSERT_FALSE(result);
@@ -134,18 +137,18 @@ TEST(RemotePageTableWalker, KeepsBoundedTraceAndReportsInvalidEntries) {
 }
 
 TEST(RemotePageTableWalker, ReportsInvalidConfigurationAndReadFailures) {
-  microfmt::remote_page_table_walk_step steps[2]{};
-  microfmt::remote_page_table_walk_trace trace(steps);
+  microfmt::array<microfmt::remote_page_table_walk_step, 2> steps{};
+  microfmt::remote_page_table_walk_trace trace{microfmt::span<microfmt::remote_page_table_walk_step>(steps)};
   const microfmt::remote_page_table_walker empty({}, {});
   auto invalid_space = empty.walk(0x1000, 0, trace);
   ASSERT_FALSE(invalid_space);
   EXPECT_EQ(invalid_space.error(), microfmt::remote_page_table_walk_error::invalid_physical_space);
 
-  uint8_t memory[8]{};
-  const physical_space_context space_context{0x1000, memory, sizeof(memory)};
+  microfmt::array<uint8_t, 8> memory{};
+  const physical_space_context space_context{0x1000, memory};
   const microfmt::address_space_ref physical_space(physical_space_tag{}, space_context);
   const test_layout_state layout_state{~uintptr_t{0xfff}};
-  const microfmt::remote_page_table_layout_ref layout(layout_state, {2, describe_test_level, decode_test_entry});
+  const microfmt::remote_page_table_layout_ref layout = test_layout(layout_state);
   const microfmt::remote_page_table_walker walker(physical_space, layout);
   auto read_failure = walker.walk(0x2000, 0, trace);
   ASSERT_FALSE(read_failure);

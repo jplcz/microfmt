@@ -10,6 +10,8 @@ microfmt is being ported to reloco's Rust-style memory safety (checked by reloco
 - `fuzz/`: libFuzzer harnesses for runtime format strings, printf, `scan`, number parsing (against
   `std::from_chars`) and the lexer and expression parser; `scripts/run-fuzzers.sh`. See `docs/fuzzing.md`.
 - `make_remote_string32`/`make_remote_ref32` take a span as scratch, besides a C array.
+- `remote_page_table_layout_ref::bind<Describe, Decode>(levels, state)`: typed callbacks taking `const State &`.
+  The untyped `(state, callbacks)` constructor is now unsafe.
 
 ### Changed
 
@@ -75,6 +77,8 @@ microfmt is being ported to reloco's Rust-style memory safety (checked by reloco
   must be Sync (`extended_log_sink::unsynchronized` is the unsafe way around it), and `json_lines`/`cbor`
   `as_extended_sink()` is unsafe. Wait-channel members are `const`. The meta callback is a plain
   `log_meta (*)(const log_msg &)`, without the `void *` user pointer.
+- `once_flag`, `every_n_counter` and `rate_limiter` are const-shared (all-atomic, `&self` methods); the
+  `MICROFMT_LOGGER_LOG_ONCE`/`_EVERY_N`/`_RATE_LIMITED` macros keep a `static const` one per call site.
 - Breaking: a logger is Sync. Its level is atomic and `set_level` is `const`; `get_level` is no longer `constexpr`.
   `default_logger()` returns, and `set_default_logger` takes, `const logger *`; declare a shared logger `const`.
 - Breaking: `uart_sink`, `chunked_sink` and `itm_sink`'s custom-access constructor take `reloco::function_ref`

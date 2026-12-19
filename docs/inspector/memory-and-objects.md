@@ -182,22 +182,23 @@ See `examples/address_translator_demo.cpp` for a fixed mapping-table backend.
 
 `remote_page_table_walker` performs an architecture-neutral virtual-to-physical
 walk using an `address_space_ref` that reads **physical** memory. Architecture
-code supplies callbacks that describe each level and decode raw entries:
+code supplies callbacks that describe each level and decode raw entries. `bind`
+pairs them with the layout's state, which they take as `const State &`:
 
 ```cpp
-microfmt::remote_page_table_callbacks callbacks{
-    level_count,
-    describe_level,
-    decode_entry,
-};
-microfmt::remote_page_table_layout_ref layout(layout_state, callbacks);
+// bool describe_level(const my_layout &, size_t level, remote_page_table_level &) noexcept;
+// bool decode_entry(const my_layout &, size_t level, uint64_t raw, remote_page_table_decoded_entry &) noexcept;
+auto layout = microfmt::remote_page_table_layout_ref::bind<&describe_level, &decode_entry>(level_count, layout_state);
 microfmt::remote_page_table_walker walker(physical_space, layout);
 
-microfmt::remote_page_table_walk_step step_storage[4];
-microfmt::remote_page_table_walk_trace trace(step_storage);
+microfmt::array<microfmt::remote_page_table_walk_step, 4> step_storage{};
+microfmt::remote_page_table_walk_trace trace{microfmt::span<microfmt::remote_page_table_walk_step>(step_storage)};
 auto result = walker.walk(root_table_physical_address,
                           target_virtual_address, trace);
 ```
+
+The untyped constructor, `remote_page_table_layout_ref(state, remote_page_table_callbacks{...})`, whose callbacks
+get a `const void *`, is unsafe. A stateless layout takes the callbacks alone.
 
 `describe_level` supplies the virtual-address index shift and width plus the
 entry size. Entries are decoded as little-endian values; sizes of 1, 2, 4,

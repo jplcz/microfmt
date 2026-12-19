@@ -23,8 +23,8 @@ TEST(GdbClientProtocol, EncodesAndDecodesMemoryRead) {
   microfmt::gdb::client_request_encoder::encode(encoded.as_sink(), microfmt::gdb::packet_type::read_memory, request);
   EXPECT_EQ(encoded.view(), "m1234,20");
 
-  std::byte storage[32]{};
-  microfmt::scratch_allocator scratch(storage);
+  microfmt::array<std::byte, 32> storage{};
+  microfmt::scratch_allocator scratch{microfmt::span<std::byte>(storage)};
   microfmt::gdb::client_request_view decoded;
   const auto type = microfmt::gdb::client_request_decoder::decode(encoded.view(), scratch, decoded);
 
@@ -54,60 +54,60 @@ TEST(GdbClientProtocol, EncodesEachPacketWithItsOwnPrefix) {
 
 TEST(GdbClientProtocol, RoundTripsHexAndBinaryWrites) {
 
-  const uint8_t hex_data[]{0x00, 0x23, 0x7d};
+  const microfmt::array<uint8_t, 3> hex_data{0x00, 0x23, 0x7d};
   microfmt::gdb::client_request_view hex_request;
   hex_request.addr = 0x1000;
-  hex_request.length = sizeof(hex_data);
-  hex_request.data = hex_data;
+  hex_request.length = hex_data.size();
+  hex_request.data = microfmt::span<const uint8_t>(hex_data);
   microfmt::buffer_sink<64> hex_encoded;
 
   microfmt::gdb::client_request_encoder::encode(hex_encoded.as_sink(), microfmt::gdb::packet_type::write_memory_hex,
                                                 hex_request);
   EXPECT_EQ(hex_encoded.view(), "M1000,3:00237d");
 
-  std::byte hex_storage[16]{};
-  microfmt::scratch_allocator hex_scratch(hex_storage);
+  microfmt::array<std::byte, 16> hex_storage{};
+  microfmt::scratch_allocator hex_scratch{microfmt::span<std::byte>(hex_storage)};
   microfmt::gdb::client_request_view hex_decoded;
   EXPECT_EQ(microfmt::gdb::client_request_decoder::decode(hex_encoded.view(), hex_scratch, hex_decoded),
             microfmt::gdb::packet_type::write_memory_hex);
-  ASSERT_EQ(hex_decoded.data.size(), sizeof(hex_data));
-  for (std::size_t i = 0; i < sizeof(hex_data); ++i) {
+  ASSERT_EQ(hex_decoded.data.size(), hex_data.size());
+  for (std::size_t i = 0; i < hex_data.size(); ++i) {
     EXPECT_EQ(hex_decoded.data[i], hex_data[i]);
   }
 
-  const uint8_t binary_data[]{'A', '#', '$', '}', '*'};
+  const microfmt::array<uint8_t, 5> binary_data{'A', '#', '$', '}', '*'};
   microfmt::gdb::client_request_view binary_request;
   binary_request.addr = 0x2000;
-  binary_request.length = sizeof(binary_data);
-  binary_request.data = binary_data;
+  binary_request.length = binary_data.size();
+  binary_request.data = microfmt::span<const uint8_t>(binary_data);
   microfmt::buffer_sink<64> binary_encoded;
 
   microfmt::gdb::client_request_encoder::encode(binary_encoded.as_sink(),
                                                 microfmt::gdb::packet_type::write_memory_binary, binary_request);
 
-  std::byte binary_storage[16]{};
-  microfmt::scratch_allocator binary_scratch(binary_storage);
+  microfmt::array<std::byte, 16> binary_storage{};
+  microfmt::scratch_allocator binary_scratch{microfmt::span<std::byte>(binary_storage)};
   microfmt::gdb::client_request_view binary_decoded;
   EXPECT_EQ(microfmt::gdb::client_request_decoder::decode(binary_encoded.view(), binary_scratch, binary_decoded),
             microfmt::gdb::packet_type::write_memory_binary);
-  ASSERT_EQ(binary_decoded.data.size(), sizeof(binary_data));
-  for (std::size_t i = 0; i < sizeof(binary_data); ++i) {
+  ASSERT_EQ(binary_decoded.data.size(), binary_data.size());
+  for (std::size_t i = 0; i < binary_data.size(); ++i) {
     EXPECT_EQ(binary_decoded.data[i], binary_data[i]);
   }
 }
 
 TEST(GdbClientProtocol, DecodesSearchRegisterAndThreadRequests) {
-  const uint8_t pattern[]{0xde, 0xad};
+  const microfmt::array<uint8_t, 2> pattern{0xde, 0xad};
   microfmt::gdb::client_request_view search;
   search.addr = 0x4000;
   search.length = 0x40;
-  search.data = pattern;
+  search.data = microfmt::span<const uint8_t>(pattern);
   microfmt::buffer_sink<64> encoded;
   microfmt::gdb::client_request_encoder::encode(encoded.as_sink(), microfmt::gdb::packet_type::search_memory, search);
   EXPECT_EQ(encoded.view(), "qSearch:memory:4000;40;dead");
 
-  std::byte storage[16]{};
-  microfmt::scratch_allocator scratch(storage);
+  microfmt::array<std::byte, 16> storage{};
+  microfmt::scratch_allocator scratch{microfmt::span<std::byte>(storage)};
   microfmt::gdb::client_request_view decoded;
   EXPECT_EQ(microfmt::gdb::client_request_decoder::decode(encoded.view(), scratch, decoded),
             microfmt::gdb::packet_type::search_memory);
@@ -129,8 +129,8 @@ TEST(GdbClientProtocol, DecodesSearchRegisterAndThreadRequests) {
 }
 
 TEST(GdbClientProtocol, ReportsUnknownAndScratchExhaustion) {
-  std::byte storage[1]{};
-  microfmt::scratch_allocator scratch(storage);
+  microfmt::array<std::byte, 1> storage{};
+  microfmt::scratch_allocator scratch{microfmt::span<std::byte>(storage)};
   microfmt::gdb::client_request_view decoded;
 
   EXPECT_EQ(microfmt::gdb::client_request_decoder::decode("not-a-packet", scratch, decoded),
@@ -164,9 +164,9 @@ TEST(GdbServerProtocol, EncodesAndClassifiesResponses) {
 }
 
 TEST(GdbServerProtocol, EncodesListsConsoleOutputAndHexData) {
-  const uint64_t thread_ids[]{1, 0x2a, 0xff};
+  const microfmt::array<uint64_t, 3> thread_ids{1, 0x2a, 0xff};
   microfmt::gdb::server_response_view response;
-  response.thread_ids = thread_ids;
+  response.thread_ids = microfmt::span<const uint64_t>(thread_ids);
   microfmt::buffer_sink<32> encoded;
   microfmt::gdb::server_response_encoder::encode(encoded.as_sink(), microfmt::gdb::server_response_type::thread_list,
                                                  response);
@@ -183,8 +183,8 @@ TEST(GdbServerProtocol, EncodesListsConsoleOutputAndHexData) {
                                                  response);
   EXPECT_EQ(encoded.view(), "O4869");
 
-  std::byte storage[8]{};
-  microfmt::scratch_allocator scratch(storage);
+  microfmt::array<std::byte, 8> storage{};
+  microfmt::scratch_allocator scratch{microfmt::span<std::byte>(storage)};
   const auto bytes = microfmt::gdb::server_response_decoder::decode_hex_data("4869", scratch);
   ASSERT_EQ(bytes.size(), 2U);
   EXPECT_EQ(bytes[0], static_cast<uint8_t>('H'));
@@ -192,8 +192,8 @@ TEST(GdbServerProtocol, EncodesListsConsoleOutputAndHexData) {
 }
 
 TEST(GdbStreamProtocol, FramesAndDecodesPayload) {
-  char frame_storage[5]{};
-  microfmt::gdb::gdb_packet_writer writer(frame_storage);
+  microfmt::array<char, 5> frame_storage{};
+  microfmt::gdb::gdb_packet_writer writer{microfmt::span<char>(frame_storage)};
   writer.as_sink().write("g");
 
   const auto frame = writer.finalize();
@@ -201,8 +201,8 @@ TEST(GdbStreamProtocol, FramesAndDecodesPayload) {
   EXPECT_TRUE(writer.is_finalized());
   EXPECT_EQ(writer.finalize(), frame);
 
-  char payload_storage[8]{};
-  microfmt::gdb::gdb_streaming_decoder decoder(payload_storage);
+  microfmt::array<char, 8> payload_storage{};
+  microfmt::gdb::gdb_streaming_decoder decoder{microfmt::span<char>(payload_storage)};
   auto status = microfmt::gdb::gdb_streaming_decoder::status::in_progress;
   for (char c : frame) {
     status = decoder.feed(c);
@@ -213,8 +213,8 @@ TEST(GdbStreamProtocol, FramesAndDecodesPayload) {
 }
 
 TEST(GdbStreamProtocol, RejectsBadChecksumsAndOverflow) {
-  char payload_storage[2]{};
-  microfmt::gdb::gdb_streaming_decoder decoder(payload_storage);
+  microfmt::array<char, 2> payload_storage{};
+  microfmt::gdb::gdb_streaming_decoder decoder{microfmt::span<char>(payload_storage)};
   auto status = microfmt::gdb::gdb_streaming_decoder::status::in_progress;
   for (char c : microfmt::string_view("$g#00")) {
     status = decoder.feed(c);

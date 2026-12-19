@@ -66,12 +66,14 @@ struct fake_system {
 
 template <std::size_t PathCapacity> using fake_rotating_sink = microfmt::basic_rotating_file_sink<fake_system, PathCapacity>;
 
-std::string datagram;
-bool send_ok = true;
+// The fake transport is a plain function, as the system call it stands for, so what it receives goes to a
+// per-thread record (Rust: thread_local!): each test reads only what its own thread sent.
+thread_local std::string datagram;
+thread_local bool send_ok = true;
 
 #if RELOCO_HAS_POSIX_FD
 reloco::result<void> capture_datagram(reloco::c_fd, microfmt::string_view d) noexcept {
-  datagram.assign(d.data(), d.size());
+  datagram.assign(d.to_std());
   if (!send_ok) {
     return reloco::unexpected(reloco::error::io_error);
   }
@@ -88,7 +90,7 @@ reloco::c_fd fake_socket() {
 TEST(AsyncQueueSinkTest, DrainsInOrderAcrossWraparound) {
   microfmt::async_queue_sink<8> queue;
   std::string out;
-  auto append = [&out](microfmt::string_view sv) noexcept { out.append(sv.data(), sv.size()); };
+  auto append = [&out](microfmt::string_view sv) noexcept { out.append(sv.to_std()); };
   microfmt::callback_sink drain_to(append);
 
   queue.write("abcdef");
@@ -106,7 +108,7 @@ TEST(AsyncQueueSinkTest, KeepsOldestAndCountsDroppedWhenFull) {
   EXPECT_EQ(queue.dropped_bytes(), 2U);
 
   std::string out;
-  auto append = [&out](microfmt::string_view sv) noexcept { out.append(sv.data(), sv.size()); };
+  auto append = [&out](microfmt::string_view sv) noexcept { out.append(sv.to_std()); };
   microfmt::callback_sink drain_to(append);
   queue.drain(drain_to.as_sink());
   EXPECT_EQ(out, "abcd");
@@ -143,7 +145,7 @@ TEST(JournaldNativeSinkTest, TruncatesLongMessageAndCountsSendFailure) {
   output.log(microfmt::log::log_msg{.lvl = microfmt::log::level::warn, .payload = payload});
 
   EXPECT_EQ(datagram.size(), 64U);
-  EXPECT_EQ(datagram.back(), '\n');
+  EXPECT_EQ(datagram.at(datagram.size() - 1), '\n');
   EXPECT_EQ(journal.dropped_records(), 1U);
   send_ok = true;
 }

@@ -18,7 +18,7 @@ namespace {
 int marker_function() { return 42; }
 
 microfmt::elf_image_enumerator_ref enumerator_ref() {
-  static microfmt::elf_image_enumerator<microfmt::dl_elf_enumerator_tag> enumerator(
+  static const microfmt::elf_image_enumerator<microfmt::dl_elf_enumerator_tag> enumerator(
       microfmt::dl_elf_enumerator_context{});
   return enumerator.ref();
 }
@@ -42,7 +42,7 @@ TEST(DlElfEnumerator, EnumeratedImagesHaveNonEmptyBoundsWhenNamed) {
 
   bool found_main_executable = false;
   for (size_t i = 0; i < count; ++i) {
-    const auto &image = images[i];
+    const auto &image = images.at(i);
     // Every image should have a well-formed (possibly zero-sized only for
     // pathological cases) load_base; the main executable and shared objects
     // enumerated by dl_iterate_phdr should have a positive image_size.
@@ -100,12 +100,12 @@ TEST(DlElfEnumerator, FindByPcAgreesWithEnumerate) {
 
   bool matched = false;
   for (size_t i = 0; i < count; ++i) {
-    if (images[i].load_base == found.load_base) {
-      EXPECT_EQ(images[i].image_size, found.image_size);
-      EXPECT_EQ(images[i].exidx_start, found.exidx_start);
-      EXPECT_EQ(images[i].exidx_end, found.exidx_end);
-      EXPECT_EQ(images[i].debug_frame_start, found.debug_frame_start);
-      EXPECT_EQ(images[i].debug_frame_end, found.debug_frame_end);
+    if (images.at(i).load_base == found.load_base) {
+      EXPECT_EQ(images.at(i).image_size, found.image_size);
+      EXPECT_EQ(images.at(i).exidx_start, found.exidx_start);
+      EXPECT_EQ(images.at(i).exidx_end, found.exidx_end);
+      EXPECT_EQ(images.at(i).debug_frame_start, found.debug_frame_start);
+      EXPECT_EQ(images.at(i).debug_frame_end, found.debug_frame_end);
       matched = true;
       break;
     }
@@ -125,7 +125,7 @@ TEST(DlElfEnumerator, ExidxBoundsAreWellFormedWhenPresent) {
   ASSERT_TRUE(ref.enumerate(microfmt::span<microfmt::elf_image_info>(images.data(), images.size()), count));
 
   for (size_t i = 0; i < count; ++i) {
-    const auto &image = images[i];
+    const auto &image = images.at(i);
     if (image.has_exidx()) {
       EXPECT_GT(image.exidx_end, image.exidx_start);
     } else {
@@ -153,8 +153,10 @@ TEST(DlElfEnumerator, FindByPcPopulatesEhFrameBackedDebugFrame) {
 
   uint32_t length = 0;
   uint32_t cie_id = 0;
-  std::memcpy(&length, reinterpret_cast<const void *>(info.debug_frame_start), sizeof(length));
-  std::memcpy(&cie_id, reinterpret_cast<const void *>(info.debug_frame_start + 4), sizeof(cie_id));
+  RELOCO_UNSAFE("debug_frame_start is the loaded .eh_frame of this binary, which starts with a CIE header") {
+    std::memcpy(&length, reinterpret_cast<const void *>(info.debug_frame_start), sizeof(length));
+    std::memcpy(&cie_id, reinterpret_cast<const void *>(info.debug_frame_start + 4), sizeof(cie_id));
+  }
   EXPECT_GT(length, 0u);
   EXPECT_EQ(cie_id, 0u); // The first .eh_frame record is always a CIE.
 }

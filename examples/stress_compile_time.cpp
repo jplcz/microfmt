@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
 #include <array>
+#include <atomic>
 #include <cassert>
 #include <cstdint>
 #include <cstdio>
@@ -36,8 +37,9 @@ template <> struct microfmt::formatter<SensorReading> {
 // Stress Test Harness Helpers
 // ============================================================================
 
-static size_t g_tests_passed = 0;
-static size_t g_tests_failed = 0;
+// Atomic, so a shared global is sound (Rust: `static PASSED: AtomicUsize`).
+static std::atomic<size_t> g_tests_passed{0};
+static std::atomic<size_t> g_tests_failed{0};
 
 template <size_t N>
 void assert_sink_eq(const microfmt::buffer_sink<N> &buf, microfmt::string_view expected, const char *test_name) {
@@ -139,8 +141,8 @@ void test_stress_sink_backends() {
 
   // Fixed memory span sink
   {
-    char raw_buf[64] = {};
-    microfmt::span_sink ssink(raw_buf);
+    microfmt::array<char, 64> raw_buf{};
+    microfmt::span_sink ssink{microfmt::span<char>(raw_buf)};
     microfmt::format_to(ssink.as_sink(), MICROFMT_STRING("Span [{}:{}]"), "IP", 8080);
     if (ssink.view() == "Span [IP:8080]") {
       microfmt::println(MICROFMT_STRING("  [PASS] span_sink unrolled format"));
@@ -152,7 +154,7 @@ void test_stress_sink_backends() {
   }
 
   // Iterator sink (writing into raw pointer)
-  {
+  RELOCO_UNSAFE("formats through a raw char pointer into a buffer large enough for the text and its terminator") {
     char raw_array[32] = {};
     char *end_ptr = microfmt::format_to(raw_array, MICROFMT_STRING("Iter: 0x{:X}"), 0xCAFE);
     *end_ptr = '\0';
@@ -168,7 +170,8 @@ void test_stress_sink_backends() {
 
   // Direct file sink output
   {
-    microfmt::println(microfmt::c_file::out(), MICROFMT_STRING("  [INFO] Verifying direct c_file print to stdout: value={}"), 12345);
+    microfmt::println(microfmt::c_file::out(),
+                      MICROFMT_STRING("  [INFO] Verifying direct c_file print to stdout: value={}"), 12345);
   }
 }
 
@@ -209,8 +212,8 @@ int main() {
   test_stress_throughput();
 
   microfmt::println(MICROFMT_STRING("\n=================================================="));
-  microfmt::println(MICROFMT_STRING("Summary: {} Passed, {} Failed"), g_tests_passed, g_tests_failed);
+  microfmt::println(MICROFMT_STRING("Summary: {} Passed, {} Failed"), g_tests_passed.load(), g_tests_failed.load());
   microfmt::println(MICROFMT_STRING("=================================================="));
 
-  return (g_tests_failed == 0) ? 0 : 1;
+  return (g_tests_failed.load() == 0) ? 0 : 1;
 }

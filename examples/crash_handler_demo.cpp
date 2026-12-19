@@ -55,41 +55,46 @@ namespace arch_dwarf = microfmt::dwarf::riscv;
 namespace {
 
 void crash_handler(int sig, siginfo_t *info, void *ucontext_raw) noexcept {
-  ucontext_t uctx = *static_cast<ucontext_t *>(ucontext_raw);
+  // A signal handler: what it is given and what it reads are raw, so the whole handler is unsafe code.
+  RELOCO_UNSAFE("the kernel passes a valid siginfo and ucontext to an SA_SIGINFO handler; the local space reads "
+                "this process's own memory, which the registers point into") {
+    ucontext_t uctx = *static_cast<ucontext_t *>(ucontext_raw);
 
-  // Raw write(2) via fd_sink: no stdio buffering, locking, or allocation.
-  auto out = microfmt::fd_sink(microfmt::c_fd::err());
+    // Raw write(2) via fd_sink: no stdio buffering, locking, or allocation.
+    auto out = microfmt::fd_sink(microfmt::c_fd::err());
 
-  microfmt::println(out, "");
-  microfmt::println(out, "================ CRASH DETECTED ================");
-  microfmt::println(out, "Signal      : {} ({})", sig, sig == SIGSEGV ? "SIGSEGV" : sig == SIGBUS ? "SIGBUS" : "?");
-  microfmt::println(out, "Fault Addr  : {:#x}", reinterpret_cast<uintptr_t>(info->si_addr));
-
-  // Build a read-only register context over the delivered ucontext_t.
-  const microfmt::address_space_ref space(microfmt::local_space_tag{});
-  std::byte reg_scratch[16];
-  auto reg_ctx = microfmt::make_mutable_ucontext_register_context_ref(uctx, space, reg_scratch);
-
-  microfmt::println(out, "");
-  microfmt::println(out, "-- Registers --");
-  microfmt::println(out, "{}", microfmt::register_context_view<arch_abi_traits>(reg_ctx));
-
-  // Resolve the faulting PC to a module/symbol via dladdr.
-  uint64_t pc_val = 0;
-  if (reg_ctx.read(arch_dwarf::pc, pc_val)) {
-    auto resolver = microfmt::symbol_resolver_ref::make<microfmt::dl_symbol_resolver_tag>();
-    char sym_scratch[256];
-    microfmt::symbol_resolution_cell sym_ctx{microfmt::symbol_resolution_context(sym_scratch)};
     microfmt::println(out, "");
-    microfmt::println(out, "Faulting PC : {:#x} ({:#})", pc_val,
-                      microfmt::make_remote_symbol(static_cast<uintptr_t>(pc_val), resolver, sym_ctx));
+    microfmt::println(out, "================ CRASH DETECTED ================");
+    microfmt::println(out, "Signal      : {} ({})", sig, sig == SIGSEGV ? "SIGSEGV" : sig == SIGBUS ? "SIGBUS" : "?");
+    microfmt::println(out, "Fault Addr  : {:#x}", reinterpret_cast<uintptr_t>(info->si_addr));
+
+    // Build a read-only register context over the delivered ucontext_t.
+    const microfmt::address_space_ref space(microfmt::local_space_tag{});
+    microfmt::array<std::byte, 16> reg_scratch{};
+    auto reg_ctx =
+        microfmt::make_mutable_ucontext_register_context_ref(uctx, space, microfmt::span<std::byte>(reg_scratch));
+
+    microfmt::println(out, "");
+    microfmt::println(out, "-- Registers --");
+    microfmt::println(out, "{}", microfmt::register_context_view<arch_abi_traits>(reg_ctx));
+
+    // Resolve the faulting PC to a module/symbol via dladdr.
+    uint64_t pc_val = 0;
+    if (reg_ctx.read(arch_dwarf::pc, pc_val)) {
+      auto resolver = microfmt::symbol_resolver_ref::make<microfmt::dl_symbol_resolver_tag>();
+      microfmt::array<char, 256> sym_scratch{};
+      microfmt::symbol_resolution_cell sym_ctx{microfmt::symbol_resolution_context(microfmt::span<char>(sym_scratch))};
+      microfmt::println(out, "");
+      microfmt::println(out, "Faulting PC : {:#x} ({:#})", pc_val,
+                        microfmt::make_remote_symbol(static_cast<uintptr_t>(pc_val), resolver, sym_ctx));
+    }
+
+    microfmt::println(out, "==================================================");
+
+    // Terminate immediately; the process state after a real fault is not
+    // safe to resume from and we must not return from this handler.
+    _exit(1);
   }
-
-  microfmt::println(out, "==================================================");
-
-  // Terminate immediately; the process state after a real fault is not
-  // safe to resume from and we must not return from this handler.
-  _exit(1);
 }
 
 } // namespace
@@ -105,23 +110,29 @@ void crash_handler(int sig, siginfo_t *info, void *ucontext_raw) noexcept {
 // silence the (correct) warning instead of hiding the crash.
 #pragma GCC diagnostic ignored "-Warray-bounds"
 #endif
+// Unsafe: it dereferences bad_ptr, which here deliberately points nowhere, to fault.
+RELOCO_UNSAFE("bad_ptr is dereferenced: the caller wants the fault it causes")
 int crash_intentionally(int depth, volatile int *bad_ptr) {
-  if (depth > 0)
-    return crash_intentionally(depth - 1, bad_ptr) + 1;
-  // Dereferencing a wild pointer triggers a real SIGSEGV, caught below.
-  return *bad_ptr;
+  RELOCO_UNSAFE("this function is itself unsafe, with the same contract") {
+    if (depth > 0)
+      return crash_intentionally(depth - 1, bad_ptr) + 1;
+    // Dereferencing a wild pointer triggers a real SIGSEGV, caught below.
+    return *bad_ptr;
+  }
 }
 #if defined(__GNUC__) && !defined(__clang__)
 #pragma GCC diagnostic pop
 #endif
 
 int main() {
-  struct sigaction sa{};
-  sa.sa_sigaction = crash_handler;
-  sa.sa_flags = SA_SIGINFO;
-  sigemptyset(&sa.sa_mask);
-  sigaction(SIGSEGV, &sa, nullptr);
-  sigaction(SIGBUS, &sa, nullptr);
+  RELOCO_UNSAFE("installs the handler through the C signal API, with a fully initialized sigaction") {
+    struct sigaction sa{};
+    sa.sa_sigaction = crash_handler;
+    sa.sa_flags = SA_SIGINFO;
+    sigemptyset(&sa.sa_mask);
+    sigaction(SIGSEGV, &sa, nullptr);
+    sigaction(SIGBUS, &sa, nullptr);
+  }
 
   microfmt::println("=========================================================="
                     "======================");
@@ -133,11 +144,14 @@ int main() {
   // The handler below terminates via _exit(), which skips libc's normal
   // flush-on-exit; flush stdout here (regular, non-signal-handler code) so
   // this banner isn't lost.
-  std::fflush(stdout);
+  (void)microfmt::c_file::out().flush();
 
   // NOLINTNEXTLINE(performance-no-int-to-ptr)
   auto *wild_ptr = reinterpret_cast<volatile int *>(static_cast<uintptr_t>(0x10));
-  int result = crash_intentionally(3, wild_ptr);
+  int result = 0;
+  RELOCO_UNSAFE("the demo's point: the wild pointer faults, and the handler exits") {
+    result = crash_intentionally(3, wild_ptr);
+  }
 
   // Unreachable: crash_handler() always calls _exit() before we get here.
   microfmt::println("Unexpectedly survived the fault (result={})", result);

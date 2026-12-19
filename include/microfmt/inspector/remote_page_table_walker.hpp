@@ -73,7 +73,28 @@ public:
   constexpr explicit remote_page_table_layout_ref(remote_page_table_callbacks callbacks) noexcept
       : callbacks_(callbacks) {}
 
+  /**
+   * @brief Binds @p state to callbacks that read it as a `State`: `Describe(const State &, size_t level,
+   * remote_page_table_level &)` and `Decode(const State &, size_t level, uint64_t raw, remote_page_table_decoded_entry
+   * &)`, both `noexcept` and returning `bool`. The safe way to give a layout its state.
+   */
+  template <auto Describe, auto Decode, typename State>
+  [[nodiscard]] static constexpr remote_page_table_layout_ref bind(size_t level_count,
+                                                                   const State &state RELOCO_LIFETIMEBOUND) noexcept {
+    static_assert(
+        std::is_nothrow_invocable_r_v<bool, decltype(Describe), const State &, size_t, remote_page_table_level &>,
+        "Describe must be bool(const State &, size_t, remote_page_table_level &) noexcept");
+    static_assert(std::is_nothrow_invocable_r_v<bool, decltype(Decode), const State &, size_t, uint64_t,
+                                                remote_page_table_decoded_entry &>,
+                  "Decode must be bool(const State &, size_t, uint64_t, remote_page_table_decoded_entry &) noexcept");
+    return remote_page_table_layout_ref(
+        bound{}, &state,
+        remote_page_table_callbacks{level_count, &describe_as<State, Describe>, &decode_as<State, Decode>});
+  }
+
+  /** @brief Binds @p state to untyped callbacks. Unsafe: they must read the `const void *` they get as a `State`. */
   template <typename State>
+  RELOCO_UNSAFE("the callbacks read the state they are given as a State")
   constexpr remote_page_table_layout_ref(const State &state RELOCO_LIFETIMEBOUND,
                                          remote_page_table_callbacks callbacks) noexcept
       : state_(&state), callbacks_(callbacks) {}
@@ -96,6 +117,28 @@ public:
   }
 
 private:
+  struct bound {};
+  constexpr remote_page_table_layout_ref(bound, const void *state RELOCO_LIFETIMEBOUND,
+                                         remote_page_table_callbacks callbacks) noexcept
+      : state_(state), callbacks_(callbacks) {}
+
+  // The state bind() stored next to these entries: they run only on it.
+  template <typename State>
+  [[nodiscard]] static const State &state_as(const void *state RELOCO_LIFETIMEBOUND) noexcept {
+    RELOCO_UNSAFE("bind() pairs these entries only with a State, which the layout keeps borrowed") {
+      return *static_cast<const State *>(state);
+    }
+  }
+  template <typename State, auto Describe>
+  static bool describe_as(const void *state, size_t level, remote_page_table_level &description) noexcept {
+    return Describe(state_as<State>(state), level, description);
+  }
+  template <typename State, auto Decode>
+  static bool decode_as(const void *state, size_t level, uint64_t raw,
+                        remote_page_table_decoded_entry &entry) noexcept {
+    return Decode(state_as<State>(state), level, raw, entry);
+  }
+
   value_ptr<const void> state_{};
   remote_page_table_callbacks callbacks_{};
 };
@@ -234,7 +277,8 @@ public:
       const uintptr_t entry_address = table_address + entry_offset;
 
       array<std::byte, 8> entry_bytes{};
-      const auto read_result = physical_space_.read_bytes(entry_address, entry_bytes.as_span().first(description.entry_size));
+      const auto read_result =
+          physical_space_.read_bytes(entry_address, entry_bytes.as_span().first(description.entry_size));
       if (!read_result)
         return reloco::unexpected(remote_page_table_walk_error::read_failed);
 

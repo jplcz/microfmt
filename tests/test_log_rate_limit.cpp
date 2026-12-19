@@ -9,13 +9,16 @@
 
 #include <atomic>
 #include <cstdint>
+#include <reloco/scope.hpp>
 #include <string>
-#include <thread>
+#include <utility>
 #include <vector>
 
 namespace {
 
-std::vector<std::string> captured;
+// The capture backend is stateless (a plain function), so what it receives goes to a per-thread record
+// (Rust: thread_local!): each test reads only what its own thread logged.
+thread_local std::vector<std::string> captured;
 
 struct capture_tag {};
 
@@ -25,7 +28,7 @@ namespace microfmt::log {
 template <> struct log_sink_traits<capture_tag> {
   using context_type = void;
 
-  static void log(const log_msg &msg) noexcept { captured.emplace_back(msg.payload.data(), msg.payload.size()); }
+  static void log(const log_msg &msg) noexcept { captured.emplace_back(msg.payload.to_std()); }
 };
 } // namespace microfmt::log
 
@@ -50,7 +53,7 @@ TEST(LogRateLimitTest, OnceLogsOnlyTheFirstCall) {
     log_once(log, i);
   }
   ASSERT_EQ(captured.size(), 1U);
-  EXPECT_EQ(captured[0], "once 0");
+  EXPECT_EQ(captured.at(0), "once 0");
 }
 
 TEST(LogRateLimitTest, EveryNLogsFirstAndEveryNth) {
@@ -116,19 +119,21 @@ TEST(LogRateLimitTest, LimiterZeroBurstAndZeroPeriod) {
 TEST(LogRateLimitTest, LimiterNeverExceedsBurstAcrossThreads) {
   microfmt::log::rate_limiter rl;
   std::atomic<int> allowed{0};
-  std::vector<std::thread> threads;
-  for (int t = 0; t < 8; ++t) {
-    threads.emplace_back([&rl, &allowed] {
-      for (int i = 0; i < 1000; ++i) {
-        if (rl.try_acquire(1'000'000, 10, 1'000'000'000'000ULL).allowed) {
-          allowed.fetch_add(1, std::memory_order_relaxed);
+  auto threads_scope = reloco::scope([&](reloco::thread_scope &s) noexcept {
+    std::vector<reloco::scoped_join_handle<void>> threads; // a dropped handle joins: keep them to run together
+    for (int t = 0; t < 8; ++t) {
+      auto h = s.spawn([&rl, &allowed]() noexcept {
+        for (int i = 0; i < 1000; ++i) {
+          if (rl.try_acquire(1'000'000, 10, 1'000'000'000'000ULL).allowed) {
+            allowed.fetch_add(1, std::memory_order_relaxed);
+          }
         }
-      }
-    });
-  }
-  for (auto &t : threads) {
-    t.join();
-  }
+      });
+      ASSERT_TRUE(h.has_value());
+      threads.push_back(std::move(*h));
+    }
+  });
+  ASSERT_TRUE(threads_scope.has_value());
   EXPECT_LE(allowed.load(), 10);
   EXPECT_GE(allowed.load(), 1);
 }

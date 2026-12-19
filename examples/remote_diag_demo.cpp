@@ -19,49 +19,39 @@ int main() { return 0; }
 
 struct kernel_space_tag {};
 
+// The kernel's RAM; a kernel address is kKernelVBase plus an offset into it.
 struct kernel_memory_ctx {
-  uintptr_t ram_base;
-  size_t ram_size;
+  microfmt::span<const uint8_t> ram;
 };
 
 template <> struct microfmt::address_space_traits<kernel_space_tag> {
   using context_type = kernel_memory_ctx;
 
-  static bool read_bytes(const context_type &context, uintptr_t addr, microfmt::span<std::byte> dest) noexcept {
-    // Virtual kernel window: [0xffff800000000000 .. +ram_size]
-    constexpr uintptr_t kKernelVBase = 0xffff'8000'0000'0000ULL;
+  static constexpr uintptr_t kKernelVBase = 0xffff'8000'0000'0000ULL; // the RAM's virtual window
 
-    if (addr < kKernelVBase || (addr + dest.size()) > (kKernelVBase + context.ram_size)) {
+  static bool read_bytes(const context_type &context, uintptr_t addr, microfmt::span<std::byte> dest) noexcept {
+    if (addr < kKernelVBase || addr - kKernelVBase > context.ram.size() ||
+        dest.size() > context.ram.size() - (addr - kKernelVBase)) {
       return false; // Fault outside valid mapped RAM
     }
-
-    uintptr_t offset = addr - kKernelVBase;
-    std::memcpy(dest.data(), reinterpret_cast<const void *>(context.ram_base + offset), dest.size());
+    dest.copy_from(context.ram.subspan(addr - kKernelVBase, dest.size()).as_bytes());
     return true;
   }
 
-  static bool read_string(const context_type &context, uintptr_t addr, microfmt::span<char> dest,
-                          size_t &out_len, bool &null_term) noexcept {
-    constexpr uintptr_t kKernelVBase = 0xffff'8000'0000'0000ULL;
-
-    if (addr < kKernelVBase || addr >= (kKernelVBase + context.ram_size)) {
+  static bool read_string(const context_type &context, uintptr_t addr, microfmt::span<char> dest, size_t &out_len,
+                          bool &null_term) noexcept {
+    if (addr < kKernelVBase || addr - kKernelVBase >= context.ram.size()) {
       return false;
     }
-
-    uintptr_t offset = addr - kKernelVBase;
-    const auto *src = reinterpret_cast<const char *>(context.ram_base + offset);
-    size_t avail = context.ram_size - offset;
-    size_t limit = (dest.size() < avail) ? dest.size() : avail;
-
-    size_t i = 0;
-    while (i < limit) {
-      dest.data()[i] = src[i];
-      if (dest.data()[i] == '\0') {
+    const microfmt::span<const uint8_t> src = context.ram.subspan(addr - kKernelVBase);
+    const size_t limit = dest.size() < src.size() ? dest.size() : src.size();
+    for (size_t i = 0; i < limit; ++i) {
+      dest[i] = static_cast<char>(src[i]);
+      if (dest[i] == '\0') {
         out_len = i;
         null_term = true;
         return true;
       }
-      ++i;
     }
     out_len = limit;
     null_term = false;
@@ -121,35 +111,37 @@ template <> struct microfmt::formatter<FileOperations> {
 // ============================================================================
 
 int main() {
-  alignas(16) uint8_t simulated_kernel_ram[4096];
-  std::memset(simulated_kernel_ram, 0, sizeof(simulated_kernel_ram));
+  alignas(16) microfmt::array<uint8_t, 4096> simulated_kernel_ram{};
 
   // Base setup: kernel RAM maps [0xffff800000000000 .. +4096]
   constexpr uintptr_t kVBase = 0xffff'8000'0000'0000ULL;
 
   // Place valid FileOperations struct at kVBase + 0x200
-  auto *fops = static_cast<FileOperations *>(static_cast<void *>(&simulated_kernel_ram[0x200]));
-  fops->read_fn = 0;                  // null
-  fops->write_fn = kVBase + 0x1000;   // points to kernel::fs::ext4_write
-  fops->release_fn = kVBase + 0x1024; // inside ext4_write+0x24
+  FileOperations fops{};
+  fops.read_fn = 0;                  // null
+  fops.write_fn = kVBase + 0x1000;   // points to kernel::fs::ext4_write
+  fops.release_fn = kVBase + 0x1024; // inside ext4_write+0x24
+  microfmt::span<uint8_t>(simulated_kernel_ram)
+      .subspan(0x200, sizeof(fops))
+      .as_writable_bytes()
+      .copy_from(reloco::from_ref(fops).as_bytes());
 
-  kernel_memory_ctx mem_ctx{.ram_base = reinterpret_cast<uintptr_t>(simulated_kernel_ram),
-                            .ram_size = sizeof(simulated_kernel_ram)};
+  const kernel_memory_ctx mem_ctx{.ram = simulated_kernel_ram};
 
   microfmt::address_space_ref space(kernel_space_tag{}, mem_ctx);
   microfmt::symbol_resolver_ref resolver = microfmt::symbol_resolver_ref::make<kernel_sym_tag>();
 
-  char scratch[64];
+  microfmt::array<char, 64> scratch{};
   microfmt::symbol_resolution_cell symbol_context{microfmt::symbol_resolution_context{scratch}};
-  alignas(alignof(FileOperations)) std::byte fops_scratch[sizeof(FileOperations)];
+  alignas(alignof(FileOperations)) microfmt::array<std::byte, sizeof(FileOperations)> fops_scratch{};
 
   microfmt::println("==================================================================");
   microfmt::println(" Symbol-Aware Pointer Dereferencing & Fault Diagnostics");
   microfmt::println("==================================================================");
 
   // Inspect valid struct
-  auto valid_ref =
-      microfmt::remote_diag_ref<FileOperations>(kVBase + 0x200, space, resolver, fops_scratch, symbol_context);
+  auto valid_ref = microfmt::remote_diag_ref<FileOperations>(kVBase + 0x200, space, resolver,
+                                                             microfmt::span<std::byte>(fops_scratch), symbol_context);
   microfmt::println("Valid Struct      : {}", valid_ref);
 
   // Dereference and symbolize function pointers
@@ -164,13 +156,13 @@ int main() {
   }
 
   // Unmapped read inside module -> Module-relative fault diagnostic
-  auto mod_fault_ref = microfmt::remote_diag_ref<FileOperations>(0xffff'8000'0010'4200ULL, space, resolver,
-                                                                 fops_scratch, symbol_context);
+  auto mod_fault_ref = microfmt::remote_diag_ref<FileOperations>(
+      0xffff'8000'0010'4200ULL, space, resolver, microfmt::span<std::byte>(fops_scratch), symbol_context);
   microfmt::println("Module Fault      : {}", mod_fault_ref);
 
   // Completely unmapped read -> Raw hex fault diagnostic
-  auto bad_fault_ref = microfmt::remote_diag_ref<FileOperations>(0x0000'0000'dead'beefULL, space, resolver,
-                                                                 fops_scratch, symbol_context);
+  auto bad_fault_ref = microfmt::remote_diag_ref<FileOperations>(
+      0x0000'0000'dead'beefULL, space, resolver, microfmt::span<std::byte>(fops_scratch), symbol_context);
   microfmt::println("Unmapped Fault    : {}", bad_fault_ref);
 
   return 0;
