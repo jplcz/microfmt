@@ -6,6 +6,7 @@
 #include "../reloco.hpp"
 #include "dwarf_registers.hpp"
 #include <cstdint>
+#include <reloco/optional_ref.hpp>
 
 namespace microfmt::gdb {
 
@@ -25,52 +26,19 @@ struct MICROFMT_API_CLASS RELOCO_POINTER register_mapping {
  * traits.
  */
 template <typename Traits> struct register_traits_base {
-  [[nodiscard]] static constexpr const register_mapping *find_by_gdb(uint32_t index) noexcept {
-    for (const auto &reg : Traits::arch_layout) {
-      if (reg.gdb_index == index)
-        return &reg;
-    }
-    for (const auto &reg : Traits::extended_arch_layout) {
-      if (reg.gdb_index == index)
-        return &reg;
-    }
-    for (const auto &reg : Traits::non_standard_arch_layout) {
-      if (reg.gdb_index == index)
-        return &reg;
-    }
-    return nullptr;
+  /** The register GDB numbers `index`, or nothing. */
+  [[nodiscard]] static constexpr reloco::optional_ref<const register_mapping> find_by_gdb(uint32_t index) noexcept {
+    return find([index](const register_mapping &reg) { return reg.gdb_index == index; });
   }
 
-  [[nodiscard]] static constexpr const register_mapping *find_by_dwarf(uint32_t index) noexcept {
-    for (const auto &reg : Traits::arch_layout) {
-      if (reg.dwarf_index == index)
-        return &reg;
-    }
-    for (const auto &reg : Traits::extended_arch_layout) {
-      if (reg.dwarf_index == index)
-        return &reg;
-    }
-    for (const auto &reg : Traits::non_standard_arch_layout) {
-      if (reg.dwarf_index == index)
-        return &reg;
-    }
-    return nullptr;
+  /** The register DWARF numbers `index`, or nothing. */
+  [[nodiscard]] static constexpr reloco::optional_ref<const register_mapping> find_by_dwarf(uint32_t index) noexcept {
+    return find([index](const register_mapping &reg) { return reg.dwarf_index == index; });
   }
 
-  [[nodiscard]] static constexpr const register_mapping *find_by_name(string_view name) noexcept {
-    for (const auto &reg : Traits::arch_layout) {
-      if (reg.name == name)
-        return &reg;
-    }
-    for (const auto &reg : Traits::extended_arch_layout) {
-      if (reg.name == name)
-        return &reg;
-    }
-    for (const auto &reg : Traits::non_standard_arch_layout) {
-      if (reg.name == name)
-        return &reg;
-    }
-    return nullptr;
+  /** The register named `name`, or nothing. */
+  [[nodiscard]] static constexpr reloco::optional_ref<const register_mapping> find_by_name(string_view name) noexcept {
+    return find([name](const register_mapping &reg) { return reg.name == name; });
   }
 
   [[nodiscard]] static constexpr span<const register_mapping> layout() noexcept {
@@ -89,6 +57,25 @@ template <typename Traits> struct register_traits_base {
    */
   [[nodiscard]] static constexpr span<const register_mapping> non_standard_layout() noexcept {
     return {Traits::non_standard_arch_layout.data(), Traits::non_standard_arch_layout.size()};
+  }
+
+private:
+  // The first register of the standard, extended, then non-standard layout that `matches`.
+  template <typename Pred>
+  [[nodiscard]] static constexpr reloco::optional_ref<const register_mapping> find(Pred matches) noexcept {
+    for (const auto &reg : Traits::arch_layout) {
+      if (matches(reg))
+        return reg;
+    }
+    for (const auto &reg : Traits::extended_arch_layout) {
+      if (matches(reg))
+        return reg;
+    }
+    for (const auto &reg : Traits::non_standard_arch_layout) {
+      if (matches(reg))
+        return reg;
+    }
+    return {};
   }
 };
 

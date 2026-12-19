@@ -67,6 +67,15 @@ microfmt is being ported to reloco's Rust-style memory safety (checked by reloco
 - Breaking: `sbuf_sink` borrows `SBufT &`; `space_notifier` wraps a `reloco::function_ref<void()>`; wait channels'
   `unlock`/`wait_for` are unsafe (the caller holds the lock), as with `lock_api`.
 - `reg_view::desc` is an `optional_ref`; `vec3_view::values` is a `reloco::array`.
+- Breaking: parser combinators take the pool as an argument: `pooled(rule)` makes a `(token_stream &, Pool &)`
+  rule, run with `parse_choice(ts, pool, ...)`, `attempt(ts, pool, rule)` or `parse_optional(ts, pool, rule)`
+  (`pooled(pool, rule)` is gone). `node_pool::get` returns a reference and `try_get` an `optional_ref`.
+- Breaking: `uart_sink`, `chunked_sink` and `itm_sink`'s custom-access constructor take `reloco::function_ref`
+  callbacks (bind a device with `function_ref(reloco::nontype<&my_uart::ready>, uart)`) instead of a `void *`
+  context and function pointers. `register_traits::find_by_gdb`/`find_by_dwarf`/`find_by_name` return
+  `optional_ref<const register_mapping>`.
+- `depth_guard::depth()` reborrows the counter for a nested guard. `make_binary`, `make_prefix` and `make_ternary`
+  may take a trailing `const token_stream &` to locate errors instead of capturing the stream.
 
 ### Removed
 

@@ -7,6 +7,7 @@
 #include <microfmt/formatters/floating.hpp>
 #include <microfmt/microfmt.hpp>
 
+#include <array>
 #include <cctype>
 #include <charconv>
 #include <cstdint>
@@ -69,8 +70,8 @@ TEST(CoreSink, BufferSinkStorageAndReset) {
 }
 
 TEST(CoreSink, SpanSinkTruncatesAtCapacity) {
-  char memory[10];
-  microfmt::span_sink sink(microfmt::span<char>(memory, sizeof(memory)));
+  microfmt::array<char, 10> memory{};
+  microfmt::span_sink sink{microfmt::span<char>(memory)};
 
   // Writing 14 characters into a 10-byte sink
   microfmt::format_to(sink.as_sink(), "123456789ABC");
@@ -80,49 +81,55 @@ TEST(CoreSink, SpanSinkTruncatesAtCapacity) {
 }
 
 TEST(CoreSink, IteratorSinkWithRawPointer) {
-  char raw[32];
-  auto end_ptr = microfmt::format_to(raw, "Value = 0x{:x}", 0xDEAD);
-  *end_ptr = '\0';
+  RELOCO_UNSAFE("formats through a raw char pointer into a buffer large enough for the text") {
+    char raw[32];
+    auto end_ptr = microfmt::format_to(raw, "Value = 0x{:x}", 0xDEAD);
+    *end_ptr = '\0';
 
-  EXPECT_STREQ(raw, "Value = 0xdead");
+    EXPECT_STREQ(raw, "Value = 0xdead");
+  }
 }
 
 TEST(CoreSink, TypeErasedCustomCallbackSink) {
-  size_t write_call_count = 0;
-  size_t total_bytes = 0;
+  RELOCO_UNSAFE("the callback is given the context it was built with: a TestContext") {
+    size_t write_call_count = 0;
+    size_t total_bytes = 0;
 
-  struct TestContext {
-    size_t *calls;
-    size_t *bytes;
-  } ctx{&write_call_count, &total_bytes};
+    struct TestContext {
+      size_t *calls;
+      size_t *bytes;
+    } ctx{&write_call_count, &total_bytes};
 
-  microfmt::sink custom_sink{&ctx, [](void *context, microfmt::string_view sv) noexcept {
-                               auto *c = static_cast<TestContext *>(context);
-                               (*c->calls)++;
-                               *c->bytes += sv.size();
-                             }};
+    microfmt::sink custom_sink{&ctx, [](void *context, microfmt::string_view sv) noexcept {
+                                 auto *c = static_cast<TestContext *>(context);
+                                 (*c->calls)++;
+                                 *c->bytes += sv.size();
+                               }};
 
-  microfmt::format_to(custom_sink, "A = {}, B = {}", 1, "test");
-  EXPECT_GT(write_call_count, 0u);
-  EXPECT_EQ(total_bytes, 15u); // "A = 1, B = test"
+    microfmt::format_to(custom_sink, "A = {}, B = {}", 1, "test");
+    EXPECT_GT(write_call_count, 0u);
+    EXPECT_EQ(total_bytes, 15u); // "A = 1, B = test"
+  }
 }
 
 TEST(CoreSink, IgnoresEmptyWritesAndMissingCallbacks) {
-  size_t calls = 0;
-  microfmt::sink empty_sink{};
-  empty_sink.write("ignored");
-  empty_sink.put('x');
+  RELOCO_UNSAFE("the callback is given the context it was built with: a size_t") {
+    size_t calls = 0;
+    microfmt::sink empty_sink{};
+    empty_sink.write("ignored");
+    empty_sink.put('x');
 
-  microfmt::sink observed_sink{&calls,
-                               [](void *ctx, microfmt::string_view) noexcept { ++*static_cast<size_t *>(ctx); }};
-  observed_sink.write({});
-  EXPECT_EQ(calls, 0U);
-  observed_sink.write("x");
-  EXPECT_EQ(calls, 1U);
+    microfmt::sink observed_sink{&calls,
+                                 [](void *ctx, microfmt::string_view) noexcept { ++*static_cast<size_t *>(ctx); }};
+    observed_sink.write({});
+    EXPECT_EQ(calls, 0U);
+    observed_sink.write("x");
+    EXPECT_EQ(calls, 1U);
+  }
 }
 
 TEST(CoreSink, SpanSinkAccessorsAndReset) {
-  char storage[5] = {};
+  microfmt::array<char, 5> storage{};
   microfmt::span_sink output{microfmt::span<char>(storage)};
   EXPECT_EQ(output.size(), 0U);
   EXPECT_EQ(output.available(), 5U);
@@ -136,7 +143,8 @@ TEST(CoreSink, SpanSinkAccessorsAndReset) {
   EXPECT_EQ(output.available(), 5U);
 
 #if RELOCO_HAS_STD_SPAN
-  microfmt::span_sink standard_output{std::span<char>(storage)};
+  std::array<char, 5> standard_storage{};
+  microfmt::span_sink standard_output{std::span<char>(standard_storage)};
   microfmt::format_to(standard_output.as_sink(), "xy");
   EXPECT_EQ(standard_output.view(), "xy");
 #endif
@@ -169,7 +177,7 @@ TEST(CoreSink, CountingNullAndCallbackAdapters) {
   microfmt::format_to(microfmt::null_sink::as_sink(), "discard {} {}", 1, 2);
 
   std::string captured;
-  auto append = [&captured](microfmt::string_view text) { captured.append(text.data(), text.size()); };
+  auto append = [&captured](microfmt::string_view text) { captured.append(text.to_std()); };
   auto callback = microfmt::make_callback_sink(append);
   microfmt::format_to(callback.as_sink(), "{}:{}", "value", 7);
   EXPECT_EQ(captured, "value:7");
@@ -198,7 +206,7 @@ TEST(CoreSink, CStringSinkTerminatesTruncatesAndResets) {
 TEST(CoreSink, IteratorSinkSupportsStandardOutputIterators) {
   std::string output;
   auto end = microfmt::format_to(std::back_inserter(output), "{}-{}", 12, "ok");
-  *end = '!';
+  end = '!'; // a back_insert_iterator appends on assignment
   EXPECT_EQ(output, "12-ok!");
 
   output.clear();
@@ -269,6 +277,17 @@ namespace {
 // independent, standard implementation (rather than hand-rolling an
 // expected string) avoids re-introducing the same casting mistakes the
 // code under test might have.
+// What std::to_chars writes for `value` in `base`, or nothing when it fails.
+template <typename T> std::string to_chars_text(T value, int base) {
+  microfmt::array<char, 80> buffer{};
+  RELOCO_UNSAFE("to_chars writes within [data, data + size) and returns the end it reached") {
+    const auto written = std::to_chars(buffer.data(), buffer.data() + buffer.size(), value, base);
+    if (written.ec != std::errc())
+      return {};
+    return std::string(buffer.data(), written.ptr);
+  }
+}
+
 template <typename T> void check_format_unsigned(T value, int radix, bool uppercase) {
   static_assert(std::is_unsigned_v<T>, "check_format_unsigned expects an unsigned type");
 
@@ -294,10 +313,8 @@ template <typename T> void check_format_unsigned(T value, int radix, bool upperc
     return;
   }
 
-  char ref_buf[80];
-  auto ref_res = std::to_chars(ref_buf, ref_buf + sizeof(ref_buf), value, radix);
-  ASSERT_EQ(ref_res.ec, std::errc());
-  std::string expected(ref_buf, static_cast<size_t>(ref_res.ptr - ref_buf));
+  std::string expected = to_chars_text(value, radix);
+  ASSERT_FALSE(expected.empty());
   if (uppercase) {
     for (char &c : expected)
       c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
@@ -316,18 +333,14 @@ template <typename T> void check_format_signed(T value) {
   microfmt::buffer_sink<80> output;
   microfmt::detail::format_signed(output.as_sink(), static_cast<int64_t>(value));
 
-  char ref_buf[80];
-  auto ref_res = std::to_chars(ref_buf, ref_buf + sizeof(ref_buf), value, 10);
-  ASSERT_EQ(ref_res.ec, std::errc());
-  std::string_view expected(ref_buf, static_cast<size_t>(ref_res.ptr - ref_buf));
+  const std::string expected = to_chars_text(value, 10);
+  ASSERT_FALSE(expected.empty());
 
   EXPECT_EQ(output.view(), microfmt::string_view(expected)) << "T=" << typeid(T).name() << " value=" << +value;
 }
 
 template <typename T> void check_unsigned_type_all_radixes() {
-  const T boundary_values[] = {T(0), T(1), T(2), std::numeric_limits<T>::max(),
-                               static_cast<T>(std::numeric_limits<T>::max() / 2)};
-  for (T value : boundary_values) {
+  for (T value : {T(0), T(1), T(2), std::numeric_limits<T>::max(), static_cast<T>(std::numeric_limits<T>::max() / 2)}) {
     for (int radix : {2, 10, 16}) {
       check_format_unsigned(value, radix, false);
       check_format_unsigned(value, radix, true);
@@ -338,8 +351,7 @@ template <typename T> void check_unsigned_type_all_radixes() {
 template <typename T> void check_signed_type_all_radixes() {
   // format_signed only supports base 10 -- there is no radix parameter --
   // so decimal is the only "supported radix" for the signed core helper.
-  const T boundary_values[] = {std::numeric_limits<T>::min(), T(-1), T(0), T(1), std::numeric_limits<T>::max()};
-  for (T value : boundary_values)
+  for (T value : {std::numeric_limits<T>::min(), T(-1), T(0), T(1), std::numeric_limits<T>::max()})
     check_format_signed(value);
 }
 
@@ -465,57 +477,61 @@ TEST(CoreFormat, CharAndBoolOutput) {
 }
 
 TEST(CoreFormat, StringAndNullStringHandling) {
-  const char *valid_str = "embedded";
-  const char *null_str = nullptr;
-  microfmt::string_view sv = "system";
-  {
-    const auto result16 = microfmt::format<32>("{} {}", valid_str, sv);
+  RELOCO_UNSAFE("formats raw char pointers, each null or a NUL-terminated array") {
+    const char *valid_str = "embedded";
+    const char *null_str = nullptr;
+    microfmt::string_view sv = "system";
+    {
+      const auto result16 = microfmt::format<32>("{} {}", valid_str, sv);
 
-    EXPECT_EQ(result16.view(), "embedded system");
-  }
-  {
-    const auto result15 = microfmt::format<32>("ptr: {}", null_str);
-    EXPECT_EQ(result15.view(), "ptr: (null)");
-  }
+      EXPECT_EQ(result16.view(), "embedded system");
+    }
+    {
+      const auto result15 = microfmt::format<32>("ptr: {}", null_str);
+      EXPECT_EQ(result15.view(), "ptr: (null)");
+    }
 
-  std::string_view standard = "standard";
-  char mutable_text[] = "mutable";
-  char *mutable_ptr = mutable_text;
-  char *null_mutable_ptr = nullptr;
-  {
-    const auto result14 = microfmt::format<32>("{} {}", standard, mutable_ptr);
-    EXPECT_EQ(result14.view(), "standard mutable");
-  }
-  {
-    const auto result13 = microfmt::format<32>("{}", null_mutable_ptr);
-    EXPECT_EQ(result13.view(), "(null)");
+    std::string_view standard = "standard";
+    char mutable_text[] = "mutable";
+    char *mutable_ptr = mutable_text;
+    char *null_mutable_ptr = nullptr;
+    {
+      const auto result14 = microfmt::format<32>("{} {}", standard, mutable_ptr);
+      EXPECT_EQ(result14.view(), "standard mutable");
+    }
+    {
+      const auto result13 = microfmt::format<32>("{}", null_mutable_ptr);
+      EXPECT_EQ(result13.view(), "(null)");
+    }
   }
 }
 
 TEST(CoreFormat, PointerFormatting) {
-  void *null_p = nullptr;
-  {
-    const auto result12 = microfmt::format<32>("{}", null_p);
-    EXPECT_EQ(result12.view(), "0x0");
-  }
+  RELOCO_UNSAFE("formats pointer values; none is dereferenced") {
+    void *null_p = nullptr;
+    {
+      const auto result12 = microfmt::format<32>("{}", null_p);
+      EXPECT_EQ(result12.view(), "0x0");
+    }
 
-  const void *addr = reinterpret_cast<const void *>(0x1000);
-  {
-    const auto result11 = microfmt::format<32>("{}", addr);
-    EXPECT_EQ(result11.view(), "0x1000");
-  }
-  {
-    const auto result10 = microfmt::format<32>("{:08}", addr);
-    EXPECT_EQ(result10.view(), "0x00001000");
-  }
-  {
-    // An absurd width saturates instead of overflowing int.
-    const auto huge = microfmt::format<16>("{:099999999999999999999}", addr);
-    EXPECT_EQ(huge.view(), "0x00000000000000");
-  }
-  {
-    const auto result9 = microfmt::format<16>("{}", nullptr);
-    EXPECT_EQ(result9.view(), "0x0");
+    const void *addr = reinterpret_cast<const void *>(0x1000);
+    {
+      const auto result11 = microfmt::format<32>("{}", addr);
+      EXPECT_EQ(result11.view(), "0x1000");
+    }
+    {
+      const auto result10 = microfmt::format<32>("{:08}", addr);
+      EXPECT_EQ(result10.view(), "0x00001000");
+    }
+    {
+      // An absurd width saturates instead of overflowing int.
+      const auto huge = microfmt::format<16>("{:099999999999999999999}", addr);
+      EXPECT_EQ(huge.view(), "0x00000000000000");
+    }
+    {
+      const auto result9 = microfmt::format<16>("{}", nullptr);
+      EXPECT_EQ(result9.view(), "0x0");
+    }
   }
 }
 
@@ -748,34 +764,36 @@ TEST(CoreFormat, HexPaddingEdgeCases) {
 // ============================================================================
 
 TEST(CoreFormat, StringLiteralAndDecayTypes) {
-  {
-    const auto result11 = microfmt::format<32>("Literal: {}", "const literal");
-    // Direct const char[N] literals
-    EXPECT_EQ(result11.view(), "Literal: const literal");
-  }
+  RELOCO_UNSAFE("formats char arrays and pointers to NUL-terminated text") {
+    {
+      const auto result11 = microfmt::format<32>("Literal: {}", "const literal");
+      // Direct const char[N] literals
+      EXPECT_EQ(result11.view(), "Literal: const literal");
+    }
 
-  // Mutable char array
-  char mut_arr[] = "mutable";
-  {
-    const auto result10 = microfmt::format<32>("{}", mut_arr);
-    EXPECT_EQ(result10.view(), "mutable");
-  }
-  {
-    const auto result9 = microfmt::format<16>("{}", "");
+    // Mutable char array
+    char mut_arr[] = "mutable";
+    {
+      const auto result10 = microfmt::format<32>("{}", mut_arr);
+      EXPECT_EQ(result10.view(), "mutable");
+    }
+    {
+      const auto result9 = microfmt::format<16>("{}", "");
 
-    // Empty string literals
-    EXPECT_EQ(result9.view(), "");
-  }
-  {
-    const auto result8 = microfmt::format<16>("<{}>", "");
-    EXPECT_EQ(result8.view(), "<>");
-  }
+      // Empty string literals
+      EXPECT_EQ(result9.view(), "");
+    }
+    {
+      const auto result8 = microfmt::format<16>("<{}>", "");
+      EXPECT_EQ(result8.view(), "<>");
+    }
 
-  // Const char* variable
-  const char *str_ptr = "pointer";
-  {
-    const auto result7 = microfmt::format<16>("{}", str_ptr);
-    EXPECT_EQ(result7.view(), "pointer");
+    // Const char* variable
+    const char *str_ptr = "pointer";
+    {
+      const auto result7 = microfmt::format<16>("{}", str_ptr);
+      EXPECT_EQ(result7.view(), "pointer");
+    }
   }
 }
 
@@ -819,8 +837,8 @@ TEST(CoreSink, BufferSinkZeroRemainingCapacity) {
 }
 
 TEST(CoreSink, SpanSinkExactBoundaryWrites) {
-  char target[4];
-  microfmt::span_sink ss(microfmt::span<char>(target, 4));
+  microfmt::array<char, 4> target{};
+  microfmt::span_sink ss{microfmt::span<char>(target)};
 
   // Write 2 chars, then 2 chars
   microfmt::format_to(ss.as_sink(), "AB");
@@ -922,14 +940,14 @@ TEST(FormatAsTest, CompileTimeFormatStdString) {
 TEST(FormatAsTest, RuntimeFormatVectorChar) {
   auto result = microfmt::format_as<std::vector<char>>("Status code: {}", 200);
 
-  std::string_view sv(result.data(), result.size());
+  const microfmt::string_view sv{microfmt::span<const char>(result)};
   EXPECT_EQ(sv, "Status code: 200");
 }
 
 TEST(FormatAsTest, CompileTimeFormatVectorChar) {
   auto result = microfmt::format_as<std::vector<char>>(MICROFMT_STRING("Hex: {:x}"), 255);
 
-  std::string_view sv(result.data(), result.size());
+  const microfmt::string_view sv{microfmt::span<const char>(result)};
   EXPECT_EQ(sv, "Hex: ff"); // Assuming standard fmt-like syntax for hex
 }
 
@@ -1000,13 +1018,13 @@ TEST(FormatArgsTest, CustomContainerFormatAs) {
   auto result =
       microfmt::vformat_args_as<std::vector<char>>("Data: {} {}", microfmt::make_format_args("binary", 101010));
 
-  std::string_view sv(result.data(), result.size());
+  const microfmt::string_view sv{microfmt::span<const char>(result)};
   EXPECT_EQ(sv, "Data: binary 101010");
 }
 
 TEST(FormatArgsTest, VFormatArgsToSpanSink) {
-  char buffer[64];
-  microfmt::span_sink s_sink(buffer);
+  microfmt::array<char, 64> buffer{};
+  microfmt::span_sink s_sink{microfmt::span<char>(buffer)};
 
   // Note: Argument order swapped to match the expected string output
   microfmt::vformat_args_to(s_sink.as_sink(), "{} is approximately {}", microfmt::make_format_args("Pi", 3.14));

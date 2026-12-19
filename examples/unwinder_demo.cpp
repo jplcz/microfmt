@@ -2,12 +2,12 @@
 //
 // SPDX-License-Identifier: BSD-2-Clause
 
-#include <cstring>
 #include <iostream>
 #include <microfmt/inspector/address_space.hpp>
 #include <microfmt/inspector/hybrid_unwinder.hpp>
 #include <microfmt/inspector/symbol_resolver.hpp>
 #include <microfmt/sinks/stdio.hpp>
+#include <reloco/cell.hpp>
 
 #if UINTPTR_MAX < UINT64_MAX
 
@@ -34,28 +34,35 @@ struct arch_register_state {
 
 struct page_fault_matcher_tag {};
 
+// The registers are shared with the register context, which reads them: a cell, written whole (Rust's Cell).
+using arch_registers = reloco::cell<arch_register_state>;
+
 struct page_fault_matcher_context {
   uintptr_t trap_frame;
   uintptr_t user_fp;
-  arch_register_state *registers;
+  const arch_registers &registers;
 };
 
 template <> struct microfmt::exception_matcher_traits<page_fault_matcher_tag> {
   using context_type = page_fault_matcher_context;
 
-  static bool match_trap_frame(const context_type &context, uintptr_t, uintptr_t pc,
-                               uintptr_t &out_addr) noexcept {
+  static bool match_trap_frame(const context_type &context, uintptr_t, uintptr_t pc, uintptr_t &out_addr) noexcept {
     if (pc < 0xffff'8000'0010'0200ULL || pc >= 0xffff'8000'0010'0300ULL)
       return false;
     out_addr = context.trap_frame;
-    context.registers->fp = context.user_fp;
-    context.registers->pc = 0x0000'0000'0040'1044ULL;
+    context.registers.set({context.user_fp, 0x0000'0000'0040'1044ULL});
     return true;
   }
 };
 
-bool read_arch_register(const arch_register_state &state, microfmt::address_space_ref, uint32_t dwarf_reg,
+// What the register context reads and writes: the shared registers, reached through this handle.
+struct RELOCO_POINTER arch_register_handle {
+  const arch_registers &registers;
+};
+
+bool read_arch_register(const arch_register_handle &handle, microfmt::address_space_ref, uint32_t dwarf_reg,
                         microfmt::span<std::byte> out_value) noexcept {
+  const arch_register_state state = handle.registers.get();
   if (out_value.size() != sizeof(uint64_t))
     return false;
   if (dwarf_reg == microfmt::dwarf::x86_64::fp)
@@ -67,16 +74,18 @@ bool read_arch_register(const arch_register_state &state, microfmt::address_spac
   return true;
 }
 
-bool write_arch_register(arch_register_state &state, microfmt::address_space_ref, uint32_t dwarf_reg,
+bool write_arch_register(arch_register_handle &handle, microfmt::address_space_ref, uint32_t dwarf_reg,
                          microfmt::span<const std::byte> in_value) noexcept {
   if (in_value.size() != sizeof(uint64_t))
     return false;
+  arch_register_state state = handle.registers.get();
   if (dwarf_reg == microfmt::dwarf::x86_64::fp)
     reloco::from_ref(state.fp).as_writable_bytes().copy_from(in_value);
   else if (dwarf_reg == microfmt::dwarf::x86_64::pc)
     reloco::from_ref(state.pc).as_writable_bytes().copy_from(in_value);
   else
     return false;
+  handle.registers.set(state);
   return true;
 }
 
@@ -89,8 +98,8 @@ struct arch_trap_context {
 template <> struct microfmt::frame_unwinder_traits<arch_x86_64_tag> {
   using context_type = arch_unwinder_context;
 
-  static bool step(const context_type &context, microfmt::register_context_ref reg_ctx,
-                   uintptr_t /*current_pc*/, uintptr_t &next_fp, uintptr_t &next_pc) noexcept {
+  static bool step(const context_type &context, microfmt::register_context_ref reg_ctx, uintptr_t /*current_pc*/,
+                   uintptr_t &next_fp, uintptr_t &next_pc) noexcept {
     uint64_t raw_fp = 0;
     if (!reg_ctx.read(microfmt::dwarf::x86_64::fp, raw_fp))
       return false;
@@ -162,8 +171,7 @@ template <> struct microfmt::exception_frame_traits<trap_x86_64_tag> {
   // ==========================================================================
   //  Decode x86-64 pt_regs memory layout into normalized trap_context
   // ==========================================================================
-  static bool decode(const context_type &context, uintptr_t trap_frame_addr,
-                     trap_context &out_trap) noexcept {
+  static bool decode(const context_type &context, uintptr_t trap_frame_addr, trap_context &out_trap) noexcept {
     if (trap_frame_addr == 0)
       return false;
 
@@ -229,8 +237,7 @@ template <> struct microfmt::exception_frame_traits<trap_x86_64_tag> {
   // ==========================================================================
   // Human-readable descriptions for x86-64 CPU exception vectors
   // ==========================================================================
-  static microfmt::string_view describe_reason(const context_type &,
-                                               uint64_t vector_or_reason) noexcept {
+  static microfmt::string_view describe_reason(const context_type &, uint64_t vector_or_reason) noexcept {
     switch (vector_or_reason) {
     case 0x00:
       return "Divide Error (#DE)";
@@ -276,82 +283,86 @@ template <> struct microfmt::exception_frame_traits<trap_x86_64_tag> {
   }
 };
 
+// Stores a 64-bit word at `offset` of the simulated memory.
+void store(microfmt::span<uint8_t> ram, size_t offset, uint64_t value) {
+  ram.subspan(offset, sizeof(value)).as_writable_bytes().copy_from(reloco::from_ref(value).as_bytes());
+}
+
 int main() {
-  alignas(16) uint8_t simulated_ram[2048];
-  std::memset(simulated_ram, 0, sizeof(simulated_ram));
+  alignas(16) microfmt::array<uint8_t, 2048> simulated_ram{};
+  const uintptr_t ram = reinterpret_cast<uintptr_t>(&simulated_ram);
 
   // --- Stack Layout ---
   // Kernel Stack: [0x1000 .. 0x1300]
   // User Stack:   [0x7ffe0000 .. 0x7ffe0200]
 
   // User Stack Frames
-  auto *user_f1 = static_cast<uintptr_t *>(static_cast<void *>(&simulated_ram[0x600])); // main frame
-  user_f1[0] = 0;                                                                       // Terminating frame
-  user_f1[1] = 0;
+  const uintptr_t user_f1 = ram + 0x600; // main frame
+  store(simulated_ram, 0x600, 0);        // Terminating frame
+  store(simulated_ram, 0x608, 0);
 
-  auto *user_f0 = static_cast<uintptr_t *>(static_cast<void *>(&simulated_ram[0x500])); // query() frame
-  user_f0[0] = reinterpret_cast<uintptr_t>(user_f1);
-  user_f0[1] = 0x0000'0000'0040'2030ULL; // Return into main+0x30
+  const uintptr_t user_f0 = ram + 0x500; // query() frame
+  store(simulated_ram, 0x500, user_f1);
+  store(simulated_ram, 0x508, 0x0000'0000'0040'2030ULL); // Return into main+0x30
 
   // Hardware pt_regs dumped on kernel entry (at simulated offset 0x200)
-  auto *pt_regs = &simulated_ram[0x200];
-  *static_cast<uint64_t *>(static_cast<void *>(&pt_regs[0x70])) = 0x0E; // Vector 14: Page Fault
-  *static_cast<uint64_t *>(static_cast<void *>(&pt_regs[0x78])) =
-      0x0000'0000'0040'1044ULL;                                         // Interrupted PC: query+0x44
-  *static_cast<uint64_t *>(static_cast<void *>(&pt_regs[0x80])) = 0x33; // User CS
-  *static_cast<uint64_t *>(static_cast<void *>(&pt_regs[0x90])) = reinterpret_cast<uintptr_t>(user_f0); // User RSP
-  *static_cast<uint64_t *>(static_cast<void *>(&pt_regs[0x20])) = reinterpret_cast<uintptr_t>(user_f0); // User RBP
+  const uintptr_t pt_regs = ram + 0x200;
+  store(simulated_ram, 0x200 + 0x70, 0x0E);                     // Vector 14: Page Fault
+  store(simulated_ram, 0x200 + 0x78, 0x0000'0000'0040'1044ULL); // Interrupted PC: query+0x44
+  store(simulated_ram, 0x200 + 0x80, 0x33);                     // User CS
+  store(simulated_ram, 0x200 + 0x90, user_f0);                  // User RSP
+  store(simulated_ram, 0x200 + 0x20, user_f0);                  // User RBP
 
   // Kernel Stack Frames
-  auto *k_f1 = static_cast<uintptr_t *>(static_cast<void *>(&simulated_ram[0x100])); // asm_exc_page_fault
-  k_f1[0] = 0;                                                                       // End of kernel FP chain
-  k_f1[1] = 0xffff'8000'0010'0210ULL;                                                // PC inside asm_exc_page_fault
+  const uintptr_t k_f1 = ram + 0x100;                    // asm_exc_page_fault
+  store(simulated_ram, 0x100, 0);                        // End of kernel FP chain
+  store(simulated_ram, 0x108, 0xffff'8000'0010'0210ULL); // PC inside asm_exc_page_fault
 
-  auto *k_f0 = static_cast<uintptr_t *>(static_cast<void *>(&simulated_ram[0x080])); // page_fault_handler
-  k_f0[0] = reinterpret_cast<uintptr_t>(k_f1);
-  k_f0[1] = 0xffff'8000'0010'0208ULL; // Return into asm_exc_page_fault+0x8
+  const uintptr_t k_f0 = ram + 0x080; // page_fault_handler
+  store(simulated_ram, 0x080, k_f1);
+  store(simulated_ram, 0x088, 0xffff'8000'0010'0208ULL); // Return into asm_exc_page_fault+0x8
 
-  // Transport & Traits
-  microfmt::address_space_ref space(microfmt::local_space_tag{});
-  microfmt::symbol_resolver_ref resolver = microfmt::symbol_resolver_ref::make<symbol_tag>();
+  RELOCO_UNSAFE("the unwinder reads the local address space at the frame addresses above, all in simulated_ram") {
+    // Transport & Traits
+    microfmt::address_space_ref space(microfmt::local_space_tag{});
+    microfmt::symbol_resolver_ref resolver = microfmt::symbol_resolver_ref::make<symbol_tag>();
 
-  // Architecture FP unwinder
-  arch_unwinder_context uctx{.space = space};
-  microfmt::frame_unwinder_ref fp_unwinder(arch_x86_64_tag{}, uctx);
+    // Architecture FP unwinder
+    arch_unwinder_context uctx{.space = space};
+    microfmt::frame_unwinder_ref fp_unwinder(arch_x86_64_tag{}, uctx);
 
-  // Exception frame decoder
-  arch_trap_context tctx{.space = space};
-  microfmt::exception_frame_ref trap_decoder(trap_x86_64_tag{}, tctx);
+    // Exception frame decoder
+    arch_trap_context tctx{.space = space};
+    microfmt::exception_frame_ref trap_decoder(trap_x86_64_tag{}, tctx);
 
-  arch_register_state register_state{};
+    // Initialize Hybrid Unwinder
+    const uintptr_t initial_fp = k_f0;
+    const uintptr_t initial_pc = 0xffff'8000'0010'0020ULL; // PC inside page_fault_handler
+    const arch_registers register_state{arch_register_state{initial_fp, initial_pc}};
 
-  // Matcher: Detects if PC is in 'asm_exc_page_fault', pointing to the saved
-  // pt_regs
-  microfmt::exception_matcher<page_fault_matcher_tag> matcher_owner(page_fault_matcher_context{
-      reinterpret_cast<uintptr_t>(pt_regs), reinterpret_cast<uintptr_t>(user_f0), &register_state});
-  auto matcher = matcher_owner.ref();
+    // Matcher: Detects if PC is in 'asm_exc_page_fault', pointing to the saved
+    // pt_regs
+    microfmt::exception_matcher<page_fault_matcher_tag> matcher_owner(
+        page_fault_matcher_context{pt_regs, user_f0, register_state});
+    auto matcher = matcher_owner.ref();
 
-  // Initialize Hybrid Unwinder
-  uintptr_t initial_fp = reinterpret_cast<uintptr_t>(k_f0);
-  uintptr_t initial_pc = 0xffff'8000'0010'0020ULL; // PC inside page_fault_handler
+    arch_register_handle register_handle{register_state};
+    microfmt::array<std::byte, sizeof(uint64_t)> register_scratch{};
+    auto register_context = microfmt::make_register_context_ref<read_arch_register, write_arch_register>(
+        register_handle, space, register_scratch);
 
-  register_state = {initial_fp, initial_pc};
-  std::byte register_scratch[sizeof(uint64_t)]{};
-  auto register_context = microfmt::make_register_context_ref<read_arch_register, write_arch_register>(
-      register_state, space, register_scratch);
+    microfmt::hybrid_stack_unwinder unwinder(fp_unwinder, trap_decoder, matcher, register_context, initial_fp,
+                                             initial_pc);
 
-  microfmt::hybrid_stack_unwinder unwinder(fp_unwinder, trap_decoder, matcher, register_context, initial_fp,
-                                           initial_pc);
+    microfmt::array<char, 64> scratch{};
+    microfmt::symbol_resolution_cell symbol_context{microfmt::symbol_resolution_context{scratch}};
+    microfmt::hybrid_backtrace_view bt(unwinder, resolver, symbol_context);
 
-  char scratch[64];
-  microfmt::symbol_resolution_cell symbol_context{microfmt::symbol_resolution_context{scratch}};
-  microfmt::hybrid_backtrace_view bt(unwinder, resolver, symbol_context);
-
-  microfmt::println("==================================================================");
-  microfmt::println(" Unified Hybrid Stack Unwinder Demo");
-  microfmt::println("==================================================================");
-  microfmt::println("{}", bt);
-
+    microfmt::println("==================================================================");
+    microfmt::println(" Unified Hybrid Stack Unwinder Demo");
+    microfmt::println("==================================================================");
+    microfmt::println("{}", bt);
+  }
   return 0;
 }
 

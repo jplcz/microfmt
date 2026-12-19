@@ -38,8 +38,10 @@ calc_result evaluate(microfmt::string_view text) {
     return microfmt::parse<int64_t>(s.next().text).value();
   };
 
-  // Combines two already-evaluated operands; build an AST node here instead to get a tree.
-  auto binary = [&ts](const microfmt::binary_op &op, int64_t l, int64_t r) -> calc_result {
+  // Combines two already-evaluated operands; build an AST node here instead to get a tree. The parser hands over
+  // the stream to locate errors: capturing `ts` would alias the stream the parser is advancing.
+  auto binary = [](const microfmt::binary_op &op, int64_t l, int64_t r,
+                   const microfmt::token_stream &s) -> calc_result {
     switch (op.text[0]) {
     case '+':
       return l + r;
@@ -49,7 +51,7 @@ calc_result evaluate(microfmt::string_view text) {
       return l * r;
     case '/':
       if (r == 0) {
-        return reloco::unexpected<microfmt::parse_error>(ts.error_here("division by zero"));
+        return reloco::unexpected<microfmt::parse_error>(s.error_here("division by zero"));
       }
       return l / r;
     default: {

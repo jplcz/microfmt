@@ -4,7 +4,6 @@
 
 #include <gtest/gtest.h>
 
-#include <memory>
 #include <string>
 
 #include <microfmt/parsing/ast_pool.hpp>
@@ -26,7 +25,7 @@ using microfmt::token_stream;
 namespace {
 
 // JSON numbers may start with '-', which the json preset does not lex as part of a number.
-constexpr string_view kMinus[] = {"-"};
+constexpr microfmt::array<string_view, 1> kMinus{{"-"}};
 
 lexer_rules json_rules() {
   lexer_rules r = microfmt::rules::json;
@@ -72,10 +71,10 @@ reloco::expected<void, parse_error> parse_value(token_stream &ts, size_t &depth)
     return reloco::unexpected<parse_error>(ts.error_here("nesting too deep"));
   }
   if (ts.check(token_kind::punctuation, "{")) {
-    return parse_sequence(ts, depth, true);
+    return parse_sequence(ts, guard.depth(), true);
   }
   if (ts.check(token_kind::punctuation, "[")) {
-    return parse_sequence(ts, depth, false);
+    return parse_sequence(ts, guard.depth(), false);
   }
   ts.skip(token_kind::op, "-");
   if (ts.skip(token_kind::string) || ts.skip(token_kind::integer) || ts.skip(token_kind::floating) ||
@@ -85,7 +84,7 @@ reloco::expected<void, parse_error> parse_value(token_stream &ts, size_t &depth)
   return reloco::unexpected<parse_error>(ts.error_here("expected a value"));
 }
 
-reloco::expected<void, parse_error> validate(string_view text) {
+reloco::expected<void, parse_error> validate(string_view text RELOCO_LIFETIMEBOUND) {
   token_stream ts{text, json_rules()};
   size_t depth = 0;
   if (auto v = parse_value(ts, depth); !v) {
@@ -153,12 +152,12 @@ TEST(TokenStream, DepthGuardCountsAndReleases) {
   size_t depth = 0;
   {
     depth_guard a{depth, 2};
-    depth_guard b{depth, 2};
+    depth_guard b{a.depth(), 2};
     EXPECT_TRUE(a);
     EXPECT_TRUE(b);
-    depth_guard c{depth, 2};
+    depth_guard c{b.depth(), 2};
     EXPECT_FALSE(c.ok());
-    EXPECT_EQ(depth, 3u);
+    EXPECT_EQ(c.depth(), 3u);
   }
   EXPECT_EQ(depth, 0u);
 }
@@ -188,17 +187,17 @@ TEST(TokenStream, DepthLimitStopsHostileNesting) {
 
 namespace {
 
-constexpr string_view kCalcOps[] = {"+", "-", "*", "/", "^"};
-constexpr binary_op kBinary[] = {{"+", 10, assoc::left},
-                                 {"-", 10, assoc::left},
-                                 {"*", 20, assoc::left},
-                                 {"/", 20, assoc::left},
-                                 {"^", 40, assoc::right}};
-constexpr prefix_op kPrefix[] = {{"-", 30}};
+constexpr microfmt::array<string_view, 5> kCalcOps{{"+", "-", "*", "/", "^"}};
+constexpr microfmt::array<binary_op, 5> kBinary{{{"+", 10, assoc::left},
+                                                 {"-", 10, assoc::left},
+                                                 {"*", 20, assoc::left},
+                                                 {"/", 20, assoc::left},
+                                                 {"^", 40, assoc::right}}};
+constexpr microfmt::array<prefix_op, 1> kPrefix{{{"-", 30}}};
 
 using calc_result = reloco::expected<int64_t, parse_error>;
 
-calc_result calc(string_view text, size_t max_depth = 64) {
+calc_result calc(string_view text RELOCO_LIFETIMEBOUND, size_t max_depth = 64) {
   lexer_rules rules;
   rules.operators = kCalcOps;
   token_stream ts{text, rules};
@@ -208,7 +207,7 @@ calc_result calc(string_view text, size_t max_depth = 64) {
     }
     return microfmt::parse<int64_t>(s.next().text).value();
   };
-  auto binary = [&ts](const binary_op &op, int64_t l, int64_t r) -> calc_result {
+  auto binary = [](const binary_op &op, int64_t l, int64_t r, const token_stream &s) -> calc_result {
     switch (op.text[0]) {
     case '+':
       return l + r;
@@ -218,7 +217,7 @@ calc_result calc(string_view text, size_t max_depth = 64) {
       return l * r;
     case '/':
       if (r == 0) {
-        return reloco::unexpected<parse_error>(ts.error_here("division by zero"));
+        return reloco::unexpected<parse_error>(s.error_here("division by zero"));
       }
       return l / r;
     default: {
@@ -316,15 +315,15 @@ TEST(ParseList, ReportsMissingSeparatorAtTheOffendingToken) {
 
 namespace {
 
-constexpr string_view kPostfixOps[] = {"+", "-", "#", "["};
+constexpr microfmt::array<string_view, 4> kPostfixOps{{"+", "-", "#", "["}};
 
 // Evaluates with postfix `#` (adds 100) and `[` index `]` (operand * 10 + index).
 // The operator tables are static: the result may refer to them (parse_expression's tables are lifetimebound).
-template <uint8_t HashPrecedence> calc_result calc_post(string_view text) {
+template <uint8_t HashPrecedence> calc_result calc_post(string_view text RELOCO_LIFETIMEBOUND) {
   lexer_rules rules;
   rules.operators = kPostfixOps;
   token_stream ts{text, rules};
-  static constexpr microfmt::postfix_op postfix[] = {{"#", HashPrecedence}, {"[", 60}};
+  static constexpr microfmt::array<microfmt::postfix_op, 2> postfix{{{"#", HashPrecedence}, {"[", 60}}};
   auto primary = [](token_stream &s) -> calc_result {
     if (!s.check(token_kind::integer)) {
       return reloco::unexpected<parse_error>(s.error_here("expected a number"));
@@ -346,8 +345,8 @@ template <uint8_t HashPrecedence> calc_result calc_post(string_view text) {
     }
     return v * 10 + microfmt::parse<int64_t>(index.value().text).value();
   };
-  static constexpr binary_op plus[] = {{"+", 10}};
-  static constexpr prefix_op minus[] = {{"-", 30}};
+  static constexpr microfmt::array<binary_op, 1> plus{{{"+", 10}}};
+  static constexpr microfmt::array<prefix_op, 1> minus{{{"-", 30}}};
   return microfmt::parse_expression<int64_t>(ts, plus, minus, postfix, primary, binary, prefix, make_postfix);
 }
 
@@ -373,10 +372,10 @@ TEST(Expression, PostfixCallbackErrorsPropagate) {
 
 namespace {
 
-constexpr microfmt::mixfix_op kMixfixForms[] = {{"if", 5}};
-constexpr binary_op kMixfixBinary[] = {{"+", 10, assoc::left}, {"*", 20, assoc::left}};
-constexpr prefix_op kMixfixPrefix[] = {{"-", 30}};
-constexpr microfmt::postfix_op kMixfixPostfix[] = {{"#", 50}};
+constexpr microfmt::array<microfmt::mixfix_op, 1> kMixfixForms{{{"if", 5}}};
+constexpr microfmt::array<binary_op, 2> kMixfixBinary{{{"+", 10, assoc::left}, {"*", 20, assoc::left}}};
+constexpr microfmt::array<prefix_op, 1> kMixfixPrefix{{{"-", 30}}};
+constexpr microfmt::array<microfmt::postfix_op, 1> kMixfixPostfix{{{"#", 50}}};
 
 // `if c then a else b` evaluates to a or b; `#` adds 100; `?:` is available too.
 struct mixfix_actions {
@@ -416,7 +415,8 @@ struct mixfix_actions {
   reloco::optional<unsigned> trailing_precedence{};
 };
 
-calc_result mixfix_calc(string_view text, size_t max_depth = 64, reloco::optional<unsigned> trailing = {}) {
+calc_result mixfix_calc(string_view text RELOCO_LIFETIMEBOUND, size_t max_depth = 64,
+                        reloco::optional<unsigned> trailing = {}) {
   lexer_rules rules;
   rules.operators = kCalcOps;
   token_stream ts{text, rules};
@@ -477,7 +477,7 @@ TEST(Mixfix, OtherIdentifiersStillReachPrimaryAndDepthIsBounded) {
 
 TEST(Mixfix, CombinesWithEveryOtherGrammarPart) {
   lexer_rules rules;
-  constexpr string_view ops[] = {"+", "*", "-", "?", ":", "#"};
+  constexpr microfmt::array<string_view, 6> ops{{"+", "*", "-", "?", ":", "#"}};
   rules.operators = ops;
   token_stream ts{"-1 # + if 0 then 2 else 3 ? 4 : 5", rules};
   mixfix_actions actions;
@@ -566,7 +566,7 @@ namespace {
 
 using text_result = reloco::expected<int64_t, parse_error>;
 
-text_result chain(string_view text, size_t max_items = static_cast<size_t>(-1)) {
+text_result chain(string_view text RELOCO_LIFETIMEBOUND, size_t max_items = static_cast<size_t>(-1)) {
   lexer_rules rules;
   rules.operators = kCalcOps;
   token_stream ts{text, rules};
@@ -604,8 +604,9 @@ TEST(Chain, ReportsMissingItemsAndEnforcesTheLimit) {
 
 namespace {
 
-constexpr microfmt::bracket_pair kListBrackets[] = {{token_kind::punctuation, "(", token_kind::punctuation, ")"},
-                                                    {token_kind::punctuation, "[", token_kind::punctuation, "]"}};
+constexpr microfmt::array<microfmt::bracket_pair, 2> kListBrackets{
+    {{token_kind::punctuation, "(", token_kind::punctuation, ")"},
+     {token_kind::punctuation, "[", token_kind::punctuation, "]"}}};
 
 struct recovering_outcome {
   bool ok{false};
@@ -616,18 +617,21 @@ struct recovering_outcome {
 };
 
 // List of integers; anything else is an item error. Opener/closer are "(" and ")".
-recovering_outcome recover_list(string_view text, bool allow_trailing = false) {
+recovering_outcome recover_list(string_view text RELOCO_LIFETIMEBOUND, bool allow_trailing = false) {
   token_stream ts{text, lexer_rules{}};
   recovering_outcome out;
   const microfmt::list_options options{"(", ")", ",", allow_trailing};
-  auto item = [&out](token_stream &s) -> reloco::expected<void, parse_error> {
+  // Counted apart from `out`: the call also writes `out.errors` (Rust captures only the field the closure uses).
+  size_t good = 0;
+  auto item = [&good](token_stream &s) -> reloco::expected<void, parse_error> {
     if (auto n = s.expect(token_kind::integer, "expected a number"); !n) {
       return reloco::unexpected<parse_error>(n.error());
     }
-    ++out.good;
+    ++good;
     return {};
   };
   auto r = microfmt::parse_list_recovering(ts, options, out.errors, kListBrackets, item);
+  out.good = good;
   out.ok = r.has_value();
   if (r) {
     out.failed = r.value();
@@ -701,7 +705,7 @@ using text = std::string;
 using text_value = reloco::expected<text, parse_error>;
 
 // A := name ( "." name | "[" number "]" )*, building a string that shows the order of application.
-text_value left_rec(string_view source, size_t max_steps = static_cast<size_t>(-1)) {
+text_value left_rec(string_view source RELOCO_LIFETIMEBOUND, size_t max_steps = static_cast<size_t>(-1)) {
   lexer_rules rules;
   rules.punctuation = ".[]";
   token_stream ts{source, rules};
@@ -710,7 +714,7 @@ text_value left_rec(string_view source, size_t max_steps = static_cast<size_t>(-
     if (!name) {
       return reloco::unexpected<parse_error>(name.error());
     }
-    return text{name.value().text.data(), name.value().text.size()};
+    return text{name.value().text.to_std()};
   };
   auto extend = [](token_stream &s, text &left) -> reloco::expected<bool, parse_error> {
     if (s.skip(token_kind::punctuation, ".")) {
@@ -718,7 +722,7 @@ text_value left_rec(string_view source, size_t max_steps = static_cast<size_t>(-
       if (!name) {
         return reloco::unexpected<parse_error>(name.error());
       }
-      left = "(" + left + " ." + text{name.value().text.data(), name.value().text.size()} + ")";
+      left = "(" + left + " ." + text{name.value().text.to_std()} + ")";
       return true;
     }
     if (s.skip(token_kind::punctuation, "[")) {
@@ -729,7 +733,7 @@ text_value left_rec(string_view source, size_t max_steps = static_cast<size_t>(-
       if (auto close = s.expect(token_kind::punctuation, "]", "expected ']'"); !close) {
         return reloco::unexpected<parse_error>(close.error());
       }
-      left = "(" + left + " [" + text{index.value().text.data(), index.value().text.size()} + "])";
+      left = "(" + left + " [" + text{index.value().text.to_std()} + "])";
       return true;
     }
     return false;
@@ -774,24 +778,35 @@ TEST(LeftRecursion, GuardsAgainstNoProgressAndTooManySuffixes) {
   EXPECT_EQ(too_many.error().message, "too many suffixes");
 }
 
+// A value that can only be moved.
+struct move_only_count {
+  int n;
+  explicit move_only_count(int v) noexcept : n(v) {}
+  move_only_count(move_only_count &&) noexcept = default;
+  move_only_count &operator=(move_only_count &&) noexcept = default;
+  move_only_count(const move_only_count &) = delete;
+  move_only_count &operator=(const move_only_count &) = delete;
+  ~move_only_count() = default;
+};
+
 TEST(LeftRecursion, WorksWithMoveOnlyValuesAndLongInput) {
-  auto seed = [](token_stream &s) -> reloco::expected<std::unique_ptr<int>, parse_error> {
+  auto seed = [](token_stream &s) -> reloco::expected<move_only_count, parse_error> {
     (void)s.next();
-    return std::make_unique<int>(0);
+    return move_only_count{0};
   };
-  auto extend = [](token_stream &s, std::unique_ptr<int> &left) -> reloco::expected<bool, parse_error> {
+  auto extend = [](token_stream &s, move_only_count &left) -> reloco::expected<bool, parse_error> {
     if (!s.skip(token_kind::punctuation, ".")) {
       return false;
     }
-    left = std::make_unique<int>(*left + 1);
+    left = move_only_count{left.n + 1};
     return true;
   };
   lexer_rules rules;
   rules.punctuation = ".";
   token_stream dots{"x . . . . . . . . . . . . . . . . . . . .", rules};
-  auto result = microfmt::parse_left_recursive<std::unique_ptr<int>>(dots, seed, extend);
+  auto result = microfmt::parse_left_recursive<move_only_count>(dots, seed, extend);
   ASSERT_TRUE(result.has_value());
-  EXPECT_EQ(*result.value(), 20);
+  EXPECT_EQ(result.value().n, 20);
 }
 
 namespace {
@@ -843,9 +858,9 @@ struct nested_grammar {
   }
 };
 
-constexpr string_view kSuffixOps[] = {"!", "?"};
+constexpr microfmt::array<string_view, 2> kSuffixOps{{"!", "?"}};
 
-nested_grammar::result run_nested(nested_grammar &g, string_view input) {
+nested_grammar::result run_nested(nested_grammar &g, string_view input RELOCO_LIFETIMEBOUND) {
   lexer_rules rules;
   rules.operators = kSuffixOps;
   token_stream ts{input, rules};
@@ -1022,7 +1037,7 @@ reloco::expected<void, parse_error> parse_template(token_stream &ts, std::string
   for (;;) {
     const microfmt::token raw = ts.take_raw_until("\"$");
     if (!raw.text.empty()) {
-      pieces += "T(" + std::string(raw.text.data(), raw.text.size()) + ")|";
+      pieces += "T(" + std::string(raw.text.to_std()) + ")|";
     }
     if (ts.check(token_kind::punctuation, "\"")) {
       (void)ts.next();
@@ -1038,7 +1053,7 @@ reloco::expected<void, parse_error> parse_template(token_stream &ts, std::string
     if (!name) {
       return reloco::unexpected<parse_error>(name.error());
     }
-    pieces += "E(" + std::string(name->text.data(), name->text.size()) + ")|";
+    pieces += "E(" + std::string(name->text.to_std()) + ")|";
     if (auto close = ts.expect(token_kind::punctuation, "}", "expected '}'"); !close) {
       return reloco::unexpected<parse_error>(close.error());
     }
@@ -1094,8 +1109,7 @@ template <size_t N> struct tree_actions {
 };
 
 int evaluate(const microfmt::node_pool<pool_node, 8> &pool, pool_id id) {
-  const auto node_ref = pool.get(id);
-  const pool_node &node = *node_ref;
+  const pool_node &node = pool.get(id);
   if (node.op == 0) {
     return node.value;
   }
@@ -1115,10 +1129,10 @@ TEST(NodePool, MakesNodesAndChecksHandles) {
   EXPECT_EQ(a.value().index, 0u);
   EXPECT_EQ(c.value().index, 2u);
   EXPECT_EQ(pool.size(), 3u);
-  EXPECT_EQ(pool.get(b.value())->value, 8);
-  EXPECT_EQ(pool.try_get(a.value())->value, 7); // handles stay valid after the pool grew
-  EXPECT_FALSE(pool.try_get(pool_id::invalid()));
-  EXPECT_FALSE(pool.try_get(pool_id{99}));
+  EXPECT_EQ(pool.get(b.value()).value, 8);
+  EXPECT_EQ(pool.try_get(a.value()).value().value, 7); // handles stay valid after the pool grew
+  EXPECT_FALSE(pool.try_get(pool_id::invalid()).has_value());
+  EXPECT_FALSE(pool.try_get(pool_id{99}).has_value());
   EXPECT_FALSE(pool_id::invalid().valid());
 }
 
@@ -1142,8 +1156,8 @@ TEST(NodePool, RollbackDropsLaterNodesOnly) {
   auto drop = pool.make(microfmt::token{}, pool_node{2, 0, {}, {}});
   pool.rollback(m);
   EXPECT_EQ(pool.size(), 1u);
-  EXPECT_TRUE(pool.try_get(keep.value()));
-  EXPECT_FALSE(pool.try_get(drop.value()));
+  EXPECT_TRUE(pool.try_get(keep.value()).has_value());
+  EXPECT_FALSE(pool.try_get(drop.value()).has_value());
   pool.rollback(microfmt::pool_mark{10}); // larger than the pool: no effect
   EXPECT_EQ(pool.size(), 1u);
   pool.clear();
@@ -1158,8 +1172,8 @@ TEST(NodePool, PooledRollsBackFailedAlternativesInsideChoice) {
   const microfmt::expression_grammar grammar{kMixfixBinary, {}, {}, {}, {}};
 
   // First alternative builds the whole expression, then fails on the missing '!'; the second succeeds.
-  auto with_bang = microfmt::pooled(pool, [&](token_stream &s) -> pool_result {
-    tree_actions<8> actions{pool};
+  auto with_bang = microfmt::pooled([&grammar](token_stream &s, auto &p) -> pool_result {
+    tree_actions<8> actions{p};
     auto tree = microfmt::parse_expression<pool_id>(s, grammar, actions);
     if (!tree) {
       return tree;
@@ -1169,8 +1183,8 @@ TEST(NodePool, PooledRollsBackFailedAlternativesInsideChoice) {
     }
     return tree;
   });
-  auto with_semicolon = microfmt::pooled(pool, [&](token_stream &s) -> pool_result {
-    tree_actions<8> actions{pool};
+  auto with_semicolon = microfmt::pooled([&grammar](token_stream &s, auto &p) -> pool_result {
+    tree_actions<8> actions{p};
     auto tree = microfmt::parse_expression<pool_id>(s, grammar, actions);
     if (!tree) {
       return tree;
@@ -1181,7 +1195,7 @@ TEST(NodePool, PooledRollsBackFailedAlternativesInsideChoice) {
     return tree;
   });
 
-  auto result = microfmt::parse_choice(ts, with_bang, with_semicolon);
+  auto result = microfmt::parse_choice(ts, pool, with_bang, with_semicolon);
   ASSERT_TRUE(result);
   EXPECT_EQ(pool.size(), 5u); // 3 numbers + 2 operators, none left over from the failed alternative
   EXPECT_EQ(evaluate(pool, result.value()), 7);
@@ -1311,7 +1325,7 @@ TEST(StringPool, RollbackDropsLaterStringsAndAllowsReuse) {
 TEST(StringPool, InternAllGivesKeywordsTheFirstIds) {
   microfmt::string_pool<32> pool;
   const microfmt::token at{};
-  const microfmt::string_view words[] = {"let", "print", "if"};
+  const microfmt::array<microfmt::string_view, 3> words{{"let", "print", "if"}};
   ASSERT_TRUE(pool.intern_all(reloco::span<const microfmt::string_view>(words), at));
   EXPECT_EQ(pool.find("let").index, 0u);
   EXPECT_EQ(pool.find("if").index, 2u);
@@ -1321,12 +1335,12 @@ TEST(StringPool, InternAllGivesKeywordsTheFirstIds) {
 TEST(StringPool, PooledRollsBackFailedAlternatives) {
   microfmt::string_pool<32> pool;
   token_stream ts{"abc ;", lexer_rules{}};
-  auto with_bang = microfmt::pooled(pool, [&](token_stream &s) -> reloco::expected<microfmt::string_id, parse_error> {
+  auto with_bang = microfmt::pooled([](token_stream &s, auto &p) -> reloco::expected<microfmt::string_id, parse_error> {
     auto word = s.expect(token_kind::identifier, "expected a name");
     if (!word) {
       return reloco::unexpected<parse_error>(word.error());
     }
-    auto id = pool.intern(word.value());
+    auto id = p.intern(word.value());
     if (!id) {
       return id;
     }
@@ -1335,14 +1349,15 @@ TEST(StringPool, PooledRollsBackFailedAlternatives) {
     }
     return id;
   });
-  auto with_semicolon = [&](token_stream &s) -> reloco::expected<microfmt::string_id, parse_error> {
+  auto with_semicolon = [](token_stream &s,
+                           microfmt::string_pool<32> &p) -> reloco::expected<microfmt::string_id, parse_error> {
     auto word = s.expect(token_kind::identifier, "expected a name");
     if (!word) {
       return reloco::unexpected<parse_error>(word.error());
     }
-    return pool.intern(word.value());
+    return p.intern(word.value());
   };
-  auto result = microfmt::parse_choice(ts, with_bang, with_semicolon);
+  auto result = microfmt::parse_choice(ts, pool, with_bang, with_semicolon);
   ASSERT_TRUE(result);
   EXPECT_EQ(pool.size(), 1u); // "abc" was interned once by the second alternative; the failed one left nothing
   EXPECT_EQ(result.value().index, 0u);
@@ -1376,26 +1391,30 @@ TEST(StringPool, BuilderRulesBusyAbandonAndLimits) {
   const microfmt::token at{};
   microfmt::string_pool<16> pool{8, 100};
   ASSERT_TRUE(pool.intern("base", at));
-  {
+  RELOCO_UNSAFE("uses the pool through a raw pointer while the builder borrows it, to check the run-time guard "
+                "of the C++ API") {
+    microfmt::string_pool<16> *const raw = &pool;
     auto b = pool.begin();
     b.append("tmp");
-    auto busy = pool.intern("x", at); // one writer at a time
+    auto busy = raw->intern("x", at); // one writer at a time
     ASSERT_FALSE(busy);
     EXPECT_EQ(busy.error().message, "string pool busy");
-    auto second = pool.begin();
+    auto second = raw->begin();
     EXPECT_FALSE(second.finish(at));
-    pool.clear(); // ignored while a builder is open
-    EXPECT_EQ(pool.size(), 1u);
+    raw->clear(); // ignored while a builder is open
+    EXPECT_EQ(raw->size(), 1u);
   } // destructor abandons the text
   EXPECT_EQ(pool.bytes(), 4u);
   EXPECT_TRUE(pool.intern("x", at));
 
-  auto b = pool.begin();
-  b.append("abcd"); // 4 + 1 + 4 > 8: the failure is remembered
-  b.append("e");
-  auto failed = b.finish(at);
-  ASSERT_FALSE(failed);
-  EXPECT_EQ(failed.error().message, "string pool full");
+  {
+    auto b = pool.begin();
+    b.append("abcd"); // 4 + 1 + 4 > 8: the failure is remembered
+    b.append("e");
+    auto failed = b.finish(at);
+    ASSERT_FALSE(failed);
+    EXPECT_EQ(failed.error().message, "string pool full");
+  }
   EXPECT_EQ(pool.bytes(), 5u);
   EXPECT_TRUE(pool.intern("ok", at)); // the pool is usable again
 }
@@ -1403,7 +1422,7 @@ TEST(StringPool, BuilderRulesBusyAbandonAndLimits) {
 TEST(Recovery, CollectsSeveralErrorsAndTerminates) {
   // statement := name ';'
   token_stream ts{"a; b b; c d; e;", lexer_rules{}};
-  constexpr microfmt::token_sync kSemicolon[] = {{token_kind::punctuation, ";"}};
+  constexpr microfmt::array<microfmt::token_sync, 1> kSemicolon{{{token_kind::punctuation, ";"}}};
   size_t good = 0;
   size_t errors = 0;
   while (!ts.at_end()) {
@@ -1430,7 +1449,7 @@ TEST(Recovery, CollectsSeveralErrorsAndTerminates) {
 
 TEST(Recovery, StopsAtSyncTokenWithoutConsumingAndHandlesGarbage) {
   token_stream ts{"x y ; z", lexer_rules{}};
-  constexpr microfmt::token_sync kSemicolon[] = {{token_kind::punctuation, ";"}};
+  constexpr microfmt::array<microfmt::token_sync, 1> kSemicolon{{{token_kind::punctuation, ";"}}};
   EXPECT_EQ(microfmt::recover_to(ts, kSemicolon), 2u);
   EXPECT_EQ(ts.peek().text, ";");
   EXPECT_EQ(microfmt::recover_to(ts, kSemicolon), 0u); // already at a sync token
@@ -1440,17 +1459,17 @@ TEST(Recovery, StopsAtSyncTokenWithoutConsumingAndHandlesGarbage) {
   EXPECT_TRUE(garbage.at_end());
 
   token_stream any_kind{"a 1 b", lexer_rules{}};
-  constexpr microfmt::token_sync kInteger[] = {{token_kind::integer, {}}};
+  constexpr microfmt::array<microfmt::token_sync, 1> kInteger{{{token_kind::integer, {}}}};
   EXPECT_EQ(microfmt::recover_to(any_kind, kInteger), 1u);
 }
 
 namespace {
 
-constexpr string_view kTernaryOps[] = {"+", "?", ":"};
+constexpr microfmt::array<string_view, 3> kTernaryOps{{"+", "?", ":"}};
 
 template <typename T> microfmt::span<const T> span_none() { return {}; }
 
-calc_result calc_ternary(string_view input) {
+calc_result calc_ternary(string_view input RELOCO_LIFETIMEBOUND) {
   lexer_rules rules;
   rules.operators = kTernaryOps;
   token_stream ts{input, rules};
@@ -1466,7 +1485,7 @@ calc_result calc_ternary(string_view input) {
   auto ternary = [](const microfmt::ternary_op &, int64_t c, int64_t t, int64_t e) -> calc_result {
     return c != 0 ? t : e;
   };
-  static constexpr binary_op plus[] = {{"+", 10}};
+  static constexpr microfmt::array<binary_op, 1> plus{{{"+", 10}}};
   return microfmt::parse_expression<int64_t>(ts, plus, span_none<prefix_op>(), span_none<microfmt::postfix_op>(),
                                              microfmt::ternary_op{}, primary, binary, prefix, postfix, ternary);
 }
@@ -1509,7 +1528,7 @@ TEST(ErrorList, StoresUpToCapacityAndCountsTheRest) {
 
 namespace {
 
-constexpr microfmt::token_sync kStatementEnd[] = {{token_kind::punctuation, ";"}};
+constexpr microfmt::array<microfmt::token_sync, 1> kStatementEnd{{{token_kind::punctuation, ";"}}};
 
 // statement := identifier ';'
 reloco::expected<void, parse_error> name_statement(token_stream &ts) {
@@ -1719,7 +1738,8 @@ TEST(Repeat, UntilStopsAtTerminatorAndRejectsMissingOrBadItems) {
 
 namespace {
 
-constexpr microfmt::bracket_pair kBraces[] = {{token_kind::punctuation, "{", token_kind::punctuation, "}"}};
+constexpr microfmt::array<microfmt::bracket_pair, 1> kBraces{
+    {{token_kind::punctuation, "{", token_kind::punctuation, "}"}}};
 
 } // namespace
 
@@ -1759,7 +1779,7 @@ TEST(BalancedRecovery, ParseStatementsDoesNotResumeInsideABlock) {
 }
 
 TEST(ExpectOneOf, MatchesAnyKindOrReportsTheGivenMessage) {
-  constexpr token_kind kinds[] = {token_kind::integer, token_kind::string};
+  constexpr microfmt::array<token_kind, 2> kinds{{token_kind::integer, token_kind::string}};
   token_stream ts{"7 \"s\" name", lexer_rules{}};
   auto first = microfmt::expect_one_of(ts, kinds, "expected integer or string");
   ASSERT_TRUE(first);
@@ -1990,7 +2010,7 @@ TEST(Streaming, TakeRawUntilCrossesChunkBordersAndCutsAtFullWindow) {
     token_stream ts{window.ref(), stream_rules()};
     ASSERT_EQ(ts.next().text, "{");
     const microfmt::token raw = ts.take_raw_until("}");
-    EXPECT_EQ(std::string(raw.text.data(), raw.text.size()), body);
+    EXPECT_EQ(std::string(raw.text.to_std()), body);
     EXPECT_FALSE(ts.raw_cut());
     EXPECT_EQ(ts.next().text, "}");
   }
@@ -2128,8 +2148,8 @@ struct plain_actions {
 } // namespace
 
 TEST(ParseExpression, ParenHookSeesParenthesisedOperandsAndMaySkipSuffixes) {
-  constexpr microfmt::binary_op kPlus[] = {{"+", 10}};
-  constexpr microfmt::string_view kPlusBang[] = {"+", "!"};
+  constexpr microfmt::array<microfmt::binary_op, 1> kPlus{{{"+", 10}}};
+  constexpr microfmt::array<microfmt::string_view, 2> kPlusBang{{"+", "!"}};
   microfmt::lexer_rules rules;
   rules.operators = kPlusBang;
   const microfmt::expression_grammar grammar{kPlus, {}, {}, {}, {}};

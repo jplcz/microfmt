@@ -87,7 +87,7 @@ reloco::expected<void, microfmt::parse_error> parse_value(microfmt::token_stream
   if (!guard) {                           // false once nesting exceeds 64
     return reloco::unexpected<microfmt::parse_error>(ts.error_here("nesting too deep"));
   }
-  // ... recurse into nested values; the guard decrements `depth` on return
+  // ... recurse with guard.depth() (the guard holds `depth` while it lives); it decrements on return
 }
 ```
 
@@ -152,6 +152,10 @@ auto prefix = [](const microfmt::prefix_op &op, int64_t v) -> reloco::expected<i
 // T is the value type; the last argument (default 64) limits nesting depth.
 auto result = microfmt::parse_expression<int64_t>(ts, kBinary, kPrefix, primary, binary, prefix);
 ```
+
+`make_binary`, `make_prefix` and `make_ternary` may take a trailing `const microfmt::token_stream &`, positioned
+after the operand, to locate their errors (`s.error_here("division by zero")`). Take it there instead of capturing
+`ts`: the parser advances `ts`, and a callback holding it too would alias it.
 
 Operators are matched by spelling against `op` and `keyword` tokens (so `and`
 or `mod` work if they are keywords). The stream is left after the expression;
@@ -471,15 +475,16 @@ microfmt::node_pool<node, 16> pool{1000};
 // make() stores a node and returns its handle, or the parse_error "node pool full" located at `at`.
 auto leaf = pool.make(tok, node{42, 0, tok, {}, {}});
 
-// get() returns a checked reference to the node (terminates on a bad handle); try_get() returns an
-// empty pointer instead. Both need an lvalue pool: pool().get(id) on a temporary does not compile.
-auto ref = pool.get(leaf.value());
+// get() returns a reference to the node (terminates on a bad handle); try_get() returns an
+// optional_ref, empty for a bad handle. Both need an lvalue pool: pool().get(id) on a temporary does not compile.
+const auto &ref = pool.get(leaf.value());
 
 // Backtracking: pooled() wraps a rule so that when it fails the pool goes back to its earlier size.
-// It composes with attempt, parse_choice and parse_optional.
-auto a = microfmt::pooled(pool, [&](microfmt::token_stream &s) { return rule_a(s, pool); });
-auto b = microfmt::pooled(pool, [&](microfmt::token_stream &s) { return rule_b(s, pool); });
-auto result = microfmt::parse_choice(ts, a, b);
+// The rules take the pool as an argument rather than capturing it (only one may borrow it at a time), and
+// attempt, parse_choice and parse_optional pass it along: parse_choice(ts, pool, rules...).
+auto a = microfmt::pooled(rule_a);   // rule_a(token_stream &, pool_type &)
+auto b = microfmt::pooled(rule_b);
+auto result = microfmt::parse_choice(ts, pool, a, b);
 
 // For a tree that is only needed for one statement: mark, parse, use, rollback.
 const microfmt::pool_mark before = pool.mark();
@@ -568,9 +573,10 @@ auto id = builder.finish(literal);   // the id; if an equal string exists it is 
 While a builder is open, `intern` fails with "string pool busy" and `rollback`/`clear` do nothing. Do not append
 a view that came from `view(id)`.
 
-**Backtracking.** `mark()`/`rollback()` and `pooled(strings, rule)` work like the node pool: a failed
+**Backtracking.** `mark()`/`rollback()` and `pooled(rule)` work like the node pool: a failed
 alternative gives its strings back. Leftover strings are harmless (they only use capacity), so rollback is an
-optimisation for long-running parsers. To roll several pools back together, nest `pooled` calls. As with the
+optimisation for long-running parsers. To roll several pools back together, pass a struct holding them whose
+`mark()`/`rollback()` cover all of them. As with the
 node pool, do not combine rollback with `memoize` on ids of the same pool.
 
 **Streaming.** Intern before `discard_consumed()` and keep `string_id`s in nodes instead of tokens or views;

@@ -13,7 +13,7 @@
  * may produce many tiny writes, so this sink collects them and calls your
  * function once per full chunk.
  *
- * How: give it a context and a function. Full chunks are sent automatically;
+ * How: give it a send callback (`reloco::function_ref`). Full chunks are sent automatically;
  * call `flush()` to send a partial chunk (a short packet also marks the end
  * of a USB transfer). With `flush_on_newline` every `\n` flushes, which suits
  * interactive consoles. The sink never flushes from its destructor, because
@@ -23,6 +23,7 @@
 #include "../microfmt.hpp"
 #include "../reloco.hpp"
 #include <cstddef>
+#include <reloco/function_ref.hpp>
 
 namespace microfmt {
 
@@ -32,11 +33,11 @@ template <std::size_t ChunkSize> class RELOCO_POINTER chunked_sink {
 
 public:
   /** @brief Receives one chunk of 1..ChunkSize bytes; the view is valid only during the call. */
-  using send_fn_t = void (*)(void *ctx, string_view chunk) noexcept;
+  using send_fn = reloco::function_ref<void(string_view)>;
 
-  // opaque callback context, same contract as microfmt::sink
-  chunked_sink(void *ctx RELOCO_LIFETIMEBOUND, send_fn_t send, bool flush_on_newline = false) noexcept
-      : ctx_(ctx), send_(send), flush_on_newline_(flush_on_newline) {}
+  /** @brief Borrows @p send (and what it is bound to) for the sink's lifetime. */
+  explicit chunked_sink(send_fn send RELOCO_LIFETIMEBOUND, bool flush_on_newline = false) noexcept
+      : send_(send), flush_on_newline_(flush_on_newline) {}
 
   chunked_sink(const chunked_sink &) = delete;
   chunked_sink &operator=(const chunked_sink &) = delete;
@@ -61,15 +62,14 @@ public:
     }
     const std::size_t n = used_;
     used_ = 0;
-    send_(ctx_, string_view(buffer_.data(), n));
+    send_(string_view(buffer_.as_span().first(n)));
   }
 
   /** @brief Bytes buffered and not yet sent. */
   [[nodiscard]] std::size_t pending() const noexcept { return used_; }
 
 private:
-  void *ctx_{nullptr}; // opaque callback context
-  send_fn_t send_{nullptr};
+  send_fn send_;
   bool flush_on_newline_{false};
   microfmt::array<char, ChunkSize> buffer_{};
   std::size_t used_{0};

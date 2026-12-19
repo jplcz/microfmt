@@ -265,7 +265,7 @@ private:
       n.a = l;
       n.b = r;
       // A division by zero is reported at the divisor.
-      n.at = self->pool_.get(r)->at;
+      n.at = self->pool_.get(r).at;
       return self->pool_.make(n.at, n);
     }
 
@@ -273,7 +273,7 @@ private:
       node n;
       n.kind = node_kind::negate;
       n.a = v;
-      n.at = self->pool_.get(v)->at;
+      n.at = self->pool_.get(v).at;
       return self->pool_.make(n.at, n);
     }
 
@@ -315,7 +315,7 @@ private:
     n.a = c;
     n.b = t;
     n.c = e;
-    n.at = pool_.get(c)->at;
+    n.at = pool_.get(c).at;
     return pool_.make(n.at, n);
   }
 
@@ -418,8 +418,7 @@ private:
 
   // Walks the tree. The pool is not changed while this runs, so the borrowed node stays valid.
   value_result evaluate(node_id<node> id) noexcept {
-    const auto ref = pool_.get(id);
-    const node &n = *ref;
+    const node &n = pool_.get(id);
     switch (n.kind) {
     case node_kind::number:
       return n.value;

@@ -18,8 +18,8 @@ constexpr std::size_t max_registers = 128;
 constexpr std::size_t max_register_bytes = 80;
 
 struct register_state {
-  std::array<std::array<uint8_t, max_register_bytes>, max_registers> values{};
-  std::array<std::size_t, max_registers> sizes{};
+  microfmt::array<microfmt::array<uint8_t, max_register_bytes>, max_registers> values{};
+  microfmt::array<std::size_t, max_registers> sizes{};
   uint32_t read_failure{std::numeric_limits<uint32_t>::max()};
   uint32_t write_failure{std::numeric_limits<uint32_t>::max()};
   std::size_t write_count{0};
@@ -28,26 +28,27 @@ struct register_state {
 bool read_register(const register_state &state, microfmt::address_space_ref, uint32_t dwarf_index,
                    microfmt::span<std::byte> out_value) noexcept {
   if (dwarf_index >= state.values.size() || dwarf_index == state.read_failure ||
-      state.sizes.at(dwarf_index) != out_value.size()) {
+      state.sizes[dwarf_index] != out_value.size()) {
     return false;
   }
-  out_value.copy_from(microfmt::span<const uint8_t>(state.values.at(dwarf_index)).first(out_value.size()).as_bytes());
+  out_value.copy_from(microfmt::span<const uint8_t>(state.values[dwarf_index]).first(out_value.size()).as_bytes());
   return true;
 }
 
 bool write_register(register_state &state, microfmt::address_space_ref, uint32_t dwarf_index,
                     microfmt::span<const std::byte> value) noexcept {
   if (dwarf_index >= state.values.size() || dwarf_index == state.write_failure ||
-      value.size() > state.values.at(dwarf_index).size()) {
+      value.size() > state.values[dwarf_index].size()) {
     return false;
   }
-  microfmt::span<uint8_t>(state.values.at(dwarf_index)).first(value.size()).as_writable_bytes().copy_from(value);
-  state.sizes.at(dwarf_index) = value.size();
+  microfmt::span<uint8_t>(state.values[dwarf_index]).first(value.size()).as_writable_bytes().copy_from(value);
+  state.sizes[dwarf_index] = value.size();
   ++state.write_count;
   return true;
 }
 
-microfmt::register_context_ref make_context(register_state &state, microfmt::span<std::byte> scratch = {}) {
+microfmt::register_context_ref make_context(register_state &state RELOCO_LIFETIMEBOUND,
+                                            microfmt::span<std::byte> scratch RELOCO_LIFETIMEBOUND = {}) {
   return microfmt::make_register_context_ref<read_register, write_register>(state, {}, scratch);
 }
 
@@ -63,17 +64,17 @@ TEST(GdbRegisterArray, EncodesAndDecodesSingleRegister) {
   source.values[microfmt::dwarf::x86_64::rax][7] = 0x89;
   source.sizes[microfmt::dwarf::x86_64::rax] = 8;
   auto source_context = make_context(source);
-  const auto *mapping = microfmt::gdb::register_traits<microfmt::gdb::tags::x86_64>::find_by_name("rax");
-  ASSERT_NE(mapping, nullptr);
+  const auto mapping = microfmt::gdb::register_traits<microfmt::gdb::tags::x86_64>::find_by_name("rax");
+  ASSERT_TRUE(mapping.has_value());
 
   microfmt::buffer_sink<32> encoded;
-  microfmt::gdb::register_array_encoder::encode_single_register(encoded.as_sink(), source_context, *mapping);
+  microfmt::gdb::register_array_encoder::encode_single_register(encoded.as_sink(), source_context, mapping.value());
   EXPECT_EQ(encoded.view(), "0123abcdef456789");
 
   register_state destination;
   auto destination_context = make_context(destination);
-  EXPECT_TRUE(
-      microfmt::gdb::register_array_decoder::decode_single_register("0123ABCDEF456789", destination_context, *mapping));
+  EXPECT_TRUE(microfmt::gdb::register_array_decoder::decode_single_register("0123ABCDEF456789", destination_context,
+                                                                            mapping.value()));
   EXPECT_EQ(destination.write_count, 1U);
   EXPECT_EQ(destination.sizes[microfmt::dwarf::x86_64::rax], 8U);
   EXPECT_EQ(destination.values[microfmt::dwarf::x86_64::rax], source.values[microfmt::dwarf::x86_64::rax]);
@@ -151,7 +152,7 @@ TEST(GdbRegisterArray, UsesContextScratchForLargeRegisters) {
   for (std::size_t i = 0; i < byte_size; ++i) {
     source.values[mapping.dwarf_index][i] = static_cast<uint8_t>(i);
   }
-  std::byte source_scratch[byte_size]{};
+  microfmt::array<std::byte, byte_size> source_scratch{{}};
   auto source_context = make_context(source, source_scratch);
   microfmt::buffer_sink<byte_size * 2> encoded;
 
@@ -161,7 +162,7 @@ TEST(GdbRegisterArray, UsesContextScratchForLargeRegisters) {
   EXPECT_EQ(encoded.view().substr(encoded.view().size() - 8), "3d3e3f40");
 
   register_state destination;
-  std::byte destination_scratch[byte_size]{};
+  microfmt::array<std::byte, byte_size> destination_scratch{{}};
   auto destination_context = make_context(destination, destination_scratch);
   EXPECT_TRUE(
       microfmt::gdb::register_array_decoder::decode_single_register(encoded.view(), destination_context, mapping));

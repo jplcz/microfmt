@@ -44,7 +44,8 @@ uint8_t pattern_byte(uint64_t address) { return static_cast<uint8_t>((address * 
 template <> struct microfmt::address_space_traits<fake_core_tag> {
   using context_type = fake_core_memory;
 
-  static bool read_bytes(const context_type &context, uintptr_t address, microfmt::span<std::byte> destination) noexcept {
+  static bool read_bytes(const context_type &context, uintptr_t address,
+                         microfmt::span<std::byte> destination) noexcept {
     if (address < context.base || address + destination.size() > context.base + context.pages * page)
       return false;
     if (destination.size() > 1 && context.fail_bulk_reads)
@@ -54,14 +55,12 @@ template <> struct microfmt::address_space_traits<fake_core_tag> {
       const uint64_t current = address + i;
       if (static_cast<int64_t>((current - context.base) / page) == context.hole_page)
         return false;
-      bytes[i] =
-          static_cast<int64_t>((current - context.base) / page) == context.zero_page ? 0 : pattern_byte(current);
+      bytes[i] = static_cast<int64_t>((current - context.base) / page) == context.zero_page ? 0 : pattern_byte(current);
     }
     return true;
   }
 
-  static bool read_string(const context_type &, uintptr_t, microfmt::span<char>, size_t &,
-                          bool &) noexcept {
+  static bool read_string(const context_type &, uintptr_t, microfmt::span<char>, size_t &, bool &) noexcept {
     return false;
   }
 };
@@ -102,6 +101,12 @@ std::string text_at(const std::vector<char> &data, size_t offset, size_t length)
   return result;
 }
 
+// Appends `text` to `out` (Rust's extend_from_slice).
+void append_text(std::vector<char> &out, microfmt::string_view text) {
+  for (const char c : text)
+    out.push_back(c);
+}
+
 uint64_t load_le(const std::vector<char> &data, size_t offset, size_t bytes) {
   uint64_t value = 0;
   for (size_t i = 0; i < bytes; ++i)
@@ -112,7 +117,10 @@ uint64_t load_le(const std::vector<char> &data, size_t offset, size_t bytes) {
 struct core_fixture {
   fake_core_memory memory;
   fake_registers registers;
-  std::byte register_scratch[8]{};
+  // The thread's register context holds this space, so it lives as long as the fixture (it copies `memory` as
+  // it is now; dump() reads the memory as the test left it).
+  microfmt::address_space<fake_core_tag> space{memory};
+  microfmt::array<std::byte, 8> register_scratch{};
   std::vector<cd::core_region> regions{{base_address, 8 * page, cd::pf_r | cd::pf_w}};
   std::vector<cd::core_thread> threads;
   std::vector<cd::core_mapped_file> files;
@@ -123,24 +131,24 @@ struct core_fixture {
   microfmt::array<char, 1024> chunk{};
 
   explicit core_fixture(bool with_file = true) {
-    microfmt::address_space<fake_core_tag> space(memory);
-    threads.push_back({});
-    threads[0].id = 42;
-    threads[0].signal = 11;
-    threads[0].regs =
+    cd::core_thread thread{};
+    thread.id = 42;
+    thread.signal = 11;
+    thread.regs =
         microfmt::make_read_only_register_context_ref<read_fake_register>(registers, space.ref(), register_scratch);
+    threads.push_back(thread);
     if (with_file)
       files.push_back({base_address, base_address + 4 * page, 0, "/bin/app"});
   }
 
   std::vector<char> dump(cd::core_plan &plan, cd::core_stats &stats, uint64_t budget = ~uint64_t{0}) {
-    const microfmt::address_space<fake_core_tag> space(memory);
+    const microfmt::address_space<fake_core_tag> dump_space(memory); // the memory as the test left it
     const cd::span_core_source source(regions, threads, files, auxv, process_info, siginfo);
-    const cd::elf_core_writer<cd::arch_x86_64, cd::span_core_source> writer(source, space.ref(), chunk, budget,
+    const cd::elf_core_writer<cd::arch_x86_64, cd::span_core_source> writer(source, dump_space.ref(), chunk, budget,
                                                                             skip_zero_pages);
     plan = writer.plan();
     std::vector<char> out;
-    auto append = [&out](microfmt::string_view text) { out.insert(out.end(), text.begin(), text.end()); };
+    auto append = [&out](microfmt::string_view text) { append_text(out, text); };
     microfmt::callback_sink<decltype(append)> callback(append);
     stats = writer.write(callback.as_sink(), plan);
     return out;
@@ -278,7 +286,7 @@ TEST(ElfCoreWriter, ChangedTargetKeepsSizeAndReportsMismatch) {
   const cd::span_core_source source(fixture.regions, fixture.threads, fixture.files);
   const cd::elf_core_writer<cd::arch_x86_64, cd::span_core_source> writer(source, space.ref(), fixture.chunk);
   std::vector<char> out;
-  auto append = [&out](microfmt::string_view text) { out.insert(out.end(), text.begin(), text.end()); };
+  auto append = [&out](microfmt::string_view text) { append_text(out, text); };
   microfmt::callback_sink<decltype(append)> callback(append);
   stats = writer.write(callback.as_sink(), plan);
   EXPECT_EQ(out.size(), plan.total_size);
@@ -332,17 +340,17 @@ template <typename Arch> std::vector<char> dump_arm(cd::core_plan &plan, cd::cor
   fake_core_memory memory;
   const microfmt::address_space<fake_core_tag> space(memory);
   int unused_state = 0;
-  std::byte register_scratch[8]{};
-  cd::core_thread threads[] = {{7, 4,
-                                microfmt::make_read_only_register_context_ref<read_fake_arm_register>(
-                                    unused_state, space.ref(), register_scratch)}};
-  cd::core_region regions[] = {{base_address, 2 * page, cd::pf_r}};
+  microfmt::array<std::byte, 8> register_scratch{{}};
+  microfmt::array<cd::core_thread, 1> threads{{{7, 4,
+                                                microfmt::make_read_only_register_context_ref<read_fake_arm_register>(
+                                                    unused_state, space.ref(), register_scratch)}}};
+  microfmt::array<cd::core_region, 1> regions{{{base_address, 2 * page, cd::pf_r}}};
   const cd::span_core_source source(regions, threads);
   microfmt::array<char, 1024> chunk{};
   const cd::elf_core_writer<Arch, cd::span_core_source> writer(source, space.ref(), chunk);
   plan = writer.plan();
   std::vector<char> out;
-  auto append = [&out](microfmt::string_view text) { out.insert(out.end(), text.begin(), text.end()); };
+  auto append = [&out](microfmt::string_view text) { append_text(out, text); };
   microfmt::callback_sink<decltype(append)> callback(append);
   stats = writer.write(callback.as_sink(), plan);
   return out;
@@ -402,17 +410,17 @@ template <typename Arch> std::vector<char> dump_wide(cd::core_plan &plan) {
   fake_core_memory memory;
   const microfmt::address_space<fake_core_tag> space(memory);
   int unused_state = 0;
-  std::byte register_scratch[8]{};
-  cd::core_thread threads[] = {{7, 4,
-                                microfmt::make_read_only_register_context_ref<read_fake_wide_register>(
-                                    unused_state, space.ref(), register_scratch)}};
-  cd::core_region regions[] = {{base_address, page, cd::pf_r}};
+  microfmt::array<std::byte, 8> register_scratch{{}};
+  microfmt::array<cd::core_thread, 1> threads{{{7, 4,
+                                                microfmt::make_read_only_register_context_ref<read_fake_wide_register>(
+                                                    unused_state, space.ref(), register_scratch)}}};
+  microfmt::array<cd::core_region, 1> regions{{{base_address, page, cd::pf_r}}};
   const cd::span_core_source source(regions, threads);
   microfmt::array<char, 1024> chunk{};
   const cd::elf_core_writer<Arch, cd::span_core_source> writer(source, space.ref(), chunk);
   plan = writer.plan();
   std::vector<char> out;
-  auto append = [&out](microfmt::string_view text) { out.insert(out.end(), text.begin(), text.end()); };
+  auto append = [&out](microfmt::string_view text) { append_text(out, text); };
   microfmt::callback_sink<decltype(append)> callback(append);
   EXPECT_FALSE(writer.write(callback.as_sink(), plan).plan_mismatch);
   return out;
@@ -517,19 +525,19 @@ TEST(ElfCoreWriter, ProcessAndSignalInfoUseNarrowFieldsOn32Bit) {
   fake_core_memory memory;
   const microfmt::address_space<fake_core_tag> space(memory);
   int unused_state = 0;
-  std::byte register_scratch[8]{};
-  cd::core_thread threads[] = {{7, 4,
-                                microfmt::make_read_only_register_context_ref<read_fake_wide_register>(
-                                    unused_state, space.ref(), register_scratch)}};
-  cd::core_region regions[] = {{base_address, page, cd::pf_r}};
-  const cd::core_process_info process[] = {{9, 2, 3, 4, 0x12345, 6, 0, 'R', "x", "x y"}};
-  const cd::core_siginfo signal[] = {{4, 0, 2, 0x1234}};
+  microfmt::array<std::byte, 8> register_scratch{{}};
+  microfmt::array<cd::core_thread, 1> threads{{{7, 4,
+                                                microfmt::make_read_only_register_context_ref<read_fake_wide_register>(
+                                                    unused_state, space.ref(), register_scratch)}}};
+  microfmt::array<cd::core_region, 1> regions{{{base_address, page, cd::pf_r}}};
+  const microfmt::array<cd::core_process_info, 1> process{{{9, 2, 3, 4, 0x12345, 6, 0, 'R', "x", "x y"}}};
+  const microfmt::array<cd::core_siginfo, 1> signal{{{4, 0, 2, 0x1234}}};
   const cd::span_core_source source(regions, threads, {}, {}, process, signal);
   microfmt::array<char, 1024> chunk{};
   const cd::elf_core_writer<cd::arch_arm_cortex_a, cd::span_core_source> writer(source, space.ref(), chunk);
   const cd::core_plan plan = writer.plan();
   std::vector<char> out;
-  auto append = [&out](microfmt::string_view text) { out.insert(out.end(), text.begin(), text.end()); };
+  auto append = [&out](microfmt::string_view text) { append_text(out, text); };
   microfmt::callback_sink<decltype(append)> callback(append);
   EXPECT_FALSE(writer.write(callback.as_sink(), plan).plan_mismatch);
   EXPECT_EQ(out.size(), plan.total_size);
@@ -703,14 +711,14 @@ TEST(ElfCoreWriterRegset, ScratchSmallerThanLargestSetIsRejected) {
 
 template <typename Arch>
 std::vector<char> dump_thread(const cd::core_thread &thread, microfmt::address_space_ref space, cd::core_plan &plan) {
-  cd::core_thread threads[] = {thread};
-  cd::core_region regions[] = {{base_address, page, cd::pf_r}};
+  microfmt::array<cd::core_thread, 1> threads{{thread}};
+  microfmt::array<cd::core_region, 1> regions{{{base_address, page, cd::pf_r}}};
   const cd::span_core_source source(regions, threads);
   microfmt::array<char, 1024> chunk{};
   const cd::elf_core_writer<Arch, cd::span_core_source> writer(source, space, chunk);
   plan = writer.plan();
   std::vector<char> out;
-  auto append = [&out](microfmt::string_view text) { out.insert(out.end(), text.begin(), text.end()); };
+  auto append = [&out](microfmt::string_view text) { append_text(out, text); };
   microfmt::callback_sink<decltype(append)> callback(append);
   EXPECT_FALSE(writer.write(callback.as_sink(), plan).plan_mismatch);
   return out;
@@ -726,7 +734,7 @@ TEST(CoredumpRegisterSets, X86_64StructFeedsRegistersAndFxsave) {
   regs.segments[cd::x86_64_core_registers::cs] = 0x33;
   regs.fxsave[0] = 0xAB;
   regs.fxsave[511] = 0xCD;
-  std::byte scratch[16]{};
+  microfmt::array<std::byte, 16> scratch{{}};
   cd::x86_64_core_register_context mapped(regs, space.ref(), scratch);
 
   cd::core_plan plan;
@@ -746,7 +754,7 @@ TEST(CoredumpRegisterSets, X86_64StructFeedsRegistersAndFxsave) {
 TEST(CoredumpRegisterSets, CortexAndAarch64StructsFeedRegistersAndImages) {
   fake_core_memory memory;
   const microfmt::address_space<fake_core_tag> space(memory);
-  std::byte scratch[16]{};
+  microfmt::array<std::byte, 16> scratch{{}};
 
   cd::cortex_a_core_registers arm{};
   arm.r[15] = 0x08001234;
@@ -791,14 +799,13 @@ parsed_frames parse_frames(const std::vector<char> &stream) {
     const size_t length = load_le(stream, pos + 3, 2);
     if (pos + 5 + length + 2 > stream.size())
       return result;
-    const std::string body(stream.begin() + static_cast<std::ptrdiff_t>(pos + 2),
-                           stream.begin() + static_cast<std::ptrdiff_t>(pos + 5 + length));
+    const microfmt::string_view all{microfmt::span<const char>(stream)};
+    const std::string body(all.substr(pos + 2, 3 + length).to_std());
     if (cd::detail::crc16_update(0xFFFF, body) != load_le(stream, pos + 5 + length, 2))
       return result;
     ++result.frames;
     if (type == cd::frame_type_data) {
-      result.payload.insert(result.payload.end(), stream.begin() + static_cast<std::ptrdiff_t>(pos + 5),
-                            stream.begin() + static_cast<std::ptrdiff_t>(pos + 5 + length));
+      append_text(result.payload, all.substr(pos + 5, length));
     } else {
       result.declared_total = static_cast<uint32_t>(load_le(stream, pos + 5, 4));
       result.ok = pos + 5 + length + 2 == stream.size();
@@ -815,7 +822,7 @@ TEST(CoredumpFramedSink, FramesRoundTripAndCarryTotal) {
   const auto direct = fixture.dump(plan, stats);
 
   std::vector<char> wire;
-  auto append = [&wire](microfmt::string_view text) { wire.insert(wire.end(), text.begin(), text.end()); };
+  auto append = [&wire](microfmt::string_view text) { append_text(wire, text); };
   microfmt::callback_sink<decltype(append)> callback(append);
   cd::framed_sink<100> framed(callback.as_sink());
   const microfmt::address_space<fake_core_tag> space(fixture.memory);
@@ -833,7 +840,7 @@ TEST(CoredumpFramedSink, FramesRoundTripAndCarryTotal) {
 
 TEST(CoredumpFramedSink, EmptyStreamStillHasEndFrame) {
   std::vector<char> wire;
-  auto append = [&wire](microfmt::string_view text) { wire.insert(wire.end(), text.begin(), text.end()); };
+  auto append = [&wire](microfmt::string_view text) { append_text(wire, text); };
   microfmt::callback_sink<decltype(append)> callback(append);
   cd::framed_sink<16> framed(callback.as_sink());
   framed.finish();

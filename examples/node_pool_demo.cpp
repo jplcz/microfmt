@@ -54,7 +54,7 @@ struct tree_actions {
   }
 
   tree_result make_binary(const microfmt::binary_op &op, handle l, handle r) const {
-    const microfmt::token at = pool.get(l)->at;
+    const microfmt::token at = pool.get(l).at;
     return pool.make(at, node{0, op.text[0], at, l, r});
   }
 };
@@ -66,8 +66,7 @@ tree_result parse_sum(token_stream &ts, pool_type &pool) {
 }
 
 void print_tree(const pool_type &pool, handle id, std::string &out) {
-  const auto ref = pool.get(id);
-  const node &n = *ref;
+  const node &n = pool.get(id);
   if (n.op == 0) {
     out += std::to_string(n.value);
     return;
@@ -104,8 +103,8 @@ int main() {
   {
     pool_type pool;
     token_stream ts{"1 + 2 * 3;", rules};
-    auto with_bang = microfmt::pooled(pool, [&pool](token_stream &s) -> tree_result {
-      auto tree = parse_sum(s, pool);
+    auto with_bang = microfmt::pooled([](token_stream &s, pool_type &p) -> tree_result {
+      auto tree = parse_sum(s, p);
       if (!tree) {
         return tree;
       }
@@ -114,14 +113,14 @@ int main() {
       }
       return tree;
     });
-    auto with_semicolon = microfmt::pooled(pool, [&pool](token_stream &s) -> tree_result {
-      auto tree = parse_sum(s, pool);
+    auto with_semicolon = microfmt::pooled([](token_stream &s, pool_type &p) -> tree_result {
+      auto tree = parse_sum(s, p);
       if (tree && !s.expect(token_kind::punctuation, ";", "expected ';'")) {
         return reloco::unexpected<parse_error>(s.error_here("expected ';'"));
       }
       return tree;
     });
-    const tree_result tree = microfmt::parse_choice(ts, with_bang, with_semicolon);
+    const tree_result tree = microfmt::parse_choice(ts, pool, with_bang, with_semicolon);
     microfmt::format_to(out.as_sink(), "after backtracking: {} nodes (not 10)\n", pool.size());
     (void)tree;
   }

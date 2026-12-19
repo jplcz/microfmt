@@ -15,6 +15,7 @@
 #include <microfmt/log/log_msg.hpp>
 #include <microfmt/log/sink_adapter.hpp>
 #include <microfmt/sinks/chunked_sink.hpp>
+#include <reloco/cell.hpp>
 
 namespace {
 
@@ -23,42 +24,70 @@ struct itm_store {
   std::uint8_t width;
 };
 
-std::vector<itm_store> itm_stores;
-std::uint32_t itm_busy_polls = 0;
+// An ITM port that stays busy for `busy_polls` polls, then records every store.
+struct fake_itm {
+  std::vector<itm_store> stores;
+  std::uint32_t busy_polls{0};
 
-bool itm_ready(std::uintptr_t) noexcept {
-  if (itm_busy_polls > 0) {
-    --itm_busy_polls;
-    return false;
+  bool ready(std::uintptr_t) noexcept {
+    if (busy_polls > 0) {
+      --busy_polls;
+      return false;
+    }
+    return true;
   }
-  return true;
-}
+  void store(std::uintptr_t, std::uint32_t value, std::uint8_t width) noexcept { stores.push_back({value, width}); }
+};
 
-void itm_write(std::uintptr_t, std::uint32_t value, std::uint8_t width) noexcept {
-  itm_stores.push_back({value, width});
+microfmt::itm_sink itm_over(fake_itm &itm RELOCO_LIFETIMEBOUND, std::uint32_t max_spins = 100000) {
+  return microfmt::itm_sink(0, microfmt::itm_sink::ready_fn(reloco::nontype<&fake_itm::ready>, itm),
+                            microfmt::itm_sink::store_fn(reloco::nontype<&fake_itm::store>, itm), max_spins);
 }
 
 struct fake_uart {
   std::string sent;
   std::uint32_t busy_polls{0};
+
+  bool ready() noexcept {
+    if (busy_polls > 0) {
+      --busy_polls;
+      return false;
+    }
+    return true;
+  }
+  void put(std::uint8_t byte) noexcept { sent.push_back(static_cast<char>(byte)); }
 };
 
-bool uart_ready(void *ctx) noexcept {
-  auto *u = static_cast<fake_uart *>(ctx);
-  if (u->busy_polls > 0) {
-    --u->busy_polls;
-    return false;
+microfmt::uart_sink uart_over(fake_uart &uart RELOCO_LIFETIMEBOUND, bool translate_crlf = true,
+                              std::uint32_t max_spins = 100000) {
+  return microfmt::uart_sink(microfmt::uart_sink::tx_ready_fn(reloco::nontype<&fake_uart::ready>, uart),
+                             microfmt::uart_sink::put_byte_fn(reloco::nontype<&fake_uart::put>, uart), translate_crlf,
+                             max_spins);
+}
+
+// Collects the chunks a chunked_sink sends; the test reads them while the sink still holds the log (Rust's
+// RefCell shared by the callback and the test).
+struct chunk_log {
+  reloco::ref_cell<std::vector<std::string>> chunks;
+
+  void add(microfmt::string_view chunk) const noexcept {
+    auto all = chunks.borrow_mut();
+    all->emplace_back(chunk.to_std());
   }
-  return true;
-}
+  [[nodiscard]] std::size_t size() const {
+    const auto all = chunks.borrow();
+    return all->size();
+  }
+  [[nodiscard]] std::string at(std::size_t i) const {
+    const auto all = chunks.borrow();
+    return all->at(i);
+  }
 
-void uart_put(void *ctx, std::uint8_t byte) noexcept {
-  static_cast<fake_uart *>(ctx)->sent.push_back(static_cast<char>(byte));
-}
-
-void collect_chunk(void *ctx, microfmt::string_view chunk) noexcept {
-  static_cast<std::vector<std::string> *>(ctx)->emplace_back(chunk.data(), chunk.size());
-}
+  template <std::size_t N>
+  [[nodiscard]] typename microfmt::chunked_sink<N>::send_fn sender() const & noexcept RELOCO_LIFETIMEBOUND {
+    return typename microfmt::chunked_sink<N>::send_fn(reloco::nontype<&chunk_log::add>, *this);
+  }
+};
 
 } // namespace
 
@@ -98,18 +127,19 @@ TEST(RttSinkTest, FormatsThroughTypeErasedSink) {
 }
 
 TEST(ItmSinkTest, UsesWidestAlignedStoresLittleEndian) {
-  itm_stores.clear();
-  itm_busy_polls = 0;
-  microfmt::itm_sink itm(microfmt::itm_sink::port_address(0), itm_ready, itm_write);
-  itm.write("ABCDEFG");
+  fake_itm port;
+  {
+    auto itm = itm_over(port);
+    itm.write("ABCDEFG");
+  }
 
-  ASSERT_EQ(itm_stores.size(), 3U);
-  EXPECT_EQ(itm_stores[0].width, 4);
-  EXPECT_EQ(itm_stores[0].value, 0x44434241U);
-  EXPECT_EQ(itm_stores[1].width, 2);
-  EXPECT_EQ(itm_stores[1].value, 0x4645U);
-  EXPECT_EQ(itm_stores[2].width, 1);
-  EXPECT_EQ(itm_stores[2].value, 0x47U);
+  ASSERT_EQ(port.stores.size(), 3U);
+  EXPECT_EQ(port.stores.at(0).width, 4);
+  EXPECT_EQ(port.stores.at(0).value, 0x44434241U);
+  EXPECT_EQ(port.stores.at(1).width, 2);
+  EXPECT_EQ(port.stores.at(1).value, 0x4645U);
+  EXPECT_EQ(port.stores.at(2).width, 1);
+  EXPECT_EQ(port.stores.at(2).value, 0x47U);
 }
 
 TEST(ItmSinkTest, PortAddressIsBasePlusFourPerPort) {
@@ -118,77 +148,86 @@ TEST(ItmSinkTest, PortAddressIsBasePlusFourPerPort) {
 }
 
 TEST(ItmSinkTest, WaitsForFifoThenDropsAfterSpinLimit) {
-  itm_stores.clear();
-  itm_busy_polls = 3;
-  microfmt::itm_sink waiting(0, itm_ready, itm_write, 10);
-  waiting.write("AB");
-  EXPECT_EQ(itm_stores.size(), 1U);
-  EXPECT_EQ(waiting.dropped_bytes(), 0U);
+  fake_itm slow;
+  slow.busy_polls = 3;
+  size_t dropped = 0;
+  {
+    auto waiting = itm_over(slow, 10);
+    waiting.write("AB");
+    dropped = waiting.dropped_bytes();
+  }
+  EXPECT_EQ(slow.stores.size(), 1U);
+  EXPECT_EQ(dropped, 0U);
 
-  itm_stores.clear();
-  itm_busy_polls = 1000;
-  microfmt::itm_sink stuck(0, itm_ready, itm_write, 2);
-  stuck.write("ABCD");
-  EXPECT_TRUE(itm_stores.empty());
-  EXPECT_EQ(stuck.dropped_bytes(), 4U);
+  fake_itm busy;
+  busy.busy_polls = 1000;
+  {
+    auto stuck = itm_over(busy, 2);
+    stuck.write("ABCD");
+    dropped = stuck.dropped_bytes();
+  }
+  EXPECT_TRUE(busy.stores.empty());
+  EXPECT_EQ(dropped, 4U);
 }
 
 TEST(UartSinkTest, ExpandsNewlineWhenRequested) {
   fake_uart uart;
-  microfmt::uart_sink sink(&uart, uart_ready, uart_put);
-  sink.write("a\nb");
+  uart_over(uart).write("a\nb");
   EXPECT_EQ(uart.sent, "a\r\nb");
 
   fake_uart raw;
-  microfmt::uart_sink plain(&raw, uart_ready, uart_put, false);
-  plain.write("a\nb");
+  uart_over(raw, false).write("a\nb");
   EXPECT_EQ(raw.sent, "a\nb");
 }
 
 TEST(UartSinkTest, DropsRemainderWhenTransmitterStaysBusy) {
   fake_uart uart;
   uart.busy_polls = 1000;
-  microfmt::uart_sink sink(&uart, uart_ready, uart_put, true, 5);
-  sink.write("hello");
+  size_t dropped = 0;
+  {
+    auto sink = uart_over(uart, true, 5);
+    sink.write("hello");
+    dropped = sink.dropped_bytes();
+  }
 
   EXPECT_TRUE(uart.sent.empty());
-  EXPECT_EQ(sink.dropped_bytes(), 5U);
+  EXPECT_EQ(dropped, 5U);
 }
 
 TEST(ChunkedSinkTest, SendsFullChunksAndKeepsRemainderUntilFlush) {
-  std::vector<std::string> chunks;
-  microfmt::chunked_sink<4> sink(&chunks, collect_chunk);
+  const chunk_log log;
+  microfmt::chunked_sink<4> sink(log.sender<4>());
   sink.write("abcdefghij");
 
-  ASSERT_EQ(chunks.size(), 2U);
-  EXPECT_EQ(chunks[0], "abcd");
-  EXPECT_EQ(chunks[1], "efgh");
+  ASSERT_EQ(log.size(), 2U);
+  EXPECT_EQ(log.at(0), "abcd");
+  EXPECT_EQ(log.at(1), "efgh");
   EXPECT_EQ(sink.pending(), 2U);
 
   sink.flush();
-  ASSERT_EQ(chunks.size(), 3U);
-  EXPECT_EQ(chunks[2], "ij");
+  ASSERT_EQ(log.size(), 3U);
+  EXPECT_EQ(log.at(2), "ij");
   sink.flush(); // nothing pending: no empty packet
-  EXPECT_EQ(chunks.size(), 3U);
+  EXPECT_EQ(log.size(), 3U);
 }
 
 TEST(ChunkedSinkTest, FlushOnNewlineSendsShortChunk) {
-  std::vector<std::string> chunks;
-  microfmt::chunked_sink<8> sink(&chunks, collect_chunk, true);
+  const chunk_log log;
+  microfmt::chunked_sink<8> sink(log.sender<8>(), true);
   sink.write("hi\nyo");
 
-  ASSERT_EQ(chunks.size(), 1U);
-  EXPECT_EQ(chunks[0], "hi\n");
+  ASSERT_EQ(log.size(), 1U);
+  EXPECT_EQ(log.at(0), "hi\n");
   EXPECT_EQ(sink.pending(), 2U);
 }
 
 TEST(SinkLogAdapterTest, WritesOneLinePerRecordToBorrowedSink) {
-  std::vector<std::string> chunks;
-  microfmt::chunked_sink<64> target(&chunks, collect_chunk, true);
+  const chunk_log log;
+  microfmt::chunked_sink<64> target(log.sender<64>(), true);
   microfmt::log::sink_log_adapter<64> adapter(target.as_sink());
   auto output = adapter.as_sink();
   output.log(microfmt::log::log_msg{.logger_name = "usb", .lvl = microfmt::log::level::info, .payload = "ready"});
 
-  ASSERT_EQ(chunks.size(), 1U);
-  EXPECT_EQ(chunks[0], "[usb] ready\n");
+  ASSERT_EQ(log.size(), 1U);
+  EXPECT_EQ(log.at(0), "[usb] ready\n");
 }

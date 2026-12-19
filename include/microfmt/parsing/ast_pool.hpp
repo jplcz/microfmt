@@ -18,7 +18,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <reloco/sso_vector.hpp>
-#include <reloco/value_ref.hpp>
+#include <reloco/optional_ref.hpp>
 #include <type_traits>
 #include <utility>
 
@@ -65,27 +65,23 @@ public:
     return node_id<T>{static_cast<uint32_t>(nodes_.size() - 1)};
   }
 
-  /** The node, or an empty pointer for a handle that is invalid, out of range or rolled back. */
-  [[nodiscard]] reloco::value_ptr<T> try_get(node_id<T> id) & noexcept RELOCO_LIFETIMEBOUND {
+  /** The node, or empty for a handle that is invalid, out of range or rolled back. */
+  [[nodiscard]] reloco::optional_ref<T> try_get(node_id<T> id) & noexcept RELOCO_LIFETIMEBOUND {
     if (!id.valid() || id.index >= nodes_.size()) {
-      return nullptr;
+      return {};
     }
-    return reloco::value_ptr<T>(&nodes_[id.index]);
+    return reloco::optional_ref<T>(nodes_[id.index]);
   }
-  [[nodiscard]] reloco::value_ptr<const T> try_get(node_id<T> id) const & noexcept RELOCO_LIFETIMEBOUND {
+  [[nodiscard]] reloco::optional_ref<const T> try_get(node_id<T> id) const & noexcept RELOCO_LIFETIMEBOUND {
     if (!id.valid() || id.index >= nodes_.size()) {
-      return nullptr;
+      return {};
     }
-    return reloco::value_ptr<const T>(&nodes_[id.index]);
+    return reloco::optional_ref<const T>(nodes_[id.index]);
   }
 
   /** The node; terminates on a bad handle (a programming error, like an out-of-range index). */
-  [[nodiscard]] reloco::value_ref<T> get(node_id<T> id) & noexcept RELOCO_LIFETIMEBOUND {
-    return reloco::value_ref<T>(nodes_[id.index]);
-  }
-  [[nodiscard]] reloco::value_ref<const T> get(node_id<T> id) const & noexcept RELOCO_LIFETIMEBOUND {
-    return reloco::value_ref<const T>(nodes_[id.index]);
-  }
+  [[nodiscard]] T &get(node_id<T> id) & noexcept RELOCO_LIFETIMEBOUND { return nodes_[id.index]; }
+  [[nodiscard]] const T &get(node_id<T> id) const & noexcept RELOCO_LIFETIMEBOUND { return nodes_[id.index]; }
 
   [[nodiscard]] size_t size() const noexcept { return nodes_.size(); }
   [[nodiscard]] size_t max_nodes() const noexcept { return max_nodes_; }
@@ -107,25 +103,5 @@ private:
   reloco::sso_vector<T, N> nodes_;
   size_t max_nodes_;
 };
-
-/**
- * @brief Wraps a parse rule so a failure also rolls the pool back.
- *
- * The result is a callable `(token_stream &)` returning what `rule` returns, so it plugs into `attempt`,
- * `parse_choice` and `parse_optional`: a failed alternative leaves neither input consumed nor nodes allocated.
- * Do not combine with `memoize` on the same pool (a rolled-back index can be reused; see the guide).
- * The wrapper keeps a reference to `pool` and a copy of `rule`.
- */
-template <typename T, size_t N, typename Rule>
-[[nodiscard]] auto pooled(node_pool<T, N> &pool RELOCO_LIFETIMEBOUND, Rule &&rule) noexcept {
-  return [&pool, wrapped = std::decay_t<Rule>(std::forward<Rule>(rule))](token_stream &ts) mutable noexcept {
-    const pool_mark before = pool.mark();
-    auto result = wrapped(ts);
-    if (!result) {
-      pool.rollback(before);
-    }
-    return result;
-  };
-}
 
 } // namespace microfmt

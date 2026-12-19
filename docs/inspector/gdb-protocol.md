@@ -68,14 +68,15 @@ register's GDB number, DWARF index, bit width, name, and optional GDB XML type:
 using abi = microfmt::x86_64_abi_traits;
 using registers = abi::gdb_register_traits;
 
-const auto *rax = registers::find_by_name("rax");
-const auto *gdb_register = registers::find_by_gdb(0);
-const auto *dwarf_register =
+const auto rax = registers::find_by_name("rax");
+const auto gdb_register = registers::find_by_gdb(0);
+const auto dwarf_register =
     registers::find_by_dwarf(microfmt::dwarf::x86_64::rax);
 ```
 
-The lookup functions search all register groups and return `nullptr` for an
-unknown register. The groups are exposed separately:
+The lookup functions search all register groups and return a
+`reloco::optional_ref<const register_mapping>`, empty for an unknown register.
+The groups are exposed separately:
 
 * `layout()` contains the core register sequence used by `g` and `G`.
 * `extended_layout()` contains standard floating-point and vector registers.
@@ -97,7 +98,7 @@ microfmt::gdb::register_array_encoder::encode_all_registers<abi>(
 
 microfmt::buffer_sink<32> single;
 microfmt::gdb::register_array_encoder::encode_single_register(
-    single.as_sink(), context, *rax);
+    single.as_sink(), context, rax.value());
 ```
 
 Register bytes are emitted in the order supplied by the context, with two
@@ -116,7 +117,7 @@ bool all_written =
 
 bool rax_written =
     microfmt::gdb::register_array_decoder::decode_single_register(
-        rax_hex, context, *rax);
+        rax_hex, context, rax.value());
 ```
 
 These functions consume the hexadecimal portion of the packet directly. Do

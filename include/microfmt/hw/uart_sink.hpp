@@ -12,7 +12,8 @@
  * two operations as callbacks and works with any UART, including ones behind
  * a vendor HAL (hardware abstraction library).
  *
- * How: pass a context pointer plus a `tx_ready` and a `put_byte` function.
+ * How: pass a `tx_ready` and a `put_byte` callback (`reloco::function_ref`, e.g. bound to your device with
+ * `function_ref<bool()>(reloco::nontype<&my_uart::ready>, uart)`).
  * Newlines can be expanded to `\r\n` for terminals. If the transmitter stays
  * busy for `max_spins` polls the rest of the write is dropped and counted, so
  * an unplugged cable never hangs the program.
@@ -22,6 +23,7 @@
 #include "../reloco.hpp"
 #include <cstddef>
 #include <cstdint>
+#include <reloco/function_ref.hpp>
 
 namespace microfmt {
 
@@ -29,14 +31,14 @@ namespace microfmt {
 class MICROFMT_API_CLASS RELOCO_POINTER uart_sink {
 public:
   /** @brief Returns true when the transmitter can accept one more byte. */
-  using tx_ready_fn_t = bool (*)(void *ctx) noexcept;
+  using tx_ready_fn = reloco::function_ref<bool()>;
   /** @brief Transmits one byte; only called after `tx_ready` returned true. */
-  using put_byte_fn_t = void (*)(void *ctx, std::uint8_t byte) noexcept;
+  using put_byte_fn = reloco::function_ref<void(std::uint8_t)>;
 
-  // opaque callback context, same contract as microfmt::sink
-  uart_sink(void *ctx RELOCO_LIFETIMEBOUND, tx_ready_fn_t tx_ready, put_byte_fn_t put_byte, bool translate_crlf = true,
-            std::uint32_t max_spins = 100000) noexcept
-      : ctx_(ctx), tx_ready_(tx_ready), put_byte_(put_byte), translate_crlf_(translate_crlf), max_spins_(max_spins) {}
+  /** @brief Borrows the callbacks (and what they are bound to) for the sink's lifetime. */
+  uart_sink(tx_ready_fn tx_ready RELOCO_LIFETIMEBOUND, put_byte_fn put_byte RELOCO_LIFETIMEBOUND,
+            bool translate_crlf = true, std::uint32_t max_spins = 100000) noexcept
+      : tx_ready_(tx_ready), put_byte_(put_byte), translate_crlf_(translate_crlf), max_spins_(max_spins) {}
 
   /** @brief Returns a type-erased `microfmt::sink` view over this instance. */
   [[nodiscard]] sink as_sink() & noexcept RELOCO_LIFETIMEBOUND { return sink::to<&uart_sink::write>(*this); }
@@ -61,17 +63,16 @@ public:
 private:
   bool send(char c) noexcept {
     for (std::uint32_t spin = 0; spin <= max_spins_; ++spin) {
-      if (tx_ready_(ctx_)) {
-        put_byte_(ctx_, static_cast<std::uint8_t>(c));
+      if (tx_ready_()) {
+        put_byte_(static_cast<std::uint8_t>(c));
         return true;
       }
     }
     return false;
   }
 
-  void *ctx_{nullptr}; // opaque callback context
-  tx_ready_fn_t tx_ready_{nullptr};
-  put_byte_fn_t put_byte_{nullptr};
+  tx_ready_fn tx_ready_;
+  put_byte_fn put_byte_;
   bool translate_crlf_{true};
   std::uint32_t max_spins_{0};
   std::size_t dropped_{0};

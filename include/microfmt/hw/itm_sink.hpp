@@ -29,6 +29,7 @@
 #include "../reloco.hpp"
 #include <cstddef>
 #include <cstdint>
+#include <reloco/function_ref.hpp>
 
 namespace microfmt {
 
@@ -36,9 +37,9 @@ namespace microfmt {
 class MICROFMT_API_CLASS itm_sink {
 public:
   /** @brief Returns whether the port FIFO can accept a store. */
-  using ready_fn_t = bool (*)(std::uintptr_t port) noexcept;
+  using ready_fn = reloco::function_ref<bool(std::uintptr_t port)>;
   /** @brief Stores @p value to the port using an access of @p width bytes (1, 2 or 4). */
-  using store_fn_t = void (*)(std::uintptr_t port, std::uint32_t value, std::uint8_t width) noexcept;
+  using store_fn = reloco::function_ref<void(std::uintptr_t port, std::uint32_t value, std::uint8_t width)>;
 
   /**
    * @brief Constructs a sink over the stimulus register at @p port_addr using real volatile accesses. Unsafe:
@@ -48,10 +49,10 @@ public:
   explicit itm_sink(std::uintptr_t port_addr, std::uint32_t max_spins = 100000) noexcept
       : port_(port_addr), max_spins_(max_spins), ready_fn_(&hw_ready), store_fn_(&hw_store) {}
 
-  /** @brief Constructs a sink with custom register access (used by tests and simulators). */
-  itm_sink(std::uintptr_t port_addr, ready_fn_t ready_fn, store_fn_t store_fn,
+  /** @brief Constructs a sink with custom register access (used by tests and simulators); borrows the callbacks. */
+  itm_sink(std::uintptr_t port_addr, ready_fn ready RELOCO_LIFETIMEBOUND, store_fn store RELOCO_LIFETIMEBOUND,
            std::uint32_t max_spins = 100000) noexcept
-      : port_(port_addr), max_spins_(max_spins), ready_fn_(ready_fn), store_fn_(store_fn) {}
+      : port_(port_addr), max_spins_(max_spins), ready_fn_(ready), store_fn_(store) {}
 
   /** @brief Returns the stimulus register address of ITM port @p port (0-31) for the standard ITM base. */
   [[nodiscard]] static constexpr std::uintptr_t port_address(std::uint32_t port) noexcept {
@@ -118,8 +119,8 @@ private:
 
   std::uintptr_t port_{0};
   std::uint32_t max_spins_{0};
-  ready_fn_t ready_fn_{nullptr};
-  store_fn_t store_fn_{nullptr};
+  ready_fn ready_fn_;
+  store_fn store_fn_;
   std::size_t dropped_{0};
 };
 

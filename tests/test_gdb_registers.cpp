@@ -14,9 +14,15 @@ namespace {
 
 template <typename Traits, typename DwarfTraits> void expect_system_registers_are_mapped() {
   for (const auto &descriptor : DwarfTraits::system_registers) {
-    const auto *mapping = Traits::find_by_dwarf(descriptor.index);
-    ASSERT_NE(mapping, nullptr) << descriptor.name.data();
+    const auto mapping = Traits::find_by_dwarf(descriptor.index);
+    ASSERT_TRUE(mapping.has_value()) << descriptor.name.to_std();
   }
+}
+
+// Whether a lookup found this very entry of the layout.
+bool is_mapping(reloco::optional_ref<const microfmt::gdb::register_mapping> found,
+                const microfmt::gdb::register_mapping &mapping) {
+  return found.has_value() && std::addressof(found.value()) == std::addressof(mapping);
 }
 
 template <typename Traits> void expect_unique_mappings() {
@@ -29,9 +35,9 @@ template <typename Traits> void expect_unique_mappings() {
       }
       previous_gdb_index = mapping.gdb_index;
       has_previous = true;
-      EXPECT_EQ(Traits::find_by_gdb(mapping.gdb_index), &mapping);
-      EXPECT_EQ(Traits::find_by_dwarf(mapping.dwarf_index), &mapping);
-      EXPECT_EQ(Traits::find_by_name(mapping.name), &mapping);
+      EXPECT_TRUE(is_mapping(Traits::find_by_gdb(mapping.gdb_index), mapping));
+      EXPECT_TRUE(is_mapping(Traits::find_by_dwarf(mapping.dwarf_index), mapping));
+      EXPECT_TRUE(is_mapping(Traits::find_by_name(mapping.name), mapping));
     }
   };
 
@@ -56,20 +62,20 @@ static_assert(std::is_same_v<microfmt::x86_64_abi_traits::gdb_register_traits,
 TEST(GdbRegisterTraits, FindsX86RegistersAcrossNumberingSchemes) {
   using traits = microfmt::gdb::register_traits<microfmt::gdb::tags::x86_64>;
 
-  const auto *gdb_rbx = traits::find_by_gdb(1);
-  ASSERT_NE(gdb_rbx, nullptr);
+  const auto gdb_rbx = traits::find_by_gdb(1);
+  ASSERT_TRUE(gdb_rbx.has_value());
   EXPECT_EQ(gdb_rbx->name, "rbx");
   EXPECT_EQ(gdb_rbx->dwarf_index, microfmt::dwarf::x86_64::rbx);
   EXPECT_EQ(gdb_rbx->bit_size, 64U);
   EXPECT_EQ(gdb_rbx->gdb_type, "int64");
 
-  const auto *dwarf_rdx = traits::find_by_dwarf(microfmt::dwarf::x86_64::rdx);
-  ASSERT_NE(dwarf_rdx, nullptr);
+  const auto dwarf_rdx = traits::find_by_dwarf(microfmt::dwarf::x86_64::rdx);
+  ASSERT_TRUE(dwarf_rdx.has_value());
   EXPECT_EQ(dwarf_rdx->name, "rdx");
   EXPECT_EQ(dwarf_rdx->gdb_index, 3U);
 
-  const auto *rip = traits::find_by_name("rip");
-  ASSERT_NE(rip, nullptr);
+  const auto rip = traits::find_by_name("rip");
+  ASSERT_TRUE(rip.has_value());
   EXPECT_EQ(rip->gdb_index, 16U);
   EXPECT_EQ(rip->dwarf_index, microfmt::dwarf::x86_64::rip);
   EXPECT_EQ(rip->gdb_type, "code_ptr");
@@ -78,10 +84,10 @@ TEST(GdbRegisterTraits, FindsX86RegistersAcrossNumberingSchemes) {
 TEST(GdbRegisterTraits, ReportsUnknownRegisters) {
   using traits = microfmt::gdb::register_traits<microfmt::gdb::tags::arm32>;
 
-  EXPECT_EQ(traits::find_by_gdb(24), nullptr);
-  EXPECT_EQ(traits::find_by_dwarf(UINT32_MAX), nullptr);
-  EXPECT_EQ(traits::find_by_name("R0"), nullptr);
-  EXPECT_EQ(traits::find_by_name(""), nullptr);
+  EXPECT_FALSE(traits::find_by_gdb(24).has_value());
+  EXPECT_FALSE(traits::find_by_dwarf(UINT32_MAX).has_value());
+  EXPECT_FALSE(traits::find_by_name("R0").has_value());
+  EXPECT_FALSE(traits::find_by_name("").has_value());
 }
 
 TEST(GdbRegisterTraits, ExposesExpectedArchitectureLayouts) {

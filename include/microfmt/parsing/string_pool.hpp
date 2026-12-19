@@ -381,22 +381,4 @@ private:
   bool building_{false};
 };
 
-/**
- * @brief Wraps a parse rule so a failure also rolls the string pool back.
- *
- * Same contract as `pooled` for `node_pool`: plug the result into `attempt`/`parse_choice`/`parse_optional`.
- * To roll several pools back together, nest the wrappers. Do not combine with `memoize` on ids of the same pool.
- */
-template <size_t N, typename Rule>
-[[nodiscard]] auto pooled(string_pool<N> &pool RELOCO_LIFETIMEBOUND, Rule &&rule) noexcept {
-  return [&pool, wrapped = std::decay_t<Rule>(std::forward<Rule>(rule))](token_stream &ts) mutable noexcept {
-    const string_pool_mark before = pool.mark();
-    auto result = wrapped(ts);
-    if (!result) {
-      pool.rollback(before);
-    }
-    return result;
-  };
-}
-
 } // namespace microfmt

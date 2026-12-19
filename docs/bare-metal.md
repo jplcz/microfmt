@@ -63,8 +63,8 @@ first-out queue; CDC = USB Communications Device Class (virtual serial port).
 |---|---|---|
 | `rtt_sink<BufferSize>` | `microfmt/hw/rtt_sink.hpp` | Text over the debug probe through a ring buffer in RAM; no pins, tiny CPU cost. |
 | `itm_sink` | `microfmt/hw/itm_sink.hpp` | Cortex-M ITM stimulus port, captured from the SWO pin by the probe. |
-| `uart_sink` | `microfmt/hw/uart_sink.hpp` | Any polled UART; you supply "ready to send?" and "send byte" callbacks. |
-| `chunked_sink<ChunkSize>` | `microfmt/sinks/chunked_sink.hpp` | Packet transports such as USB CDC (64-byte packets); call `flush()` to send a short packet. |
+| `uart_sink` | `microfmt/hw/uart_sink.hpp` | Any polled UART; you supply "ready to send?" and "send byte" callbacks (`reloco::function_ref`). |
+| `chunked_sink<ChunkSize>` | `microfmt/sinks/chunked_sink.hpp` | Packet transports such as USB CDC (64-byte packets), given a send `function_ref`; call `flush()` to send a short packet. |
 
 ```cpp
 static microfmt::rtt_sink<1024> rtt; // must stay at a fixed RAM address

@@ -55,10 +55,10 @@ result parse_value(microfmt::token_stream &ts, size_t &depth) {
     return reloco::unexpected<microfmt::parse_error>(ts.error_here("nesting too deep"));
   }
   if (ts.check(token_kind::punctuation, "{")) {
-    return parse_container(ts, depth, true);
+    return parse_container(ts, guard.depth(), true);
   }
   if (ts.check(token_kind::punctuation, "[")) {
-    return parse_container(ts, depth, false);
+    return parse_container(ts, guard.depth(), false);
   }
   ts.skip(token_kind::op, "-");
   if (ts.skip(token_kind::string) || ts.skip(token_kind::integer) || ts.skip(token_kind::floating) ||

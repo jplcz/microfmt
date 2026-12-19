@@ -350,10 +350,11 @@ template <> struct formatter<remote_object_view> {
     static constexpr bool is_registered = true;                                                                        \
     static microfmt::span<const remote_field_desc> fields() noexcept {                                                 \
       using CurrentStruct = StructName;                                                                                \
-      static constexpr microfmt::remote_field_desc static_fields[] = {
+      static constexpr reloco::array static_fields{
 
 #define MICROFMT_REMOTE_FIELD(Name, ...)                                                                               \
-  {#Name, offsetof(CurrentStruct, Name), sizeof(__VA_ARGS__), &microfmt::remote_field_traits<__VA_ARGS__>::format},
+  microfmt::remote_field_desc{#Name, offsetof(CurrentStruct, Name), sizeof(__VA_ARGS__),                             \
+                              &microfmt::remote_field_traits<__VA_ARGS__>::format},
 
 #define MICROFMT_REMOTE_STRUCT_END()                                                                                   \
   }                                                                                                                    \

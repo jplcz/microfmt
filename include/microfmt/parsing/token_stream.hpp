@@ -406,6 +406,11 @@ public:
 
   [[nodiscard]] constexpr bool ok() const noexcept { return ok_; }
   [[nodiscard]] constexpr explicit operator bool() const noexcept { return ok_; }
+  /**
+   * The counter, reborrowed through the guard (Rust's `&mut *guard`): recurse with `guard.depth()`, since the
+   * guard holds the caller's counter exclusively while it lives.
+   */
+  [[nodiscard]] constexpr size_t &depth() & noexcept RELOCO_LIFETIMEBOUND { return depth_; }
 
 private:
   size_t &depth_;
@@ -540,6 +545,20 @@ public:
   }
 };
 
+/**
+ * Calls a `make_binary` / `make_prefix` callback, handing it the stream last when it takes one: a shared reborrow
+ * of the stream the parser holds, so the callback locates its errors without capturing the stream (Rust rejects a
+ * closure holding `&ts` while the parser holds `&mut ts`).
+ */
+template <typename F, typename... Args> auto call_with_stream(F &f, const token_stream &ts, Args &&...args) noexcept {
+  if constexpr (std::is_invocable_v<F &, Args..., const token_stream &>) {
+    return f(std::forward<Args>(args)..., ts);
+  } else {
+    (void)ts;
+    return f(std::forward<Args>(args)...);
+  }
+}
+
 /** Forwards to `actions.make_mixfix`, or fails when the actions object has none. */
 template <typename T, typename Actions> class RELOCO_POINTER mixfix_forwarder {
   Actions &actions;
@@ -621,7 +640,7 @@ public:
       if (!right) {
         return right;
       }
-      auto combined = make_binary_(op, std::move(value), std::move(right).value());
+      auto combined = call_with_stream(make_binary_, ts_, op, std::move(value), std::move(right).value());
       if (!combined) {
         return combined;
       }
@@ -651,7 +670,8 @@ private:
     if (!else_value) {
       return else_value;
     }
-    return make_ternary_(op, std::move(condition), std::move(then_value).value(), std::move(else_value).value());
+    return call_with_stream(make_ternary_, ts_, op, std::move(condition), std::move(then_value).value(),
+                            std::move(else_value).value());
   }
 
   [[nodiscard]] static bool is_operator_token(const token &tok) noexcept {
@@ -714,7 +734,7 @@ private:
       if (!operand) {
         return operand;
       }
-      return make_prefix_(*op, std::move(operand).value());
+      return call_with_stream(make_prefix_, ts_, *op, std::move(operand).value());
     }
     if (ts_.check(token_kind::punctuation, "(")) {
       const token open = ts_.next();
@@ -765,15 +785,16 @@ private:
  * @param prefix Prefix operators such as unary `-`.
  * @param primary `expected<T, parse_error>(token_stream &)`: parses a literal, identifier or call.
  *        `(` expr `)` is handled by this function and never reaches `primary`.
- * @param make_binary `expected<T, parse_error>(const binary_op &, T left, T right)`.
- * @param make_prefix `expected<T, parse_error>(const prefix_op &, T operand)`.
+ * @param make_binary `expected<T, parse_error>(const binary_op &, T left, T right)`, optionally with a trailing
+ *        `const token_stream &` (positioned after the right operand) to locate errors with `error_here`.
+ * @param make_prefix `expected<T, parse_error>(const prefix_op &, T operand)`, optionally with a trailing
+ *        `const token_stream &`.
  * @param max_depth Nesting limit; deeper input fails with "nesting too deep".
  */
 template <typename T, typename Primary, typename MakeBinary, typename MakePrefix>
 [[nodiscard]] reloco::expected<T, parse_error>
-parse_expression(token_stream &ts, span<const binary_op> binary RELOCO_LIFETIMEBOUND,
-                 span<const prefix_op> prefix RELOCO_LIFETIMEBOUND, Primary &&primary, MakeBinary &&make_binary,
-                 MakePrefix &&make_prefix, size_t max_depth = 64) noexcept {
+parse_expression(token_stream &ts, span<const binary_op> binary, span<const prefix_op> prefix, Primary &&primary,
+                 MakeBinary &&make_binary, MakePrefix &&make_prefix, size_t max_depth = 64) noexcept {
   detail::no_postfix<T> make_postfix{};
   detail::no_ternary<T> make_ternary{};
   const reloco::optional<ternary_op> no_ternary_op{};
@@ -798,10 +819,9 @@ parse_expression(token_stream &ts, span<const binary_op> binary RELOCO_LIFETIMEB
  */
 template <typename T, typename Primary, typename MakeBinary, typename MakePrefix, typename MakePostfix>
 [[nodiscard]] reloco::expected<T, parse_error>
-parse_expression(token_stream &ts, span<const binary_op> binary RELOCO_LIFETIMEBOUND,
-                 span<const prefix_op> prefix RELOCO_LIFETIMEBOUND, span<const postfix_op> postfix RELOCO_LIFETIMEBOUND,
-                 Primary &&primary, MakeBinary &&make_binary, MakePrefix &&make_prefix, MakePostfix &&make_postfix,
-                 size_t max_depth = 64) noexcept {
+parse_expression(token_stream &ts, span<const binary_op> binary, span<const prefix_op> prefix,
+                 span<const postfix_op> postfix, Primary &&primary, MakeBinary &&make_binary, MakePrefix &&make_prefix,
+                 MakePostfix &&make_postfix, size_t max_depth = 64) noexcept {
   detail::no_ternary<T> make_ternary{};
   const reloco::optional<ternary_op> no_ternary_op{};
   detail::expression_parser<T, Primary, MakeBinary, MakePrefix, MakePostfix, detail::no_ternary<T>> parser{
@@ -817,16 +837,17 @@ parse_expression(token_stream &ts, span<const binary_op> binary RELOCO_LIFETIMEB
  * expression; the else part is parsed at the ternary precedence, which makes it right associative.
  *
  * @param ternary Spellings of `?` and `:` and the precedence (default 5, below the usual binary operators).
- * @param make_ternary `expected<T, parse_error>(const ternary_op &, T condition, T then_value, T else_value)`.
+ * @param make_ternary `expected<T, parse_error>(const ternary_op &, T condition, T then_value, T else_value)`,
+ *        optionally with a trailing `const token_stream &`.
  *        Pass an empty `postfix` span when you only need `?:`.
  */
 template <typename T, typename Primary, typename MakeBinary, typename MakePrefix, typename MakePostfix,
           typename MakeTernary>
 [[nodiscard]] reloco::expected<T, parse_error>
-parse_expression(token_stream &ts, span<const binary_op> binary RELOCO_LIFETIMEBOUND,
-                 span<const prefix_op> prefix RELOCO_LIFETIMEBOUND, span<const postfix_op> postfix RELOCO_LIFETIMEBOUND,
-                 const ternary_op &ternary, Primary &&primary, MakeBinary &&make_binary, MakePrefix &&make_prefix,
-                 MakePostfix &&make_postfix, MakeTernary &&make_ternary, size_t max_depth = 64) noexcept {
+parse_expression(token_stream &ts, span<const binary_op> binary, span<const prefix_op> prefix,
+                 span<const postfix_op> postfix, const ternary_op &ternary, Primary &&primary, MakeBinary &&make_binary,
+                 MakePrefix &&make_prefix, MakePostfix &&make_postfix, MakeTernary &&make_ternary,
+                 size_t max_depth = 64) noexcept {
   const reloco::optional<ternary_op> enabled{ternary};
   detail::expression_parser<T, Primary, MakeBinary, MakePrefix, MakePostfix, MakeTernary> parser{
       ts, binary, prefix, postfix, enabled, primary, make_binary, make_prefix, make_postfix, make_ternary, max_depth};
@@ -856,40 +877,40 @@ template <typename T, typename Actions>
                                                                 Actions &actions, size_t max_depth = 64) noexcept {
   using result = reloco::expected<T, parse_error>;
   auto primary = [&actions](token_stream &s) noexcept -> result { return actions.primary(s); };
-  auto make_binary = [&actions, &ts](const binary_op &op, T l, T r) noexcept -> result {
-    (void)ts;
+  // The adapters take the stream from the parser: capturing `ts` would alias the stream it advances.
+  auto make_binary = [&actions](const binary_op &op, T l, T r, const token_stream &s) noexcept -> result {
+    (void)s;
     if constexpr (detail::is_detected_v<detail::binary_call_t, Actions, const binary_op &, T, T>) {
       return actions.make_binary(op, std::move(l), std::move(r));
     } else {
       (void)actions;
-      return reloco::unexpected<parse_error>(ts.error_here("no make_binary callback"));
+      return reloco::unexpected<parse_error>(s.error_here("no make_binary callback"));
     }
   };
-  auto make_prefix = [&actions, &ts](const prefix_op &op, T v) noexcept -> result {
-    (void)ts;
+  auto make_prefix = [&actions](const prefix_op &op, T v, const token_stream &s) noexcept -> result {
+    (void)s;
     if constexpr (detail::is_detected_v<detail::prefix_call_t, Actions, const prefix_op &, T>) {
       return actions.make_prefix(op, std::move(v));
     } else {
       (void)actions;
-      return reloco::unexpected<parse_error>(ts.error_here("no make_prefix callback"));
+      return reloco::unexpected<parse_error>(s.error_here("no make_prefix callback"));
     }
   };
-  auto make_postfix = [&actions, &ts](const postfix_op &op, T v, token_stream &s) noexcept -> result {
-    (void)ts;
+  auto make_postfix = [&actions](const postfix_op &op, T v, token_stream &s) noexcept -> result {
     if constexpr (detail::is_detected_v<detail::postfix_call_t, Actions, const postfix_op &, T, token_stream &>) {
       return actions.make_postfix(op, std::move(v), s);
     } else {
       (void)actions;
-      return reloco::unexpected<parse_error>(ts.error_here("no make_postfix callback"));
+      return reloco::unexpected<parse_error>(s.error_here("no make_postfix callback"));
     }
   };
-  auto make_ternary = [&actions, &ts](const ternary_op &op, T c, T t, T e) noexcept -> result {
-    (void)ts;
+  auto make_ternary = [&actions](const ternary_op &op, T c, T t, T e, const token_stream &s) noexcept -> result {
+    (void)s;
     if constexpr (detail::is_detected_v<detail::ternary_call_t, Actions, const ternary_op &, T, T, T>) {
       return actions.make_ternary(op, std::move(c), std::move(t), std::move(e));
     } else {
       (void)actions;
-      return reloco::unexpected<parse_error>(ts.error_here("no make_ternary callback"));
+      return reloco::unexpected<parse_error>(s.error_here("no make_ternary callback"));
     }
   };
   using adapted_parser =
@@ -1545,7 +1566,7 @@ expect_one_of(token_stream &ts, span<const token_kind> kinds,
  *
  * @param rule `expected<T, parse_error>(token_stream &)`.
  */
-template <typename Rule>
+template <typename Rule, std::enable_if_t<std::is_invocable_v<Rule &, token_stream &>, int> = 0>
 [[nodiscard]] RELOCO_CONSTEXPR20 auto attempt(token_stream &ts, Rule &&rule) noexcept
     -> std::decay_t<decltype(rule(ts))> {
   const token_stream saved = ts;
@@ -1554,6 +1575,19 @@ template <typename Rule>
     ts = saved;
   }
   return result;
+}
+
+/**
+ * @brief `attempt` for a rule that also takes a context: `rule(ts, ctx)`.
+ *
+ * Why: state the rules share and change (a `node_pool`, a `string_pool`, a struct of both) is passed to each rule
+ * in turn instead of being captured by every rule, so only one rule borrows it at a time (Rust's `&mut` rule).
+ */
+template <typename Context, typename Rule,
+          std::enable_if_t<std::is_invocable_v<Rule &, token_stream &, Context &>, int> = 0>
+[[nodiscard]] RELOCO_CONSTEXPR20 auto attempt(token_stream &ts, Context &ctx, Rule &&rule) noexcept
+    -> std::decay_t<decltype(rule(ts, ctx))> {
+  return attempt(ts, [&rule, &ctx](token_stream &s) { return rule(s, ctx); });
 }
 
 namespace detail {
@@ -1589,12 +1623,22 @@ RELOCO_CONSTEXPR20 R choice_step(token_stream &ts, const token_stream &saved, re
  *
  * @param rules at least one `expected<T, parse_error>(token_stream &)`; all must return the same `T`.
  */
-template <typename First, typename... Rest>
+template <typename First, typename... Rest, std::enable_if_t<std::is_invocable_v<First &, token_stream &>, int> = 0>
 [[nodiscard]] RELOCO_CONSTEXPR20 auto parse_choice(token_stream &ts, First &&first, Rest &&...rest) noexcept
     -> std::decay_t<decltype(first(ts))> {
   using result_type = std::decay_t<decltype(first(ts))>;
   const token_stream saved = ts;
   return detail::choice_step<result_type>(ts, saved, reloco::optional<parse_error>{}, first, rest...);
+}
+
+/** @brief `parse_choice` for rules that also take a context: each is called as `rule(ts, ctx)`, one at a time. */
+template <typename Context, typename First, typename... Rest,
+          std::enable_if_t<std::is_invocable_v<First &, token_stream &, Context &>, int> = 0>
+[[nodiscard]] RELOCO_CONSTEXPR20 auto parse_choice(token_stream &ts, Context &ctx, First &&first,
+                                                   Rest &&...rest) noexcept -> std::decay_t<decltype(first(ts, ctx))> {
+  return parse_choice(
+      ts, [&first, &ctx](token_stream &s) { return first(s, ctx); },
+      [&rest, &ctx](token_stream &s) { return rest(s, ctx); }...);
 }
 
 /**
@@ -1605,7 +1649,7 @@ template <typename First, typename... Rest>
  *
  * @param rule `expected<T, parse_error>(token_stream &)`, `T` not void.
  */
-template <typename Rule>
+template <typename Rule, std::enable_if_t<std::is_invocable_v<Rule &, token_stream &>, int> = 0>
 [[nodiscard]] RELOCO_CONSTEXPR20 auto parse_optional(token_stream &ts, Rule &&rule) noexcept
     -> reloco::expected<reloco::optional<typename std::decay_t<decltype(rule(ts))>::value_type>, parse_error> {
   using optional_type = reloco::optional<typename std::decay_t<decltype(rule(ts))>::value_type>;
@@ -1620,6 +1664,33 @@ template <typename Rule>
   }
   ts = saved;
   return optional_type{};
+}
+
+/** @brief `parse_optional` for a rule that also takes a context: `rule(ts, ctx)`. */
+template <typename Context, typename Rule,
+          std::enable_if_t<std::is_invocable_v<Rule &, token_stream &, Context &>, int> = 0>
+[[nodiscard]] RELOCO_CONSTEXPR20 auto parse_optional(token_stream &ts, Context &ctx, Rule &&rule) noexcept {
+  return parse_optional(ts, [&rule, &ctx](token_stream &s) { return rule(s, ctx); });
+}
+
+/**
+ * @brief Wraps a context rule so a failure also rolls the context back.
+ *
+ * `rule` is `expected<T, parse_error>(token_stream &, Context &)`; the result is a rule of the same shape for the
+ * context overloads of `attempt`, `parse_choice` and `parse_optional`: a failed alternative leaves neither input
+ * consumed nor entries added. `Context` is anything with `mark()` and `rollback(mark)`: a `node_pool`, a
+ * `string_pool`, or your own struct that marks and rolls back several pools together. Do not combine with
+ * `memoize` on the same pool (a rolled-back index can be reused; see the guide).
+ */
+template <typename Rule> [[nodiscard]] auto pooled(Rule &&rule) noexcept {
+  return [wrapped = std::decay_t<Rule>(std::forward<Rule>(rule))](token_stream &ts, auto &ctx) mutable noexcept {
+    const auto before = ctx.mark();
+    auto result = wrapped(ts, ctx);
+    if (!result) {
+      ctx.rollback(before);
+    }
+    return result;
+  };
 }
 
 /** Limits and error text for `parse_repeat`. */
