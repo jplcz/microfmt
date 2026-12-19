@@ -21,6 +21,7 @@
 #include "../log/sink.hpp"
 #include "../microfmt.hpp"
 #include <cstddef>
+#include <atomic>
 #include <cstdint>
 #include <reloco/c_fd.hpp>
 
@@ -47,11 +48,21 @@ public:
   explicit basic_fd_sink(fd_type fd RELOCO_LIFETIMEBOUND, posix_fd_policy policy = posix_fd_policy::drop) noexcept
       : fd_(fd), policy_(policy) {}
 
-  /** @brief Returns a type-erased `microfmt::sink` view over this instance. */
-  [[nodiscard]] sink as_sink() & noexcept RELOCO_LIFETIMEBOUND { return sink::to<&basic_fd_sink::write>(*this); }
+  /** @brief Another sink over the same descriptor, starting from this one's dropped-byte count. */
+  basic_fd_sink(const basic_fd_sink &other) noexcept
+      : fd_(other.fd_), policy_(other.policy_), dropped_(other.dropped_bytes()) {}
+  basic_fd_sink &operator=(const basic_fd_sink &) = delete;
 
-  /** @brief Writes @p data, continuing short writes and interrupted ones. */
-  void write(string_view data) noexcept {
+  /** @brief Returns a type-erased `microfmt::sink` view over this instance. */
+  [[nodiscard]] sink as_sink() const & noexcept RELOCO_LIFETIMEBOUND {
+    return sink::to<&basic_fd_sink::write>(*this);
+  }
+
+  /**
+   * @brief Writes @p data, continuing short writes and interrupted ones. Threads may share the sink, as Rust's
+   * `impl Write for &File`: each `write(2)` is atomic for the descriptor, and the count is an atomic.
+   */
+  void write(string_view data) const noexcept {
     span<const std::byte> rest = span<const char>(data).as_bytes();
     while (!rest.empty()) {
       const reloco::result<std::size_t> written = fd_.write(rest);
@@ -65,13 +76,13 @@ public:
       if (!written && policy_ == posix_fd_policy::retry && written.error() == reloco::error::try_again) {
         continue;
       }
-      dropped_ += rest.size();
+      dropped_.fetch_add(rest.size(), std::memory_order_relaxed);
       return;
     }
   }
 
   /** @brief Number of bytes that could not be delivered so far. */
-  [[nodiscard]] std::size_t dropped_bytes() const noexcept { return dropped_; }
+  [[nodiscard]] std::size_t dropped_bytes() const noexcept { return dropped_.load(std::memory_order_relaxed); }
 
   /** @brief The borrowed descriptor. */
   [[nodiscard]] fd_type fd() const noexcept { return fd_; }
@@ -79,7 +90,7 @@ public:
 private:
   fd_type fd_;
   posix_fd_policy policy_{posix_fd_policy::drop};
-  std::size_t dropped_{0};
+  mutable std::atomic<std::size_t> dropped_{0};
 };
 
 #if RELOCO_HAS_POSIX_FD
@@ -103,11 +114,11 @@ template <typename System, std::size_t Capacity = 256> class RELOCO_POINTER basi
 public:
   explicit basic_fd_log_sink(const basic_fd_sink<System> &target) noexcept : target_(target) {}
 
-  [[nodiscard]] log_sink as_sink() & noexcept RELOCO_LIFETIMEBOUND {
-    return log_sink(basic_fd_log_sink_tag<System, Capacity>{}, *this);
+  [[nodiscard]] sync_log_sink as_sink() const & noexcept RELOCO_LIFETIMEBOUND {
+    return sync_log_sink(basic_fd_log_sink_tag<System, Capacity>{}, *this);
   }
 
-  void log_impl(const log_msg &msg) noexcept {
+  void log_impl(const log_msg &msg) const noexcept {
     if (msg.lvl == level::off) {
       return;
     }
@@ -127,7 +138,7 @@ private:
 template <typename System, std::size_t Capacity> struct log_sink_traits<basic_fd_log_sink_tag<System, Capacity>> {
   using context_type = basic_fd_log_sink<System, Capacity>;
 
-  static void log(context_type &ctx, const log_msg &msg) noexcept { ctx.log_impl(msg); }
+  static void log(const context_type &ctx, const log_msg &msg) noexcept { ctx.log_impl(msg); }
 };
 
 #if RELOCO_HAS_POSIX_FD

@@ -31,7 +31,7 @@ template <> struct log_sink_traits<counting_tag> {
 #define MICROFMT_DEFAULT_LOGGER active_level_logger
 namespace {
 const microfmt::log::logger active_level_logger("active_level",
-                                                microfmt::log::log_sink(counting_tag{}, microfmt::log::level::trace));
+                                                microfmt::log::sync_log_sink(counting_tag{}, microfmt::log::level::trace));
 } // namespace
 #include <microfmt/log/macros.hpp>
 

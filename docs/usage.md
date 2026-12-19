@@ -227,7 +227,7 @@ microfmt::posix_fd_sink file(fd->borrow());
 microfmt::format_to(file.as_sink(), "boot {}\n", 1);
 
 microfmt::log::posix_fd_log_sink<> log_to_file(file);
-auto logger_sink = log_to_file.as_sink(); // a microfmt::log::log_sink
+auto logger_sink = log_to_file.as_sink(); // a microfmt::log::sync_log_sink
 ```
 
 A test double replaces the OS call: `basic_fd_sink` takes system traits (see
@@ -452,7 +452,12 @@ formatting that view.
 ## Logging
 
 Include `<microfmt/log/logger.hpp>` to create a fixed-capacity structured
-logger. Attach one or more `log_sink` objects that consume `log_msg` records.
+logger. Attach one or more sinks that consume `log_msg` records. A `logger`
+may be shared between threads (it is Sync), so its sinks are `sync_log_sink`
+handles: built from a Sync backend whose `log_sink_traits` take
+`const context_type &` (the built-in OS, descriptor and console sinks are).
+A backend that is not Sync (a ring buffer, `sink_log_adapter`, the JSON/CBOR
+sinks) gives a plain `log_sink`, for a one-thread `local_logger`.
 
 ```cpp
 #include <microfmt/log/logger.hpp>
@@ -538,7 +543,7 @@ CBOR map, so host tools can parse logs without regular expressions:
 #include <microfmt/log/structured_sink.hpp>
 
 microfmt::log::json_lines_log_sink<> jsonl(uart.as_sink());
-auto sink = jsonl.as_sink();          // or as_extended_sink() (unsafe: one thread at a time), which adds log_meta
+auto sink = jsonl.as_sink();          // a log_sink (local_logger), or as_extended_sink() (unsafe: one thread at a time), which adds log_meta
 // {"t_us":1532000,"level":"info","logger":"net","msg":"link up","file":"net.cpp","line":42}
 
 microfmt::log::cbor_log_sink<> cbor(radio.as_sink()); // a CBOR sequence, for binary links

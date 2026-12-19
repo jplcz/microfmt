@@ -37,7 +37,7 @@ namespace {
 using microfmt::log::level;
 
 microfmt::log::logger make_logger() {
-  return microfmt::log::logger("rate", microfmt::log::log_sink(capture_tag{}, level::trace));
+  return microfmt::log::logger("rate", microfmt::log::sync_log_sink(capture_tag{}, level::trace));
 }
 
 void log_once(microfmt::log::logger &log, int i) { MICROFMT_LOGGER_LOG_ONCE(log, level::warn, "once {}", i); }

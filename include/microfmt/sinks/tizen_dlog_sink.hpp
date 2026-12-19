@@ -61,11 +61,11 @@ public:
   explicit tizen_dlog_sink(microfmt::string_view tag = "microfmt", write_fn_t write_fn = write_to_dlog) noexcept
       : tag_base(tag), write_fn_(write_fn) {}
 
-  [[nodiscard]] log_sink as_sink() & noexcept RELOCO_LIFETIMEBOUND {
-    return log_sink(tizen_dlog_sink_tag<TagCapacity>{}, *this);
+  [[nodiscard]] sync_log_sink as_sink() const & noexcept RELOCO_LIFETIMEBOUND {
+    return sync_log_sink(tizen_dlog_sink_tag<TagCapacity>{}, *this);
   }
 
-  void log_impl(const log_msg &msg) noexcept {
+  void log_impl(const log_msg &msg) const noexcept {
     if (msg.lvl == level::off) {
       return;
     }
@@ -118,7 +118,7 @@ tizen_dlog_sink(microfmt::string_view, void (*)(int, microfmt::string_view, micr
 template <std::size_t TagCapacity> struct log_sink_traits<tizen_dlog_sink_tag<TagCapacity>> {
   using context_type = tizen_dlog_sink<TagCapacity>;
 
-  static void log(context_type &ctx, const log_msg &msg) noexcept { ctx.log_impl(msg); }
+  static void log(const context_type &ctx, const log_msg &msg) noexcept { ctx.log_impl(msg); }
 };
 
 } // namespace microfmt::log

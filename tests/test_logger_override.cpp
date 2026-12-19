@@ -53,7 +53,7 @@ namespace {
 
 // Shared by every thread, so const (Rust: a `static`): logging and set_level work through a shared logger.
 const microfmt::log::logger application_logger("application",
-                                               microfmt::log::log_sink(capture_log_tag{}, microfmt::log::level::trace));
+                                               microfmt::log::sync_log_sink(capture_log_tag{}, microfmt::log::level::trace));
 
 } // namespace
 

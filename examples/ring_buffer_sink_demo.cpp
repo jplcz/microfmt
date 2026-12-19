@@ -24,7 +24,7 @@ int main() {
   // ========================================================================
   {
     log::ring_buffer_log_sink backend(shared_ring);
-    log::logger sys_logger{"Engine", backend.as_sink()};
+    log::local_logger sys_logger{"Engine", backend.as_sink()};
 
     println("--- Producer generating logs... ---");
 

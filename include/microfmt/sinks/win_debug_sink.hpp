@@ -48,10 +48,12 @@ public:
   explicit constexpr win_debug_sink(write_fn_t write_fn) noexcept : write_fn_(write_fn) {}
 
   /** @brief Returns a type-erased `microfmt::sink` view over this instance. */
-  [[nodiscard]] sink as_sink() & noexcept RELOCO_LIFETIMEBOUND { return sink::to<&win_debug_sink::write>(*this); }
+  [[nodiscard]] sink as_sink() const & noexcept RELOCO_LIFETIMEBOUND {
+    return sink::to<&win_debug_sink::write>(*this);
+  }
 
-  /** @brief Sends @p data in NUL-terminated chunks of at most `Capacity - 1` bytes. */
-  void write(string_view data) noexcept {
+  /** @brief Sends @p data in NUL-terminated chunks of at most `Capacity - 1` bytes. Threads may share the sink. */
+  void write(string_view data) const noexcept {
     while (!data.empty()) {
       const std::size_t n = data.size() < Capacity - 1 ? data.size() : Capacity - 1;
       buffer_sink<Capacity> chunk;
@@ -91,11 +93,11 @@ template <std::size_t Capacity = 512> class win_debug_log_sink {
 public:
   explicit win_debug_log_sink(const win_debug_sink<Capacity> &target) noexcept : target_(target) {}
 
-  [[nodiscard]] log_sink as_sink() & noexcept RELOCO_LIFETIMEBOUND {
-    return log_sink(win_debug_log_sink_tag<Capacity>{}, *this);
+  [[nodiscard]] sync_log_sink as_sink() const & noexcept RELOCO_LIFETIMEBOUND {
+    return sync_log_sink(win_debug_log_sink_tag<Capacity>{}, *this);
   }
 
-  void log_impl(const log_msg &msg) noexcept {
+  void log_impl(const log_msg &msg) const noexcept {
     if (msg.lvl == level::off) {
       return;
     }
@@ -111,7 +113,7 @@ private:
 template <std::size_t Capacity> struct log_sink_traits<win_debug_log_sink_tag<Capacity>> {
   using context_type = win_debug_log_sink<Capacity>;
 
-  static void log(context_type &ctx, const log_msg &msg) noexcept { ctx.log_impl(msg); }
+  static void log(const context_type &ctx, const log_msg &msg) noexcept { ctx.log_impl(msg); }
 };
 
 } // namespace microfmt::log

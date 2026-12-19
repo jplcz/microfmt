@@ -72,7 +72,7 @@ TEST(MicrofmtSharedObjects, ColorToggleSetHereReachesPlugins) {
 TEST(MicrofmtSharedObjects, DefaultLoggerSetHereReceivesPluginLogs) {
   RELOCO_UNSAFE("the logger outlives its use as the default: the test clears the default before it returns") {
     microfmt::log::logger application("application",
-                                      microfmt::log::log_sink(capture_tag{}, microfmt::log::level::trace));
+                                      microfmt::log::sync_log_sink(capture_tag{}, microfmt::log::level::trace));
     g_captured = {};
     microfmt::log::set_default_logger(&application);
     a_log_info(1);

@@ -37,6 +37,10 @@ from a copy of its seed corpus in `build-fuzz/fuzz-work/<harness>/`. It exits no
 any harness fails. `JPLCZ_MICROFMT_FUZZ_JOBS` limits how many run at once; `JPLCZ_MICROFMT_RELOCO_SOURCE_DIR` points
 at a local reloco checkout.
 
+CI (`.github/workflows/fuzz.yml`) runs every harness for 60 s on pushes and pull requests that touch `include/`,
+`fuzz/` or the build, for 10 minutes weekly, and for a chosen time when started by hand. A failed run keeps the crash
+files and logs as the `fuzz-findings` artifact: add a reproducer to `fuzz/corpus/<harness>/` with its fix.
+
 Every seed corpus (`fuzz/corpus/<harness>/`) also runs under CTest (`Fuzz.<harness>.corpus`); with a compiler other
 than Clang, `JPLCZ_MICROFMT_FUZZ_ENGINE=standalone` links the harnesses with a main that only replays files. Copy a
 crash reproducer into the corpus once it is fixed, so it stays a regression test.

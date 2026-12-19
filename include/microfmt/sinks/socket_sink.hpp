@@ -16,6 +16,7 @@
 #include "../log/detail/record_line.hpp"
 #include "../log/sink.hpp"
 #include "../microfmt.hpp"
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <reloco/c_fd.hpp>
@@ -58,11 +59,19 @@ public:
               socket_sink_mode mode = socket_sink_mode::datagram) noexcept
       : socket_(socket), mode_(mode), send_fn_(send_fn) {}
 
-  /** @brief Returns a type-erased `microfmt::sink` view over this instance. */
-  [[nodiscard]] sink as_sink() & noexcept RELOCO_LIFETIMEBOUND { return sink::to<&socket_sink::write>(*this); }
+  /** @brief Another sink on the same socket, starting from this one's dropped-byte count. */
+  socket_sink(const socket_sink &other) noexcept
+      : socket_(other.socket_), mode_(other.mode_), send_fn_(other.send_fn_), dropped_(other.dropped_bytes()) {}
+  socket_sink &operator=(const socket_sink &) = delete;
 
-  /** @brief Sends @p data according to the configured mode; retries only interrupted sends. */
-  void write(string_view data) noexcept {
+  /** @brief Returns a type-erased `microfmt::sink` view over this instance. */
+  [[nodiscard]] sink as_sink() const & noexcept RELOCO_LIFETIMEBOUND { return sink::to<&socket_sink::write>(*this); }
+
+  /**
+   * @brief Sends @p data according to the configured mode; retries only interrupted sends. Threads may share the
+   * sink: each send is one system call on the descriptor, and the count is an atomic.
+   */
+  void write(string_view data) const noexcept {
     if (data.empty()) {
       return;
     }
@@ -79,11 +88,11 @@ public:
       }
       data.remove_prefix(*sent);
     }
-    dropped_ += data.size();
+    dropped_.fetch_add(data.size(), std::memory_order_relaxed);
   }
 
   /** @brief Number of bytes that could not be sent so far. */
-  [[nodiscard]] std::size_t dropped_bytes() const noexcept { return dropped_; }
+  [[nodiscard]] std::size_t dropped_bytes() const noexcept { return dropped_.load(std::memory_order_relaxed); }
 
   /** @brief The borrowed socket descriptor. */
   [[nodiscard]] reloco::c_fd socket() const noexcept { return socket_; }
@@ -108,7 +117,7 @@ private:
   reloco::c_fd socket_;
   socket_sink_mode mode_{socket_sink_mode::datagram};
   send_fn_t send_fn_{nullptr};
-  std::size_t dropped_{0};
+  mutable std::atomic<std::size_t> dropped_{0};
 };
 #endif // RELOCO_HAS_POSIX_FD
 
@@ -135,11 +144,11 @@ public:
   explicit socket_log_sink(const socket_sink &target, bool newline = true) noexcept
       : target_(target), newline_(newline) {}
 
-  [[nodiscard]] log_sink as_sink() & noexcept RELOCO_LIFETIMEBOUND {
-    return log_sink(socket_log_sink_tag<Capacity>{}, *this);
+  [[nodiscard]] sync_log_sink as_sink() const & noexcept RELOCO_LIFETIMEBOUND {
+    return sync_log_sink(socket_log_sink_tag<Capacity>{}, *this);
   }
 
-  void log_impl(const log_msg &msg) noexcept {
+  void log_impl(const log_msg &msg) const noexcept {
     if (msg.lvl == level::off) {
       return;
     }
@@ -160,7 +169,7 @@ private:
 template <std::size_t Capacity> struct log_sink_traits<socket_log_sink_tag<Capacity>> {
   using context_type = socket_log_sink<Capacity>;
 
-  static void log(context_type &ctx, const log_msg &msg) noexcept { ctx.log_impl(msg); }
+  static void log(const context_type &ctx, const log_msg &msg) noexcept { ctx.log_impl(msg); }
 };
 
 } // namespace microfmt::log

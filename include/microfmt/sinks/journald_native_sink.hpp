@@ -31,6 +31,7 @@
 #include "../log/sink.hpp"
 #include "../microfmt.hpp"
 #include <reloco/c_fd.hpp>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 
@@ -81,11 +82,11 @@ public:
   journald_native_sink(reloco::c_fd socket RELOCO_LIFETIMEBOUND, send_fn_t send_fn) noexcept
       : socket_(socket), send_fn_(send_fn) {}
 
-  [[nodiscard]] log_sink as_sink() & noexcept RELOCO_LIFETIMEBOUND {
-    return log_sink(journald_native_sink_tag<Capacity>{}, *this);
+  [[nodiscard]] sync_log_sink as_sink() const & noexcept RELOCO_LIFETIMEBOUND {
+    return sync_log_sink(journald_native_sink_tag<Capacity>{}, *this);
   }
 
-  void log_impl(const log_msg &msg) noexcept {
+  void log_impl(const log_msg &msg) const noexcept {
     if (msg.lvl == level::off) {
       return;
     }
@@ -99,7 +100,7 @@ public:
     if (msg.payload.find('\n') == microfmt::string_view::npos) {
       constexpr std::size_t overhead = 9; // "MESSAGE=" and the final newline
       if (room <= overhead) {
-        ++dropped_;
+        dropped_.fetch_add(1, std::memory_order_relaxed);
         return;
       }
       out.write("MESSAGE=");
@@ -108,7 +109,7 @@ public:
     } else {
       constexpr std::size_t overhead = 8 + 8 + 1; // "MESSAGE\n", length field, final newline
       if (room <= overhead) {
-        ++dropped_;
+        dropped_.fetch_add(1, std::memory_order_relaxed);
         return;
       }
       const microfmt::string_view body = msg.payload.substr(0, room - overhead);
@@ -123,12 +124,12 @@ public:
       out.write("\n");
     }
     if (!send_fn_(socket_, datagram.view())) {
-      ++dropped_;
+      dropped_.fetch_add(1, std::memory_order_relaxed);
     }
   }
 
   /** @brief Records that could not be sent (error, or no room for the message). */
-  [[nodiscard]] std::size_t dropped_records() const noexcept { return dropped_; }
+  [[nodiscard]] std::size_t dropped_records() const noexcept { return dropped_.load(std::memory_order_relaxed); }
 
 private:
 #if defined(__linux__)
@@ -174,13 +175,13 @@ private:
 
   reloco::c_fd socket_;
   send_fn_t send_fn_{nullptr};
-  std::size_t dropped_{0};
+  mutable std::atomic<std::size_t> dropped_{0};
 };
 
 template <std::size_t Capacity> struct log_sink_traits<journald_native_sink_tag<Capacity>> {
   using context_type = journald_native_sink<Capacity>;
 
-  static void log(context_type &ctx, const log_msg &msg) noexcept { ctx.log_impl(msg); }
+  static void log(const context_type &ctx, const log_msg &msg) noexcept { ctx.log_impl(msg); }
 };
 
 } // namespace microfmt::log

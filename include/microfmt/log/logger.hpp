@@ -33,7 +33,8 @@ namespace microfmt::log {
  * (`const`) logger: they sit in a `reloco::guarded_mutex<..., Mutex>`, Rust's `Mutex<T>`. Defaults to
  * `reloco::mutex`, so a logger may be shared between threads. `detail::null_mutex` locks nothing: such a logger
  * is not Sync (`reloco::is_sync_v` is false), for single-threaded use only.
- * @tparam Sink Sink handle type stored by the logger (`log_sink` by default;
+ * @tparam Sink Sink handle type stored by the logger (`sync_log_sink` by default, which threads may share; `log_sink`
+ * for a single-thread logger;
  * see `extended_logger` for advanced sinks).
  * @tparam Decorator Callable mapping the formatted `log_msg` to what sinks
  * receive (identity by default; `extended_logger` adds execution metadata).
@@ -59,7 +60,7 @@ struct identity_decorator {
 
 } // namespace detail
 
-template <size_t MaxSinks = 4, size_t MsgBufferCapacity = 256, typename Mutex = reloco::mutex, typename Sink = log_sink,
+template <size_t MaxSinks = 4, size_t MsgBufferCapacity = 256, typename Mutex = reloco::mutex, typename Sink = sync_log_sink,
           typename Decorator = detail::identity_decorator>
 // a logger is an owner of its sinks; the name is documented to be static
 class basic_logger {
@@ -263,7 +264,14 @@ private:
   Decorator decorator_{};
 };
 
+/** @brief The logger threads share (and the default logger): Sync, its sinks are `sync_log_sink`s. */
 using logger = basic_logger<4, 256>;
+
+/**
+ * @brief A logger for one thread, as a Rust type that is not Sync: no lock, and its sinks are plain `log_sink`s,
+ * so backends that are not Sync (a ring buffer, a `microfmt::sink` adapter) can be attached.
+ */
+using local_logger = basic_logger<4, 256, detail::null_mutex, log_sink>;
 
 namespace detail {
 

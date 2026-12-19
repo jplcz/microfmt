@@ -8,9 +8,11 @@ microfmt is being ported to reloco's Rust-style memory safety (checked by reloco
 ### Added
 
 - `fuzz/`: libFuzzer harnesses for runtime format strings, printf, `scan`, number parsing (against
-  `std::from_chars`) and the lexer and expression parser; `scripts/run-fuzzers.sh`. See `docs/fuzzing.md`.
+  `std::from_chars`) and the lexer and expression parser; `scripts/run-fuzzers.sh`, run in CI (`fuzz.yml`). See
+  `docs/fuzzing.md`.
 - `make_remote_string32`/`make_remote_ref32` take a span as scratch, besides a C array.
 - `MICROFMT_DEFINE_REGISTER_TYPE`: the type's `fields` is a `reloco::array<bit_field, N>`, not a C array.
+- `vec`/`mat<Rows, Cols>` take a `reloco::array`.
 - `remote_page_table_layout_ref::bind<Describe, Decode>(levels, state)`: typed callbacks taking `const State &`.
   The untyped `(state, callbacks)` constructor is now unsafe.
 
@@ -25,6 +27,12 @@ microfmt is being ported to reloco's Rust-style memory safety (checked by reloco
   `basic_fd_log_sink` and `basic_rotating_file_sink` over system traits (reloco's `c_fd.hpp`), replacing the raw
   write function and `rotating_file_ops`; errors come back as `reloco::result`, not `errno`.
 - Breaking: type-erased handles (address spaces, symbol resolvers, sinks) take `const` contexts.
+- Breaking: `logger` (and the default logger) is Sync and holds `sync_log_sink`s: handles built from Sync
+  backends whose `log_sink_traits` take `const context_type &`, or through the unsafe `sync_log_sink::unsynchronized`.
+  The built-in console, descriptor, socket and OS sinks are Sync (drop counters are atomics); ring-buffer,
+  `sink_log_adapter` and JSON/CBOR sinks still give a `log_sink`, for the new one-thread `local_logger`.
+- `scratch_allocator` is no longer a `RELOCO_POINTER` view: like bumpalo's `Bump`, its allocations borrow it
+  shared and live together.
 - Breaking: inspector metadata is a `generator_ref<property_entry>` (`metadata_map`), built with
   `property_entry::of`; tasks list threads through `thread_source`.
 - Breaking: memory-pattern value scanners need `RELOCO_FROM_BYTES` types; dependent predicates are

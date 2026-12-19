@@ -23,7 +23,7 @@ namespace microfmt {
  * once, each borrowing the allocator and its buffer. Only `reset` takes it exclusively: it ends every allocation.
  * Objects are trivially destructible, so nothing tracks destructors in low-stack, bare-metal code.
  */
-class MICROFMT_API_CLASS RELOCO_POINTER scratch_allocator {
+class MICROFMT_API_CLASS scratch_allocator {
 public:
   /**
    * @brief Constructs a scratch allocator over a provided byte span.

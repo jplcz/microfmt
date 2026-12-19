@@ -29,7 +29,7 @@ TEST(RingBufferLogSink, FrameRoundTripsAtEveryRingOffset) {
     ring.consume(offset);
 
     microfmt::log::ring_buffer_log_sink backend(ring);
-    microfmt::log::logger log{"net", backend.as_sink()};
+    microfmt::log::local_logger log{"net", backend.as_sink()};
     log.warn(MICROFMT_STRING("link {} up"), 7);
 
     microfmt::log::ring_buffer_log_reader reader(ring);
@@ -49,7 +49,7 @@ TEST(RingBufferLogSink, FrameRoundTripsAtEveryRingOffset) {
 TEST(RingBufferLogSink, RollbackKeepsTheRecord) {
   reloco::inline_ring_buffer<char, 64> ring;
   microfmt::log::ring_buffer_log_sink backend(ring);
-  microfmt::log::logger log{"a", backend.as_sink()};
+  microfmt::log::local_logger log{"a", backend.as_sink()};
   log.info(MICROFMT_STRING("one"));
 
   microfmt::log::ring_buffer_log_reader reader(ring);
@@ -68,7 +68,7 @@ TEST(RingBufferLogSink, RollbackKeepsTheRecord) {
 TEST(RingBufferLogSink, MovedTransactionCommitsOnce) {
   reloco::inline_ring_buffer<char, 64> ring;
   microfmt::log::ring_buffer_log_sink backend(ring);
-  microfmt::log::logger log{"a", backend.as_sink()};
+  microfmt::log::local_logger log{"a", backend.as_sink()};
   log.info(MICROFMT_STRING("one"));
   log.info(MICROFMT_STRING("two"));
 

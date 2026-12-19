@@ -72,15 +72,17 @@ struct kernel_log_sink_tag {};
 template <> struct log_sink_traits<kernel_log_sink_tag> {
   using context_type = kernel_log_sink;
 
-  static void log(context_type &ctx, const log_msg &msg) noexcept;
+  static void log(const context_type &ctx, const log_msg &msg) noexcept;
 };
 
 /** @brief Adapter that writes structured records to the FreeBSD kernel's `log(9)`. */
 class kernel_log_sink {
 public:
-  [[nodiscard]] log_sink as_sink() noexcept RELOCO_LIFETIMEBOUND { return log_sink(kernel_log_sink_tag{}, *this); }
+  [[nodiscard]] sync_log_sink as_sink() const noexcept RELOCO_LIFETIMEBOUND {
+    return sync_log_sink(kernel_log_sink_tag{}, *this);
+  }
 
-  void log_impl(const log_msg &msg) noexcept {
+  void log_impl(const log_msg &msg) const noexcept {
     if (msg.lvl == level::off) {
       return;
     }
@@ -118,7 +120,7 @@ private:
   }
 };
 
-inline void log_sink_traits<kernel_log_sink_tag>::log(context_type &ctx, const log_msg &msg) noexcept {
+inline void log_sink_traits<kernel_log_sink_tag>::log(const context_type &ctx, const log_msg &msg) noexcept {
   ctx.log_impl(msg);
 }
 
@@ -126,7 +128,7 @@ namespace detail {
 
 /** @brief Built-in-shaped replacement: a `logger` backed by `kernel_log_sink`. */
 inline logger &built_in_default_logger() noexcept {
-  static kernel_log_sink sink_instance;
+  static const kernel_log_sink sink_instance;
   static logger instance("kernel", sink_instance.as_sink());
   return instance;
 }

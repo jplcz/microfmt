@@ -32,11 +32,11 @@ public:
 
   explicit constexpr systemd_sink(write_fn_t write_fn = write_to_journal) noexcept : write_fn_(write_fn) {}
 
-  [[nodiscard]] log_sink as_sink() & noexcept RELOCO_LIFETIMEBOUND {
-    return log_sink(systemd_sink_tag<MessageCapacity, IdentifierCapacity>{}, *this);
+  [[nodiscard]] sync_log_sink as_sink() const & noexcept RELOCO_LIFETIMEBOUND {
+    return sync_log_sink(systemd_sink_tag<MessageCapacity, IdentifierCapacity>{}, *this);
   }
 
-  void log_impl(const log_msg &msg) noexcept {
+  void log_impl(const log_msg &msg) const noexcept {
     if (msg.lvl != level::off) {
       write_fn_(priority_for(msg.lvl), msg.logger_name, msg.payload);
     }
@@ -122,7 +122,7 @@ template <std::size_t MessageCapacity, std::size_t IdentifierCapacity>
 struct log_sink_traits<systemd_sink_tag<MessageCapacity, IdentifierCapacity>> {
   using context_type = systemd_sink<MessageCapacity, IdentifierCapacity>;
 
-  static void log(context_type &ctx, const log_msg &msg) noexcept { ctx.log_impl(msg); }
+  static void log(const context_type &ctx, const log_msg &msg) noexcept { ctx.log_impl(msg); }
 };
 
 } // namespace microfmt::log

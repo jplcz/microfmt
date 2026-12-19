@@ -91,5 +91,5 @@ it renders each record as one `[logger] payload` line:
 
 ```cpp
 microfmt::log::sink_log_adapter<128> to_rtt(rtt.as_sink());
-auto log_sink = to_rtt.as_sink(); // a microfmt::log::log_sink
+auto log_sink = to_rtt.as_sink(); // a microfmt::log::log_sink, for a local_logger
 ```
