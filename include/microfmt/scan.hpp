@@ -414,8 +414,8 @@ namespace detail {
  * quotes (escapes untouched), @p has_escape tells whether it contains a backslash, and the result is the number of
  * bytes the token occupies including both quotes.
  */
-[[nodiscard]] inline scan_outcome scan_quoted_extent(microfmt::string_view in, microfmt::string_view &content,
-                                                     bool &has_escape) noexcept {
+[[nodiscard]] inline scan_outcome scan_quoted_extent(microfmt::string_view in RELOCO_LIFETIME_CAPTURE_BY(content),
+                                                     microfmt::string_view &content, bool &has_escape) noexcept {
   if (scan_at(in, 0) != '"') {
     return reloco::unexpected(scan_fail(scan_errc::invalid_value, 0));
   }
@@ -466,8 +466,8 @@ template <> struct scanner<microfmt::string_view> {
     }
   }
 
-  [[nodiscard]] detail::scan_outcome scan(microfmt::string_view in, microfmt::string_view &out,
-                                          const scan_context &ctx) const noexcept {
+  [[nodiscard]] detail::scan_outcome scan(microfmt::string_view in RELOCO_LIFETIME_CAPTURE_BY(out),
+                                          microfmt::string_view &out, const scan_context &ctx) const noexcept {
     if (!valid) {
       return reloco::unexpected(detail::scan_fail(scan_errc::bad_format, 0));
     }

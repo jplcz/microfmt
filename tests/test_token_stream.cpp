@@ -391,22 +391,24 @@ struct mixfix_actions {
   calc_result make_prefix(const prefix_op &, int64_t v) { return -v; }
   calc_result make_postfix(const microfmt::postfix_op &, int64_t v, token_stream &) { return v + 100; }
   calc_result make_ternary(const microfmt::ternary_op &, int64_t c, int64_t t, int64_t e) { return c != 0 ? t : e; }
-  template <typename Expr> calc_result make_mixfix(const microfmt::mixfix_op &op, token_stream &s, Expr &expr) {
-    auto cond = expr.parse(0);
+  // An associated function: the state of the actions is reached through the parser, which borrows them.
+  template <typename Parser> static calc_result make_mixfix(const microfmt::mixfix_op &op, Parser &p) {
+    const unsigned else_precedence = p.actions().trailing_precedence.value_or(op.precedence);
+    auto cond = p.parse(0);
     if (!cond) {
       return cond;
     }
-    if (auto kw = s.expect(token_kind::identifier, "then", "expected 'then'"); !kw) {
+    if (auto kw = p.stream().expect(token_kind::identifier, "then", "expected 'then'"); !kw) {
       return reloco::unexpected<parse_error>(kw.error());
     }
-    auto a = expr.parse(0);
+    auto a = p.parse(0);
     if (!a) {
       return a;
     }
-    if (auto kw = s.expect(token_kind::identifier, "else", "expected 'else'"); !kw) {
+    if (auto kw = p.stream().expect(token_kind::identifier, "else", "expected 'else'"); !kw) {
       return reloco::unexpected<parse_error>(kw.error());
     }
-    auto b = expr.parse(trailing_precedence.value_or(op.precedence));
+    auto b = p.parse(else_precedence);
     if (!b) {
       return b;
     }

@@ -42,7 +42,7 @@ everywhere: 16 variables, 8 call arguments, 16 stored errors, a 1 KiB output buf
 |---|---|---|
 | Read tokens one at a time | `token_stream`, `expect`, `skip`, `check` | every rule |
 | Operators with precedence | `parse_expression` with an `expression_grammar` (from an `operator_table`) | `expression()` |
-| `if c then a else b` | a `mixfix_op` plus `make_mixfix`, which re-enters the parser with `expr.parse` | `expression_actions::make_mixfix` |
+| `if c then a else b` | a `mixfix_op` plus `make_mixfix`, which re-enters the parser with `p.parse` | `expression_actions::make_mixfix` |
 | Comma-separated call arguments, each bad one reported | `parse_list_recovering` | `parse_call()` |
 | "A statement is a let, a print or a block" | `parse_choice` | `parse_statement()` |
 | Optional initialiser (`let x;`) | `parse_optional` | `parse_let()` |
@@ -71,7 +71,7 @@ expression fails, which stays an error, so the typo is not silently treated as "
 what to do with the operands (the `make_binary`, `make_prefix` and `make_ternary` members of
 `expression_actions`, which here store a node in the pool and return its handle instead of computing a value;
 `evaluate()` later walks the tree). `if cond then a else b` is a keyword form: `make_mixfix` parses the condition and
-both branches with `expr.parse`, so they may be any expression (including another `if`), and reports
+both branches with `p.parse`, so they may be any expression (including another `if`), and reports
 `expected 'then'` / `expected 'else'` at the token where the keyword was missing. Calls are parsed in `parse_primary`
 rather than as postfix operators because the callee name is needed and the left operand is already a number
 by then. Arithmetic wraps instead of overflowing, and `INT64_MIN / -1` is handled, so hostile input cannot

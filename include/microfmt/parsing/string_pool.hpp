@@ -77,8 +77,7 @@ public:
         return;
       }
       string_pool &p = pool_;
-      if (piece.size() > p.max_bytes_ - p.arena_.size() ||
-          !p.arena_.try_append(piece.as_span())) {
+      if (piece.size() > p.max_bytes_ - p.arena_.size() || !p.arena_.try_append(piece.as_span())) {
         failed_ = true;
       }
     }
@@ -96,7 +95,8 @@ public:
     /** Stores the text (or finds an equal existing string and drops the copy) and closes the builder. */
     [[nodiscard]] reloco::expected<string_id, parse_error> finish(const token &at) noexcept {
       if (!active_) {
-        return reloco::unexpected<parse_error>(parse_error{message_, at});
+        // A literal, not a member: the error borrows only `at`'s source text, never the builder or its pool.
+        return reloco::unexpected<parse_error>(parse_error{busy_ ? "string pool busy" : "string pool full", at});
       }
       string_pool &p = pool_;
       if (failed_) {
@@ -138,7 +138,7 @@ public:
         pool.building_ = true;
       } else {
         failed_ = true;
-        message_ = "string pool busy";
+        busy_ = true;
       }
     }
 
@@ -146,7 +146,7 @@ public:
     size_t start_;
     bool active_;
     bool failed_{false};
-    reloco::string_view message_{"string pool full"};
+    bool busy_{false}; // made while another builder was open
   };
 
   explicit string_pool(size_t max_bytes = kDefaultMax, size_t max_strings = kDefaultMax) noexcept
@@ -273,9 +273,11 @@ private:
     auto append = [&out](reloco::string_view piece) noexcept { out.append(piece); };
     string_sink text_out{reloco::function_ref<void(reloco::string_view)>(append)};
     decoder(text_out, raw);
-    if (text_out.failed()) {
+    // text_out (and the closure writing out) is done with before out is used directly.
+    const microfmt::string_view failure = text_out.failure();
+    if (!failure.empty()) {
       out.abandon();
-      return pool_result{string_id{}, text_out.failure()};
+      return pool_result{string_id{}, failure};
     }
     const auto result = out.finish(token{});
     return result ? pool_result{result.value(), {}} : pool_result{string_id{}, result.error().message};

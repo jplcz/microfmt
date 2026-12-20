@@ -144,11 +144,11 @@ template <typename T, typename = std::enable_if_t<detail::is_parsable_float_v<T>
   };
 
   // Digit run with optional separators strictly between digits; returns digit count, advances pos.
-  const auto digits = [&pos, &put, &is_digit_ch, text, &opts]() noexcept {
+  const auto digits = [&put, &is_digit_ch, text, &opts](std::size_t &at) noexcept {
     std::size_t count = 0;
-    std::size_t end = pos;
+    std::size_t end = at;
     bool last_sep = false;
-    for (std::size_t i = pos; i < text.size(); ++i) {
+    for (std::size_t i = at; i < text.size(); ++i) {
       const char ch = detail::byte_at(text, i);
       if (opts.separator != '\0' && ch == opts.separator) {
         if (count == 0 || last_sep)
@@ -163,11 +163,11 @@ template <typename T, typename = std::enable_if_t<detail::is_parsable_float_v<T>
       last_sep = false;
       end = i + 1;
     }
-    pos = end;
+    at = end;
     return count;
   };
 
-  const std::size_t int_digits = digits();
+  const std::size_t int_digits = digits(pos);
   std::size_t frac_digits = 0;
   if (detail::byte_at(text, pos) == '.' && (int_digits != 0 || opts.allow_leading_dot)) {
     // Look ahead: a dot must be followed by a digit, or be an allowed trailing dot after integer digits.
@@ -175,7 +175,7 @@ template <typename T, typename = std::enable_if_t<detail::is_parsable_float_v<T>
     if (digit_follows || (int_digits != 0 && opts.allow_trailing_dot)) {
       ++pos;
       put(locale_point);
-      frac_digits = digits();
+      frac_digits = digits(pos);
     }
   }
   if (int_digits + frac_digits == 0)

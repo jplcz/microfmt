@@ -400,10 +400,11 @@ template <typename Thread, typename Traits = wait_graph_traits<Thread>>
   using thread_ptr = reloco::optional_ref<const Thread>;
   const thread_ptr start = thread;
   const int32_t urgency = Traits::effective_priority(thread);
-  const auto check_priority = [&report, urgency, &options](thread_ptr owner) noexcept {
-    if (!report.priority_inversion && more_urgent(urgency, Traits::effective_priority(*owner), options)) {
-      report.priority_inversion = true;
-      report.inverted_owner = owner;
+  // The report is passed in, not captured: it is written between the calls too.
+  const auto check_priority = [urgency, &options](auto &into, thread_ptr owner) noexcept {
+    if (!into.priority_inversion && more_urgent(urgency, Traits::effective_priority(*owner), options)) {
+      into.priority_inversion = true;
+      into.inverted_owner = owner;
     }
   };
 
@@ -433,7 +434,7 @@ template <typename Thread, typename Traits = wait_graph_traits<Thread>>
     thread_ptr last = start;
     for (thread_ptr t = next<Traits>(start); t; t = next<Traits>(t)) {
       ++report.depth;
-      check_priority(t);
+      check_priority(report, t);
       last = t;
     }
     const reloco::optional_ref<const typename Traits::object_type> object = Traits::blocked_on(*last);
@@ -466,7 +467,7 @@ template <typename Thread, typename Traits = wait_graph_traits<Thread>>
   thread_ptr t = start;
   for (uint32_t i = 0; i < mu + lambda; ++i) {
     t = next<Traits>(t);
-    check_priority(t);
+    check_priority(report, t);
     if (mu == 0 && i + 1 < lambda && std::less<const Thread *>()(t.as_ptr(), start.as_ptr())) {
       lowest = false;
     }

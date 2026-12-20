@@ -2,101 +2,82 @@
 
 ## Unreleased
 
-microfmt is being ported to reloco's Rust-style memory safety (checked by reloco-tidy): raw pointers stay in
-`RELOCO_UNSAFE` code behind safe wrappers.
+microfmt follows reloco's Rust-style memory safety (checked by reloco-tidy): raw pointers stay in `RELOCO_UNSAFE`
+code behind safe wrappers.
+
+### Breaking
+
+I/O and sinks:
+
+- Stdio printing takes `reloco::c_file` (`c_file::out()`/`err()`, `owned_c_file::borrow()`, unsafe
+  `c_file::from_raw`) instead of `std::FILE *`: `print`, `println`, `file_sink`, `fprintf`.
+- Descriptors are `reloco::c_fd`/`owned_c_fd` instead of `int`: `fd_sink`, `print`/`println`, `socket_sink`,
+  `journald_native_sink`, `journald_native_open()`.
+- `posix_fd_sink`, `posix_fd_log_sink`, `rotating_file_sink` alias `basic_*` sinks over system traits; errors are
+  `reloco::result`, not `errno`.
+- `uart_sink`, `chunked_sink` and `itm_sink`'s access constructor take `reloco::function_ref` callbacks instead of
+  `void *` plus function pointers; `itm_sink(port_addr)` is unsafe.
+- `sbuf_sink` borrows `SBufT &`; `space_notifier` wraps a `function_ref<void()>`.
+- Type-erased handles (address spaces, symbol resolvers, sinks) take `const` contexts.
+
+Logging:
+
+- Loggers are Sync: atomic level (`set_level` is `const`, `get_level` not `constexpr`), `reloco::mutex` by default,
+  sinks in a `guarded_mutex`; `null_mutex` loggers are single-threaded.
+- Loggers hold `sync_log_sink`s (Sync backends with `const context_type &` traits, or unsafe
+  `sync_log_sink::unsynchronized`); non-Sync sinks go to the new `local_logger`.
+- Extended sinks are Sync the same way (`extended_log_sink::unsynchronized`); JSON/CBOR `as_extended_sink()` is
+  unsafe; the meta callback is `log_meta (*)(const log_msg &)`.
+- `default_logger()`/`set_default_logger` use `const logger *`; `set_default_logger` is unsafe.
+
+Unsafe raw-pointer APIs (each has a span-based safe form):
+
+- `join(first, last)`, `join_as`, `map_view(first, last, ...)`, `raw_range`, `filter(ptr, count, pred)`,
+  `escaped(ptr, len)`, `as_wide_string(ptr[, len])`; `join_view`/`join_as_view` take one `Source`.
+- `measure_local_stack`, `quick_local_stack_check`, `paint_local_stack`; wait channels' `unlock`/`wait_for`;
+  the untyped `remote_page_table_layout_ref(state, callbacks)` constructor.
+- `value_ptr`/`value_ref` format as their address.
+
+Inspector and remote data:
+
+- Remote struct fields are copied out of loaded bytes: field types must be `is_from_bytes_v`;
+  `remote_field_traits<T>::format` takes the field's bytes; `remote_object_view::load_raw()` returns them.
+- Memory-pattern scanners need `RELOCO_FROM_BYTES` types; predicates are `function_ref`.
+- Register contexts take byte spans (`read_register`/`write_register`, `read_raw`/`write_raw`).
+- Wait-graph traits and reports use `optional_ref` (`blocked_on`, `owner`, `blocker`, ...); `wait_link(ptr)` is
+  unsafe.
+- Inspector metadata is a `generator_ref<property_entry>`; tasks list threads through `thread_source`.
+- Symbol views take a `symbol_resolution_cell` (`ref_cell<symbol_resolution_context>`).
+- `remote_container_view` borrows `const Context &`; `hexdump_checked` takes a `hexdump_reader`
+  (`memory_reader_fn_t` is gone).
+
+Parsing:
+
+- Parser combinators take the pool as an argument: `pooled(rule)`, run with `parse_choice`/`attempt`/
+  `parse_optional(ts, pool, ...)`; `node_pool::get` returns a reference, `try_get` an `optional_ref`.
+- `parse_expression(ts, grammar, actions)`: `make_mixfix` is static, `make_mixfix(op, Parser &p)`, using
+  `p.parse(prec)`, `p.stream()` and `p.actions()`.
 
 ### Added
 
-- `fuzz/`: libFuzzer harnesses for runtime format strings, printf, `scan`, number parsing (against
-  `std::from_chars`) and the lexer and expression parser; `scripts/run-fuzzers.sh`, run in CI (`fuzz.yml`). See
-  `docs/fuzzing.md`.
-- `make_remote_string32`/`make_remote_ref32` take a span as scratch, besides a C array.
-- `MICROFMT_DEFINE_REGISTER_TYPE`: the type's `fields` is a `reloco::array<bit_field, N>`, not a C array.
-- `vec`/`mat<Rows, Cols>` take a `reloco::array`.
-- `remote_page_table_layout_ref::bind<Describe, Decode>(levels, state)`: typed callbacks taking `const State &`.
-  The untyped `(state, callbacks)` constructor is now unsafe.
+- `local_logger` (`basic_local_logger<MaxSinks, Capacity>`).
+- Span forms: `filter(span, pred)`, array `as_wide_string`, `make_remote_string32`/`make_remote_ref32` scratch spans;
+  `reloco::array` for `MICROFMT_DEFINE_REGISTER_TYPE` fields, `vec`/`mat`.
+- `remote_page_table_layout_ref::bind<Describe, Decode>(levels, state)`.
+- `make_binary`/`make_prefix`/`make_ternary` may take a trailing `const token_stream &`.
+- `fuzz/` harnesses with `scripts/run-fuzzers.sh`, run in CI (`docs/fuzzing.md`).
 
 ### Changed
 
-- Breaking: stdio printing takes `reloco::c_file` (re-exported as `microfmt::c_file`/`owned_c_file`) instead of
-  `std::FILE *`: `print`, `println`, `file_sink` and `fprintf`. Use `c_file::out()`, `c_file::err()`,
-  `owned_c_file::borrow()`, or the unsafe `c_file::from_raw(FILE *)`.
-- Breaking: descriptors are `reloco::c_fd`/`owned_c_fd` (re-exported in `microfmt`) instead of `int`: `fd_sink`,
-  `print`/`println`, `socket_sink`, `journald_native_sink`; `journald_native_open()` returns an `owned_c_fd`.
-- Breaking: `posix_fd_sink`, `posix_fd_log_sink` and `rotating_file_sink` are aliases of `basic_fd_sink`,
-  `basic_fd_log_sink` and `basic_rotating_file_sink` over system traits (reloco's `c_fd.hpp`), replacing the raw
-  write function and `rotating_file_ops`; errors come back as `reloco::result`, not `errno`.
-- Breaking: type-erased handles (address spaces, symbol resolvers, sinks) take `const` contexts.
-- Breaking: `logger` (and the default logger) is Sync and holds `sync_log_sink`s: handles built from Sync
-  backends whose `log_sink_traits` take `const context_type &`, or through the unsafe `sync_log_sink::unsynchronized`.
-  The built-in console, descriptor, socket and OS sinks are Sync (drop counters are atomics); ring-buffer,
-  `sink_log_adapter` and JSON/CBOR sinks still give a `log_sink`, for the new one-thread `local_logger`
-  (`basic_local_logger<MaxSinks, Capacity>`).
-- `scratch_allocator` is no longer a `RELOCO_POINTER` view: like bumpalo's `Bump`, its allocations borrow it
-  shared and live together.
-- Breaking: inspector metadata is a `generator_ref<property_entry>` (`metadata_map`), built with
-  `property_entry::of`; tasks list threads through `thread_source`.
-- Breaking: memory-pattern value scanners need `RELOCO_FROM_BYTES` types; dependent predicates are
-  `reloco::function_ref`.
-- Breaking: register contexts take byte spans: `read_register`/`write_register` receive the typed state and a
-  `span<std::byte>` / `span<const std::byte>`; `read_raw`/`write_raw` take one span instead of pointer and size.
-- Breaking: `join(first, last)` and `join_as<...>(first, last)` are unsafe (use `join(span.subspan(...))`);
-  `join_view`/`join_as_view` take one `Source` parameter (`span<const T>` for contiguous ranges) instead of an
-  iterator pair. `join` accepts a temporary span.
-- Breaking: remote struct fields are read by copying out of the loaded bytes: field types must be
-  `reloco::is_from_bytes_v` (`RELOCO_FROM_BYTES` for your own), `remote_field_traits<T>::format` takes the field's
-  `span<const std::byte>`, and `remote_object_view::load_raw()` returns the object's bytes. Scratch needs no
-  alignment.
-- Breaking: wait-graph traits return `reloco::optional_ref` (`blocked_on`, `owner`), as do the report's `blocker`,
-  `unowned_object` and `inverted_owner`; `wait_link(ptr)` (unsafe) turns a kernel's raw link into one. The ready-made
-  hooks link through `unsafe_set_blocked_on`/`unsafe_set_owner` and read through `blocked_on()`/`owner()`.
-- Breaking: `itm_sink(port_addr)` over a hardware address is unsafe (`RELOCO_UNSAFE`); the constructor taking access
-  functions stays safe.
-- Breaking: `measure_local_stack`, `quick_local_stack_check` and `paint_local_stack` are unsafe: they read and write
-  the caller's addresses in place.
-- Breaking: `basic_logger` and `extended_logger` lock with `reloco::mutex` by default and keep their sinks in a `reloco::guarded_mutex`, so a shared logger is safe; `null_mutex` loggers are single-threaded (not Sync).
-- Breaking: `set_default_logger` is unsafe (the logger must outlive every use through the default); the default slot is atomic.
-- `reg_grid_view` holds the source's bytes and an `optional_ref` descriptor, and reads each word from the bytes (no aliasing cast); `reg_grid_desc::names` is a `reloco::array`.
-- Breaking: `remote_container_view` borrows its context as `const Context &` (was `value_ref(context)`); a `container_context` formats a copy of its state each time.
-- Breaking: `hexdump_checked` takes a `hexdump_reader` (`function_ref<size_t(uintptr_t, span<uint8_t>)>`) instead of a C callback and `void *`; `memory_reader_fn_t` and `memory_scanner_context`'s `dump_view`/`reader_space` are gone.
-- `json_lines_log_sink`/`cbor_log_sink` take their metadata as `optional_ref<const log_meta>`; `rtt_control_block::id` is a `reloco::array<char, 16>`.
-- `ansi::style::colors_enabled` is a `std::atomic<bool>`, safe to set from any thread; `ansi::red("text")` and friends hold a `string_view`, not a reference to the array.
-- Breaking: `map_view(first, last, ...)` is unsafe, as `join(first, last)` is; `map_view(span)` slices instead.
-- Breaking: `value_ptr` and `value_ref` format as their address, as raw pointers do (reading the pointee is unsafe).
-- `container_sink` holds its container by reference (no longer move-assignable); `ring_buffer_log_sink`,
-  `ring_buffer_log_reader` and `log_record_tx` hold the ring by reference.
-- `pmr::arena_sink` stores its text in a `std::pmr::vector`.
-- `thread_info::metadata_state::thread` and `task_info::metadata_state::task` are `reloco::optional_ref`; reference
-  results (`remote_ref::load()`, ...) are `expected<T &, E>`.
-- `memory_buffer<N>` is built on `reloco::sso_vector<char, N>`: its iterators are reloco's checked iterators, and
-  `detail::memory_buffer_base` is gone.
-- GDB/LLDB printers follow the new `memory_buffer`, `buffer_sink`, `c_string_sink` and `c_string_span_sink` layouts.
-- Breaking: symbol views (`remote_symbol_view`, `remote_fn_ptr`, `remote_diag_ref`, trap/frame/hybrid backtrace
-  views) take a `symbol_resolution_cell` (`reloco::ref_cell<symbol_resolution_context>`); a view whose context is
-  already borrowed prints the bare address. `arm_exidx_unwinder_context::elf_img_storage` is a
-  `const reloco::ref_cell<elf_image_info> &`.
-- Breaking: raw-pointer factories are unsafe: `raw_range`, `filter(ptr, count, pred)`, `escaped(ptr, len)` and
-  `as_wide_string(ptr[, len])`. `filter(span, pred)` and an array `as_wide_string` overload are new.
-- Breaking: `sbuf_sink` borrows `SBufT &`; `space_notifier` wraps a `reloco::function_ref<void()>`; wait channels'
-  `unlock`/`wait_for` are unsafe (the caller holds the lock), as with `lock_api`.
-- `reg_view::desc` is an `optional_ref`; `vec3_view::values` is a `reloco::array`.
-- Breaking: parser combinators take the pool as an argument: `pooled(rule)` makes a `(token_stream &, Pool &)`
-  rule, run with `parse_choice(ts, pool, ...)`, `attempt(ts, pool, rule)` or `parse_optional(ts, pool, rule)`
-  (`pooled(pool, rule)` is gone). `node_pool::get` returns a reference and `try_get` an `optional_ref`.
-- Breaking: extended sinks are Sync. `extended_log_sink_traits` entries take `const context_type &`, the context
-  must be Sync (`extended_log_sink::unsynchronized` is the unsafe way around it), and `json_lines`/`cbor`
-  `as_extended_sink()` is unsafe. Wait-channel members are `const`. The meta callback is a plain
-  `log_meta (*)(const log_msg &)`, without the `void *` user pointer.
-- `once_flag`, `every_n_counter` and `rate_limiter` are const-shared (all-atomic, `&self` methods); the
-  `MICROFMT_LOGGER_LOG_ONCE`/`_EVERY_N`/`_RATE_LIMITED` macros keep a `static const` one per call site.
-- Breaking: a logger is Sync. Its level is atomic and `set_level` is `const`; `get_level` is no longer `constexpr`.
-  `default_logger()` returns, and `set_default_logger` takes, `const logger *`; declare a shared logger `const`.
-- Breaking: `uart_sink`, `chunked_sink` and `itm_sink`'s custom-access constructor take `reloco::function_ref`
-  callbacks (bind a device with `function_ref(reloco::nontype<&my_uart::ready>, uart)`) instead of a `void *`
-  context and function pointers. `register_traits::find_by_gdb`/`find_by_dwarf`/`find_by_name` return
-  `optional_ref<const register_mapping>`.
-- `depth_guard::depth()` reborrows the counter for a nested guard. `make_binary`, `make_prefix` and `make_ternary`
-  may take a trailing `const token_stream &` to locate errors instead of capturing the stream.
+- `scratch_allocator` allocations borrow it shared and live together (like bumpalo).
+- `once_flag`, `every_n_counter`, `rate_limiter` and `ansi::style::colors_enabled` are atomic.
+- `memory_buffer<N>` is built on `reloco::sso_vector`; GDB/LLDB printers follow the new layouts.
+- Views hold `optional_ref`/`reloco::array` instead of pointers and C arrays (`reg_grid_view`, `reg_view`,
+  `vec3_view`, `thread_info`/`task_info` metadata, `rtt_control_block::id`, log sink metadata); reference results
+  are `expected<T &, E>`.
+- `container_sink` and the ring-buffer log sinks hold their target by reference; `pmr::arena_sink` uses a
+  `std::pmr::vector`.
+- `depth_guard::depth()` reborrows the counter.
 
 ### Removed
 
@@ -104,10 +85,8 @@ microfmt is being ported to reloco's Rust-style memory safety (checked by reloco
 
 ### Fixed
 
-- A float precision or pointer width too large for `int` (`{:.99999999999999999999f}`) overflowed while
-  parsing the format; both saturate as the float width does. Found by `fuzz_format`.
-- GDB packet metadata was out of order from `halt_reason` to `restart`: `client_request_encoder` wrote `!` for
-  `halt_reason`, `?` for `continue_exec` and so on. The table is now generated from the packet list.
+- A huge float precision or pointer width in a format string overflowed `int`; both saturate now.
+- GDB packet metadata was misordered from `halt_reason` to `restart`.
 
 ## v0.7.0
 

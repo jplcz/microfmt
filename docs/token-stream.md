@@ -236,19 +236,20 @@ struct actions {
   reloco::expected<int64_t, microfmt::parse_error> make_binary(const microfmt::binary_op &, int64_t l, int64_t r);
   reloco::expected<int64_t, microfmt::parse_error> make_prefix(const microfmt::prefix_op &, int64_t v);
 
-  // Called after "if" was consumed. `expr.parse(min_precedence)` parses one sub-expression.
-  template <typename Expr>
-  reloco::expected<int64_t, microfmt::parse_error> make_mixfix(const microfmt::mixfix_op &op,
-                                                               microfmt::token_stream &ts, Expr &expr) {
-    auto cond = expr.parse(0);                                  // the condition: a full expression
+  // Called after "if" was consumed. A static member: the parser holds the only borrow of the actions, so the
+  // callback reaches them through it (`p.actions()`), as well as the stream (`p.stream()`).
+  // `p.parse(min_precedence)` parses one sub-expression.
+  template <typename Parser>
+  static reloco::expected<int64_t, microfmt::parse_error> make_mixfix(const microfmt::mixfix_op &op, Parser &p) {
+    auto cond = p.parse(0);                                     // the condition: a full expression
     if (!cond) return cond;
-    if (auto kw = ts.expect(microfmt::token_kind::identifier, "then", "expected 'then'"); !kw)
+    if (auto kw = p.stream().expect(microfmt::token_kind::identifier, "then", "expected 'then'"); !kw)
       return reloco::unexpected<microfmt::parse_error>(kw.error());
-    auto a = expr.parse(0);                                     // the "then" branch
+    auto a = p.parse(0);                                        // the "then" branch
     if (!a) return a;
-    if (auto kw = ts.expect(microfmt::token_kind::identifier, "else", "expected 'else'"); !kw)
+    if (auto kw = p.stream().expect(microfmt::token_kind::identifier, "else", "expected 'else'"); !kw)
       return reloco::unexpected<microfmt::parse_error>(kw.error());
-    auto b = expr.parse(op.precedence);                         // the "else" branch: extends as far as op.precedence allows
+    auto b = p.parse(op.precedence);                            // the "else" branch: extends as far as op.precedence allows
     if (!b) return b;
     return cond.value() != 0 ? a.value() : b.value();
   }

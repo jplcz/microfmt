@@ -494,19 +494,6 @@ template <typename T> struct no_postfix {
   }
 };
 
-/** Mixfix callback used when no mixfix forms are given; never called because the table is empty. */
-template <typename T> struct no_mixfix {
-  template <typename Expr>
-  reloco::expected<T, parse_error> operator()(const mixfix_op &, token_stream &, Expr &) const noexcept {
-    return reloco::unexpected<parse_error>(parse_error{"mixfix forms are disabled", {}});
-  }
-};
-
-/** Paren callback used when none is given: returns the inner value unchanged. */
-template <typename T> struct no_paren {
-  reloco::expected<T, parse_error> operator()(const token &, T inner, token_stream &) const noexcept { return inner; }
-};
-
 /** C++17 detection idiom: `is_detected<Op, Args...>` is true when `Op<Args...>` is a valid type. */
 template <typename Void, template <typename...> class Op, typename... Args> struct detector : std::false_type {};
 template <template <typename...> class Op, typename... Args>
@@ -522,28 +509,9 @@ template <typename A, typename... X>
 using postfix_call_t = decltype(std::declval<A &>().make_postfix(std::declval<X>()...));
 template <typename A, typename... X>
 using ternary_call_t = decltype(std::declval<A &>().make_ternary(std::declval<X>()...));
-template <typename A, typename... X>
-using mixfix_call_t = decltype(std::declval<A &>().make_mixfix(std::declval<X>()...));
+template <typename A, typename... X> using mixfix_call_t = decltype(A::make_mixfix(std::declval<X>()...));
 template <typename A, typename... X>
 using paren_call_t = decltype(std::declval<A &>().make_paren(std::declval<X>()...));
-
-/** Forwards to `actions.make_paren`, or returns the inner value unchanged when the actions object has none. */
-template <typename T, typename Actions> class RELOCO_POINTER paren_forwarder {
-  Actions &actions;
-
-public:
-  explicit paren_forwarder(Actions &a RELOCO_LIFETIMEBOUND) noexcept : actions(a) {}
-  reloco::expected<T, parse_error> operator()(const token &open, T inner, token_stream &s) const noexcept {
-    if constexpr (is_detected_v<paren_call_t, Actions, const token &, T, token_stream &>) {
-      return actions.make_paren(open, std::move(inner), s);
-    } else {
-      (void)actions;
-      (void)open;
-      (void)s;
-      return inner;
-    }
-  }
-};
 
 /**
  * Calls a `make_binary` / `make_prefix` callback, handing it the stream last when it takes one: a shared reborrow
@@ -559,39 +527,120 @@ template <typename F, typename... Args> auto call_with_stream(F &f, const token_
   }
 }
 
-/** Forwards to `actions.make_mixfix`, or fails when the actions object has none. */
-template <typename T, typename Actions> class RELOCO_POINTER mixfix_forwarder {
+/**
+ * The callbacks of the closure overloads of `parse_expression`, held by the parser (each by reference when the
+ * caller passed an lvalue, else moved in). Mixfix forms and paren callbacks need an `actions` object.
+ */
+template <typename T, typename Primary, typename MakeBinary, typename MakePrefix, typename MakePostfix,
+          typename MakeTernary>
+struct RELOCO_POINTER closure_callbacks {
+  using result = reloco::expected<T, parse_error>;
+  Primary primary_fn;
+  MakeBinary binary_fn;
+  MakePrefix prefix_fn;
+  MakePostfix postfix_fn;
+  MakeTernary ternary_fn;
+
+  result primary(token_stream &s) noexcept { return primary_fn(s); }
+  result binary(const token_stream &ts, const binary_op &op, T l, T r) noexcept {
+    return call_with_stream(binary_fn, ts, op, std::move(l), std::move(r));
+  }
+  result prefix(const token_stream &ts, const prefix_op &op, T v) noexcept {
+    return call_with_stream(prefix_fn, ts, op, std::move(v));
+  }
+  result postfix(const postfix_op &op, T v, token_stream &s) noexcept { return postfix_fn(op, std::move(v), s); }
+  result ternary(const token_stream &ts, const ternary_op &op, T c, T t, T e) noexcept {
+    return call_with_stream(ternary_fn, ts, op, std::move(c), std::move(t), std::move(e));
+  }
+  result paren(const token &, T inner, token_stream &) noexcept { return inner; }
+  template <typename Parser> static result mixfix(const mixfix_op &, Parser &) noexcept {
+    return reloco::unexpected<parse_error>(parse_error{"mixfix forms are disabled", {}});
+  }
+};
+
+/**
+ * The callbacks of `parse_expression(ts, grammar, actions)`: one borrow of `actions` (Rust's `&mut A`), held by the
+ * parser. A missing optional callback fails at the token that needs it.
+ */
+template <typename T, typename Actions> struct RELOCO_POINTER actions_callbacks {
+  using result = reloco::expected<T, parse_error>;
   Actions &actions;
 
-public:
-  explicit mixfix_forwarder(Actions &a RELOCO_LIFETIMEBOUND) noexcept : actions(a) {}
-  template <typename Expr>
-  reloco::expected<T, parse_error> operator()(const mixfix_op &op, token_stream &s, Expr &expr) const noexcept {
-    if constexpr (is_detected_v<mixfix_call_t, Actions, const mixfix_op &, token_stream &, Expr &>) {
-      return actions.make_mixfix(op, s, expr);
+  result primary(token_stream &s) noexcept { return actions.primary(s); }
+  result binary(const token_stream &ts, const binary_op &op, T l, T r) noexcept {
+    if constexpr (is_detected_v<binary_call_t, Actions, const binary_op &, T, T>) {
+      (void)ts;
+      return actions.make_binary(op, std::move(l), std::move(r));
     } else {
-      return reloco::unexpected<parse_error>(s.error_here("no make_mixfix callback"));
+      return reloco::unexpected<parse_error>(ts.error_here("no make_binary callback"));
+    }
+  }
+  result prefix(const token_stream &ts, const prefix_op &op, T v) noexcept {
+    if constexpr (is_detected_v<prefix_call_t, Actions, const prefix_op &, T>) {
+      (void)ts;
+      return actions.make_prefix(op, std::move(v));
+    } else {
+      return reloco::unexpected<parse_error>(ts.error_here("no make_prefix callback"));
+    }
+  }
+  result postfix(const postfix_op &op, T v, token_stream &s) noexcept {
+    if constexpr (is_detected_v<postfix_call_t, Actions, const postfix_op &, T, token_stream &>) {
+      return actions.make_postfix(op, std::move(v), s);
+    } else {
+      return reloco::unexpected<parse_error>(s.error_here("no make_postfix callback"));
+    }
+  }
+  result ternary(const token_stream &ts, const ternary_op &op, T c, T t, T e) noexcept {
+    if constexpr (is_detected_v<ternary_call_t, Actions, const ternary_op &, T, T, T>) {
+      (void)ts;
+      return actions.make_ternary(op, std::move(c), std::move(t), std::move(e));
+    } else {
+      return reloco::unexpected<parse_error>(ts.error_here("no make_ternary callback"));
+    }
+  }
+  result paren(const token &open, T inner, token_stream &s) noexcept {
+    if constexpr (is_detected_v<paren_call_t, Actions, const token &, T, token_stream &>) {
+      return actions.make_paren(open, std::move(inner), s);
+    } else {
+      (void)open;
+      (void)s;
+      return inner;
+    }
+  }
+  // An associated function (no receiver): the callback reaches the actions through the parser, which holds the
+  // only borrow of them.
+  template <typename Parser> static result mixfix(const mixfix_op &op, Parser &p) noexcept {
+    if constexpr (is_detected_v<mixfix_call_t, Actions, const mixfix_op &, Parser &>) {
+      return Actions::make_mixfix(op, p);
+    } else {
+      (void)op;
+      return reloco::unexpected<parse_error>(p.stream().error_here("no make_mixfix callback"));
     }
   }
 };
 
-template <typename T, typename Primary, typename MakeBinary, typename MakePrefix, typename MakePostfix,
-          typename MakeTernary, typename MakeMixfix = no_mixfix<T>, typename MakeParen = no_paren<T>>
-class RELOCO_POINTER expression_parser {
+} // namespace detail
+
+/**
+ * @brief The running precedence parser, as a mixfix callback sees it: `parse(min_precedence)` parses one
+ * sub-expression, `stream()` is the token stream and `actions()` the actions object (Rust: the parser holds the
+ * only `&mut` of both, so the callback reaches them through it).
+ */
+template <typename T, typename Callbacks> class RELOCO_POINTER expression_parser {
 public:
   expression_parser(token_stream &ts RELOCO_LIFETIMEBOUND, span<const binary_op> binary RELOCO_LIFETIMEBOUND,
                     span<const prefix_op> prefix RELOCO_LIFETIMEBOUND,
-                    span<const postfix_op> postfix RELOCO_LIFETIMEBOUND,
-                    const reloco::optional<ternary_op> &ternary RELOCO_LIFETIMEBOUND,
-                    Primary &primary RELOCO_LIFETIMEBOUND, MakeBinary &make_binary RELOCO_LIFETIMEBOUND,
-                    MakePrefix &make_prefix RELOCO_LIFETIMEBOUND, MakePostfix &make_postfix RELOCO_LIFETIMEBOUND,
-                    MakeTernary &make_ternary RELOCO_LIFETIMEBOUND, size_t max_depth,
-                    span<const mixfix_op> mixfix RELOCO_LIFETIMEBOUND = {},
-                    reloco::optional_ref<MakeMixfix> make_mixfix RELOCO_LIFETIMEBOUND = {},
-                    reloco::optional_ref<MakeParen> make_paren RELOCO_LIFETIMEBOUND = {}) noexcept
+                    span<const postfix_op> postfix RELOCO_LIFETIMEBOUND, reloco::optional<ternary_op> ternary,
+                    Callbacks callbacks, size_t max_depth,
+                    span<const mixfix_op> mixfix RELOCO_LIFETIMEBOUND = {}) noexcept
       : ts_(ts), binary_(binary), prefix_(prefix), postfix_(postfix), mixfix_(mixfix), ternary_(ternary),
-        primary_(primary), make_binary_(make_binary), make_prefix_(make_prefix), make_postfix_(make_postfix),
-        make_ternary_(make_ternary), make_mixfix_(make_mixfix), make_paren_(make_paren), max_depth_(max_depth) {}
+        cb_(std::move(callbacks)), max_depth_(max_depth) {}
+
+  /** @brief The stream, positioned after what was parsed so far. */
+  [[nodiscard]] token_stream &stream() noexcept RELOCO_LIFETIMEBOUND { return ts_; }
+
+  /** @brief The actions object of `parse_expression(ts, grammar, actions)`. */
+  [[nodiscard]] decltype(auto) actions() noexcept RELOCO_LIFETIMEBOUND { return (cb_.actions); }
 
   [[nodiscard]] reloco::expected<T, parse_error> parse(unsigned min_precedence) noexcept {
     const depth_guard guard{depth_, max_depth_};
@@ -608,7 +657,7 @@ public:
       if (const reloco::optional<postfix_op> post = find_postfix(ts_.peek());
           post && post->precedence >= min_precedence) {
         ts_.next();
-        auto applied = make_postfix_(*post, std::move(value), ts_);
+        auto applied = cb_.postfix(*post, std::move(value), ts_);
         if (!applied) {
           return applied;
         }
@@ -640,7 +689,7 @@ public:
       if (!right) {
         return right;
       }
-      auto combined = call_with_stream(make_binary_, ts_, op, std::move(value), std::move(right).value());
+      auto combined = cb_.binary(ts_, op, std::move(value), std::move(right).value());
       if (!combined) {
         return combined;
       }
@@ -670,8 +719,7 @@ private:
     if (!else_value) {
       return else_value;
     }
-    return call_with_stream(make_ternary_, ts_, op, std::move(condition), std::move(then_value).value(),
-                            std::move(else_value).value());
+    return cb_.ternary(ts_, op, std::move(condition), std::move(then_value).value(), std::move(else_value).value());
   }
 
   [[nodiscard]] static bool is_operator_token(const token &tok) noexcept {
@@ -724,9 +772,9 @@ private:
 
   // Tokens borrow the source text, not the stream, so `open` stays valid while `ts_` advances.
   [[nodiscard]] reloco::expected<T, parse_error> parse_operand() noexcept {
-    if (const reloco::optional<mixfix_op> form = find_mixfix(ts_.peek()); form && make_mixfix_) {
+    if (const reloco::optional<mixfix_op> form = find_mixfix(ts_.peek())) {
       ts_.next();
-      return (*make_mixfix_)(*form, ts_, *this);
+      return Callbacks::mixfix(*form, *this);
     }
     if (const reloco::optional<prefix_op> op = find_prefix(ts_.peek())) {
       ts_.next();
@@ -734,7 +782,7 @@ private:
       if (!operand) {
         return operand;
       }
-      return call_with_stream(make_prefix_, ts_, *op, std::move(operand).value());
+      return cb_.prefix(ts_, *op, std::move(operand).value());
     }
     if (ts_.check(token_kind::punctuation, "(")) {
       const token open = ts_.next();
@@ -745,12 +793,9 @@ private:
       if (auto close = ts_.expect(token_kind::punctuation, ")", "expected ')'"); !close) {
         return reloco::unexpected<parse_error>(close.error());
       }
-      if (make_paren_) {
-        return (*make_paren_)(open, std::move(inner).value(), ts_);
-      }
-      return inner;
+      return cb_.paren(open, std::move(inner).value(), ts_);
     }
-    return primary_(ts_);
+    return cb_.primary(ts_);
   }
 
   token_stream &ts_;
@@ -758,19 +803,11 @@ private:
   span<const prefix_op> prefix_;
   span<const postfix_op> postfix_;
   span<const mixfix_op> mixfix_;
-  const reloco::optional<ternary_op> &ternary_;
-  Primary &primary_;
-  MakeBinary &make_binary_;
-  MakePrefix &make_prefix_;
-  MakePostfix &make_postfix_;
-  MakeTernary &make_ternary_;
-  reloco::optional_ref<MakeMixfix> make_mixfix_;
-  reloco::optional_ref<MakeParen> make_paren_;
+  reloco::optional<ternary_op> ternary_;
+  Callbacks cb_;
   size_t max_depth_;
   size_t depth_{0};
 };
-
-} // namespace detail
 
 /**
  * @brief Parses an expression with operator precedence (precedence climbing); builds no AST.
@@ -795,12 +832,19 @@ template <typename T, typename Primary, typename MakeBinary, typename MakePrefix
 [[nodiscard]] reloco::expected<T, parse_error>
 parse_expression(token_stream &ts, span<const binary_op> binary, span<const prefix_op> prefix, Primary &&primary,
                  MakeBinary &&make_binary, MakePrefix &&make_prefix, size_t max_depth = 64) noexcept {
-  detail::no_postfix<T> make_postfix{};
-  detail::no_ternary<T> make_ternary{};
-  const reloco::optional<ternary_op> no_ternary_op{};
-  detail::expression_parser<T, Primary, MakeBinary, MakePrefix, detail::no_postfix<T>, detail::no_ternary<T>> parser{
-      ts,           binary,       prefix,   span<const postfix_op>{}, no_ternary_op, primary, make_binary, make_prefix,
-      make_postfix, make_ternary, max_depth};
+  using callbacks =
+      detail::closure_callbacks<T, Primary, MakeBinary, MakePrefix, detail::no_postfix<T>, detail::no_ternary<T>>;
+  expression_parser<T, callbacks> parser{ts,
+                                         binary,
+                                         prefix,
+                                         span<const postfix_op>{},
+                                         reloco::nullopt,
+                                         callbacks{std::forward<Primary>(primary),
+                                                   std::forward<MakeBinary>(make_binary),
+                                                   std::forward<MakePrefix>(make_prefix),
+                                                   {},
+                                                   {}},
+                                         max_depth};
   return parser.parse(0);
 }
 
@@ -822,11 +866,18 @@ template <typename T, typename Primary, typename MakeBinary, typename MakePrefix
 parse_expression(token_stream &ts, span<const binary_op> binary, span<const prefix_op> prefix,
                  span<const postfix_op> postfix, Primary &&primary, MakeBinary &&make_binary, MakePrefix &&make_prefix,
                  MakePostfix &&make_postfix, size_t max_depth = 64) noexcept {
-  detail::no_ternary<T> make_ternary{};
-  const reloco::optional<ternary_op> no_ternary_op{};
-  detail::expression_parser<T, Primary, MakeBinary, MakePrefix, MakePostfix, detail::no_ternary<T>> parser{
-      ts,          binary,      prefix,       postfix,      no_ternary_op, primary,
-      make_binary, make_prefix, make_postfix, make_ternary, max_depth};
+  using callbacks = detail::closure_callbacks<T, Primary, MakeBinary, MakePrefix, MakePostfix, detail::no_ternary<T>>;
+  expression_parser<T, callbacks> parser{ts,
+                                         binary,
+                                         prefix,
+                                         postfix,
+                                         reloco::nullopt,
+                                         callbacks{std::forward<Primary>(primary),
+                                                   std::forward<MakeBinary>(make_binary),
+                                                   std::forward<MakePrefix>(make_prefix),
+                                                   std::forward<MakePostfix>(make_postfix),
+                                                   {}},
+                                         max_depth};
   return parser.parse(0);
 }
 
@@ -848,9 +899,17 @@ parse_expression(token_stream &ts, span<const binary_op> binary, span<const pref
                  span<const postfix_op> postfix, const ternary_op &ternary, Primary &&primary, MakeBinary &&make_binary,
                  MakePrefix &&make_prefix, MakePostfix &&make_postfix, MakeTernary &&make_ternary,
                  size_t max_depth = 64) noexcept {
-  const reloco::optional<ternary_op> enabled{ternary};
-  detail::expression_parser<T, Primary, MakeBinary, MakePrefix, MakePostfix, MakeTernary> parser{
-      ts, binary, prefix, postfix, enabled, primary, make_binary, make_prefix, make_postfix, make_ternary, max_depth};
+  using callbacks = detail::closure_callbacks<T, Primary, MakeBinary, MakePrefix, MakePostfix, MakeTernary>;
+  expression_parser<T, callbacks> parser{
+      ts,
+      binary,
+      prefix,
+      postfix,
+      reloco::optional<ternary_op>(ternary),
+      callbacks{std::forward<Primary>(primary), std::forward<MakeBinary>(make_binary),
+                std::forward<MakePrefix>(make_prefix), std::forward<MakePostfix>(make_postfix),
+                std::forward<MakeTernary>(make_ternary)},
+      max_depth};
   return parser.parse(0);
 }
 
@@ -858,14 +917,15 @@ parse_expression(token_stream &ts, span<const binary_op> binary, span<const pref
  * @brief `parse_expression` driven by an `expression_grammar` and one `actions` object.
  *
  * Why: forms like `if c then a else b` or `let x = e in body` start with a keyword and contain several
- * sub-expressions, which `primary` cannot parse because it cannot re-enter the precedence parser. A
- * mixfix callback receives the stream and the running parser: `expr.parse(min_precedence)` parses a
- * sub-expression, and the callback consumes the keywords between them itself.
+ * sub-expressions, which `primary` cannot parse because it cannot re-enter the precedence parser. The
+ * mixfix callback is a static member, `static expected<T, parse_error> make_mixfix(const mixfix_op &, Parser &p)`:
+ * `p.parse(min_precedence)` parses a sub-expression, `p.stream()` consumes the keywords between them and
+ * `p.actions()` reaches the actions object (the parser holds the only borrow of it, as Rust's `&mut`).
  *
  * `actions` members (all called with the same shapes as the other overloads):
  *  - `primary(ts)` is required;
  *  - `make_binary(op, l, r)` and `make_prefix(op, v)` are required when those tables are non-empty;
- *  - `make_postfix(op, v, ts)`, `make_ternary(op, c, t, e)` and `make_mixfix(op, ts, expr)` may be omitted;
+ *  - `make_postfix(op, v, ts)`, `make_ternary(op, c, t, e)` and `static make_mixfix(op, parser)` may be omitted;
  *    if the grammar uses the matching feature anyway, parsing fails with an error at that token;
  *  - `make_paren(open_token, v, ts)` is optional too: it is called after `( expr )` with the inner value and the
  *    stream just past the `)`, so a language can record that the operand was parenthesised or continue with
@@ -875,53 +935,10 @@ parse_expression(token_stream &ts, span<const binary_op> binary, span<const pref
 template <typename T, typename Actions>
 [[nodiscard]] reloco::expected<T, parse_error> parse_expression(token_stream &ts, const expression_grammar &grammar,
                                                                 Actions &actions, size_t max_depth = 64) noexcept {
-  using result = reloco::expected<T, parse_error>;
-  auto primary = [&actions](token_stream &s) noexcept -> result { return actions.primary(s); };
-  // The adapters take the stream from the parser: capturing `ts` would alias the stream it advances.
-  auto make_binary = [&actions](const binary_op &op, T l, T r, const token_stream &s) noexcept -> result {
-    (void)s;
-    if constexpr (detail::is_detected_v<detail::binary_call_t, Actions, const binary_op &, T, T>) {
-      return actions.make_binary(op, std::move(l), std::move(r));
-    } else {
-      (void)actions;
-      return reloco::unexpected<parse_error>(s.error_here("no make_binary callback"));
-    }
-  };
-  auto make_prefix = [&actions](const prefix_op &op, T v, const token_stream &s) noexcept -> result {
-    (void)s;
-    if constexpr (detail::is_detected_v<detail::prefix_call_t, Actions, const prefix_op &, T>) {
-      return actions.make_prefix(op, std::move(v));
-    } else {
-      (void)actions;
-      return reloco::unexpected<parse_error>(s.error_here("no make_prefix callback"));
-    }
-  };
-  auto make_postfix = [&actions](const postfix_op &op, T v, token_stream &s) noexcept -> result {
-    if constexpr (detail::is_detected_v<detail::postfix_call_t, Actions, const postfix_op &, T, token_stream &>) {
-      return actions.make_postfix(op, std::move(v), s);
-    } else {
-      (void)actions;
-      return reloco::unexpected<parse_error>(s.error_here("no make_postfix callback"));
-    }
-  };
-  auto make_ternary = [&actions](const ternary_op &op, T c, T t, T e, const token_stream &s) noexcept -> result {
-    (void)s;
-    if constexpr (detail::is_detected_v<detail::ternary_call_t, Actions, const ternary_op &, T, T, T>) {
-      return actions.make_ternary(op, std::move(c), std::move(t), std::move(e));
-    } else {
-      (void)actions;
-      return reloco::unexpected<parse_error>(s.error_here("no make_ternary callback"));
-    }
-  };
-  using adapted_parser =
-      detail::expression_parser<T, decltype(primary), decltype(make_binary), decltype(make_prefix),
-                                decltype(make_postfix), decltype(make_ternary), detail::mixfix_forwarder<T, Actions>,
-                                detail::paren_forwarder<T, Actions>>;
-  detail::mixfix_forwarder<T, Actions> adapter(actions);
-  detail::paren_forwarder<T, Actions> paren_adapter(actions);
-  adapted_parser parser{ts,        grammar.binary, grammar.prefix, grammar.postfix, grammar.ternary,
-                        primary,   make_binary,    make_prefix,    make_postfix,    make_ternary,
-                        max_depth, grammar.mixfix, adapter,        paren_adapter};
+  using callbacks = detail::actions_callbacks<T, Actions>;
+  expression_parser<T, callbacks> parser{
+      ts,        grammar.binary, grammar.prefix, grammar.postfix, grammar.ternary, callbacks{actions},
+      max_depth, grammar.mixfix};
   return parser.parse(0);
 }
 

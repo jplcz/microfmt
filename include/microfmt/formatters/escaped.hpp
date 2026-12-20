@@ -31,7 +31,7 @@ struct MICROFMT_API_CLASS RELOCO_POINTER escaped_view {
 // From microfmt::string_view
 [[nodiscard]] constexpr escaped_view escaped(microfmt::string_view sv RELOCO_LIFETIMEBOUND, bool quote = true,
                                              bool escape_quotes = true) noexcept {
-  return escaped_view{span<const char>(sv.data(), sv.size()), quote, escape_quotes};
+  return escaped_view{sv.as_span(), quote, escape_quotes};
 }
 
 // From raw const char* buffer / length. Unsafe: prefer a string_view or a span.

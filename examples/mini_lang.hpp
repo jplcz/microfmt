@@ -250,9 +250,9 @@ private:
 
   // Builds nodes: parse_expression looks these callbacks up by name. Nothing is evaluated here.
   struct RELOCO_POINTER expression_actions {
-    interpreter *self;
+    interpreter &self;
 
-    node_result primary(token_stream &s) const noexcept { return self->parse_primary(s); }
+    node_result primary(token_stream &s) const noexcept { return self.parse_primary(s); }
 
     node_result make_binary(const microfmt::binary_op &op, node_id<node> l, node_id<node> r) const noexcept {
       node n;
@@ -260,52 +260,51 @@ private:
       n.op = op.text.size() == 1 ? op.text[0] : '\0';
       if (n.op == '\0' || kBuiltinOperators.find(n.op) == string_view::npos) {
         n.kind = node_kind::user_binary;
-        n.function = self->function_of(op.text);
+        n.function = self.function_of(op.text);
       }
       n.a = l;
       n.b = r;
       // A division by zero is reported at the divisor.
-      n.at = self->pool_.get(r).at;
-      return self->pool_.make(n.at, n);
+      n.at = self.pool_.get(r).at;
+      return self.pool_.make(n.at, n);
     }
 
     node_result make_prefix(const microfmt::prefix_op &, node_id<node> v) const noexcept {
       node n;
       n.kind = node_kind::negate;
       n.a = v;
-      n.at = self->pool_.get(v).at;
-      return self->pool_.make(n.at, n);
+      n.at = self.pool_.get(v).at;
+      return self.pool_.make(n.at, n);
     }
 
     node_result make_ternary(const microfmt::ternary_op &, node_id<node> c, node_id<node> t,
                              node_id<node> e) const noexcept {
-      return self->make_ternary_node(c, t, e);
+      return self.make_ternary_node(c, t, e);
     }
 
     // `if cond then a else b`: the helper consumed "if"; we parse the three parts by re-entering the
-    // expression parser (expr.parse) and consume `then` / `else` ourselves. The else branch is parsed at the
-    // loosest precedence (0), so `if a then b else c + 1` is `if ... else (c + 1)`.
-    template <typename Expr>
-    node_result make_mixfix(const microfmt::mixfix_op &, token_stream &s, Expr &expr) const noexcept {
-      auto cond = expr.parse(0);
+    // expression parser (p.parse) and consume `then` / `else` ourselves through p.stream(). The else branch is parsed
+    // at the loosest precedence (0), so `if a then b else c + 1` is `if ... else (c + 1)`.
+    template <typename Parser> static node_result make_mixfix(const microfmt::mixfix_op &, Parser &p) noexcept {
+      auto cond = p.parse(0);
       if (!cond) {
         return cond;
       }
-      if (auto kw = s.expect(token_kind::identifier, "then", "expected 'then'"); !kw) {
+      if (auto kw = p.stream().expect(token_kind::identifier, "then", "expected 'then'"); !kw) {
         return reloco::unexpected<parse_error>(kw.error());
       }
-      auto then_node = expr.parse(0);
+      auto then_node = p.parse(0);
       if (!then_node) {
         return then_node;
       }
-      if (auto kw = s.expect(token_kind::identifier, "else", "expected 'else'"); !kw) {
+      if (auto kw = p.stream().expect(token_kind::identifier, "else", "expected 'else'"); !kw) {
         return reloco::unexpected<parse_error>(kw.error());
       }
-      auto else_node = expr.parse(0);
+      auto else_node = p.parse(0);
       if (!else_node) {
         return else_node;
       }
-      return self->make_ternary_node(cond.value(), then_node.value(), else_node.value());
+      return p.actions().self.make_ternary_node(cond.value(), then_node.value(), else_node.value());
     }
   };
 
@@ -322,7 +321,7 @@ private:
   // Parses one expression into the pool and returns its root. Names are resolved here, so an unknown variable
   // or function is reported while parsing (and, in a call, together with the other bad arguments).
   node_result parse_tree(token_stream &ts) noexcept {
-    expression_actions actions{this};
+    expression_actions actions{*this};
     return microfmt::parse_expression<node_id<node>>(ts, operators_.grammar(), actions);
   }
 

@@ -75,7 +75,7 @@ public:
    * @param out_view Populated with the decoded arguments.
    * @return The identified packet_type, or unknown on failure/unrecognized.
    */
-  static packet_type decode(string_view payload, const scratch_allocator &scratch,
+  static packet_type decode(string_view payload RELOCO_LIFETIME_CAPTURE_BY(out_view), const scratch_allocator &scratch,
                             client_request_view &out_view) noexcept {
     out_view = {}; // Reset view
     const packet_type type = packet_recognizer::recognize(payload);
@@ -249,7 +249,8 @@ private:
  */
 class MICROFMT_API_CLASS server_response_decoder {
 public:
-  static server_response_type decode(string_view payload, server_response_view &out_view) noexcept {
+  static server_response_type decode(string_view payload RELOCO_LIFETIME_CAPTURE_BY(out_view),
+                                     server_response_view &out_view) noexcept {
     out_view = {};
 
     if (payload.empty())

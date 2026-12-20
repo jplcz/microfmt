@@ -305,16 +305,17 @@ private:
       std::uint64_t address = region.address;
       std::uint64_t run_start = 0;
       bool open = false;
-      const auto flush = [&open, &run_start, &budget, &count, &visit, &region](std::uint64_t run_end) {
-        if (!open)
+      // The run's state is passed in, not captured: the loop below also writes it between the calls.
+      const auto flush = [&budget, &count, &visit, &region](bool &is_open, std::uint64_t start, std::uint64_t run_end) {
+        if (!is_open)
           return;
-        open = false;
-        std::uint64_t length = run_end - run_start;
+        is_open = false;
+        std::uint64_t length = run_end - start;
         if (length > budget)
           length = budget;
         if (length == 0 || count >= max_load_segments)
           return;
-        visit(run_start, length, region.flags);
+        visit(start, length, region.flags);
         budget -= length;
         ++count;
       };
@@ -328,11 +329,11 @@ private:
             run_start = address;
           }
         } else {
-          flush(address);
+          flush(open, run_start, address);
         }
         address = next;
       }
-      flush(end);
+      flush(open, run_start, end);
     });
   }
 
