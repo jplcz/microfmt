@@ -6,10 +6,10 @@
 #include "../formatters/json.hpp"
 #include "../markdown.hpp"
 #include "address_space.hpp"
-#include <reloco/optional_ref.hpp>
 #include "elf_enumerator.hpp"
 #include "metadata_map.hpp"
 #include "thread.hpp"
+#include <reloco/optional_ref.hpp>
 
 #include <functional>
 
@@ -89,8 +89,9 @@ struct MICROFMT_API_CLASS RELOCO_POINTER task_info {
   /**
    * @brief Exposes a unified metadata_map view for classic task data and extended metadata.
    */
-  [[nodiscard]] metadata_map make_metadata_view(metadata_state &the_state RELOCO_LIFETIMEBOUND) const & noexcept
-      RELOCO_LIFETIMEBOUND {
+  [[nodiscard]] metadata_map
+  make_metadata_view(metadata_state &the_state RELOCO_LIFETIMEBOUND) const & noexcept RELOCO_LIFETIMEBOUND
+      RELOCO_LIFETIME_CAPTURE_BY(the_state) {
     the_state.task = *this;
     the_state.step = 0;
     the_state.in_extended = false;

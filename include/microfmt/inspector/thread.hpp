@@ -97,8 +97,9 @@ struct MICROFMT_API_CLASS RELOCO_POINTER thread_info {
    * @brief Exposes a unified metadata_map view that automatically forwards
    * from core thread properties to any attached extended metadata source.
    */
-  [[nodiscard]] metadata_map make_metadata_view(metadata_state &the_state RELOCO_LIFETIMEBOUND) const & noexcept
-      RELOCO_LIFETIMEBOUND {
+  [[nodiscard]] metadata_map
+  make_metadata_view(metadata_state &the_state RELOCO_LIFETIMEBOUND) const & noexcept RELOCO_LIFETIMEBOUND
+      RELOCO_LIFETIME_CAPTURE_BY(the_state) {
     the_state.thread = *this;
     the_state.step = 0;
     the_state.in_extended = false;
