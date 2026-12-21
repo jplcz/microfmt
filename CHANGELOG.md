@@ -65,7 +65,6 @@ Parsing:
   `reloco::array` for `MICROFMT_DEFINE_REGISTER_TYPE` fields, `vec`/`mat`.
 - `remote_page_table_layout_ref::bind<Describe, Decode>(levels, state)`.
 - `make_binary`/`make_prefix`/`make_ternary` may take a trailing `const token_stream &`.
-- `fuzz/` harnesses with `scripts/run-fuzzers.sh`, run in CI (`docs/fuzzing.md`).
 
 ### Changed
 
