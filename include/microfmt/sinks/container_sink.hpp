@@ -156,7 +156,9 @@ private:
       target_.append(sv.to_std());
     } else {
       if constexpr (detail::has_std_range_insert<Container>::value) {
-        target_.insert(target_.end(), sv.begin(), sv.end()); // one range insert: one growth at most
+        RELOCO_UNSAFE("begin and end of one live view: the range insert reads exactly its characters") {
+          target_.insert(target_.end(), sv.begin(), sv.end()); // one range insert: one growth at most
+        }
       } else {
         for (char c : sv) { // a container with no range insert: one character at a time is all it offers
           target_.push_back(c);

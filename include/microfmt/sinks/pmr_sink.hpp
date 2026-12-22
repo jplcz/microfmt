@@ -26,7 +26,9 @@ namespace detail {
 // the program, as an allocation failure in Rust's infallible collections does.
 inline void pmr_append(std::pmr::string &out, microfmt::string_view sv) noexcept { out.append(sv.to_std()); }
 inline void pmr_append(std::pmr::vector<char> &out, microfmt::string_view sv) noexcept {
-  out.insert(out.end(), sv.begin(), sv.end());
+  RELOCO_UNSAFE("begin and end of one live view: the range insert reads exactly its characters") {
+    out.insert(out.end(), sv.begin(), sv.end());
+  }
 }
 } // namespace detail
 
