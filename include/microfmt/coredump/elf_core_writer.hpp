@@ -306,7 +306,7 @@ private:
       std::uint64_t run_start = 0;
       bool open = false;
       // The run's state is passed in, not captured: the loop below also writes it between the calls.
-      const auto flush = [&budget, &count, &visit, &region](bool &is_open, std::uint64_t start, std::uint64_t run_end) {
+      auto flush = [&budget, &count, &visit, &region](bool &is_open, std::uint64_t start, std::uint64_t run_end) {
         if (!is_open)
           return;
         is_open = false;

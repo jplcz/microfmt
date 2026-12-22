@@ -28,7 +28,7 @@ bool is_mapping(reloco::optional_ref<const microfmt::gdb::register_mapping> foun
 template <typename Traits> void expect_unique_mappings() {
   uint32_t previous_gdb_index = 0;
   bool has_previous = false;
-  const auto verify_layout = [&](auto layout) {
+  auto verify_layout = [&](auto layout) {
     for (const auto &mapping : layout) {
       if (has_previous) {
         EXPECT_LT(previous_gdb_index, mapping.gdb_index);

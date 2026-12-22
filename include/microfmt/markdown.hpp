@@ -50,22 +50,22 @@ public:
   // Raw Output & Formatting Primitives
   // ------------------------------------------------------------------------
 
-  writer &write(microfmt::string_view sv) & noexcept {
+  writer &write(microfmt::string_view sv) & noexcept RELOCO_LIFETIMEBOUND {
     m_sink.write(sv);
     return *this;
   }
 
-  writer &put(char c) & noexcept {
+  writer &put(char c) & noexcept RELOCO_LIFETIMEBOUND {
     m_sink.put(c);
     return *this;
   }
 
-  writer &newline() & noexcept {
+  writer &newline() & noexcept RELOCO_LIFETIMEBOUND {
     m_sink.put('\n');
     return *this;
   }
 
-  writer &pad(char c, size_t count) & noexcept {
+  writer &pad(char c, size_t count) & noexcept RELOCO_LIFETIMEBOUND {
     for (size_t i = 0; i < count; ++i) {
       m_sink.put(c);
     }
@@ -77,7 +77,7 @@ public:
     return *this;
   }
 
-  template <typename... Args> writer &println(microfmt::string_view fmt, const Args &...args) & noexcept {
+  template <typename... Args> writer &println(microfmt::string_view fmt, const Args &...args) & noexcept RELOCO_LIFETIMEBOUND {
     format_to(m_sink, fmt, args...);
     m_sink.put('\n');
     return *this;
@@ -88,7 +88,7 @@ public:
   // ------------------------------------------------------------------------
 
   template <typename... Args>
-  writer &heading(uint8_t level, microfmt::string_view fmt, const Args &...args) & noexcept {
+  writer &heading(uint8_t level, microfmt::string_view fmt, const Args &...args) & noexcept RELOCO_LIFETIMEBOUND {
     const uint8_t clamped = std::clamp<uint8_t>(level, 1, 6);
     pad('#', clamped);
     put(' ');
@@ -96,18 +96,18 @@ public:
     return newline();
   }
 
-  writer &h1(microfmt::string_view title) & noexcept { return heading(1, "{}", title); }
-  writer &h2(microfmt::string_view title) & noexcept { return heading(2, "{}", title); }
-  writer &h3(microfmt::string_view title) & noexcept { return heading(3, "{}", title); }
-  writer &h4(microfmt::string_view title) & noexcept { return heading(4, "{}", title); }
+  writer &h1(microfmt::string_view title) & noexcept RELOCO_LIFETIMEBOUND { return heading(1, "{}", title); }
+  writer &h2(microfmt::string_view title) & noexcept RELOCO_LIFETIMEBOUND { return heading(2, "{}", title); }
+  writer &h3(microfmt::string_view title) & noexcept RELOCO_LIFETIMEBOUND { return heading(3, "{}", title); }
+  writer &h4(microfmt::string_view title) & noexcept RELOCO_LIFETIMEBOUND { return heading(4, "{}", title); }
 
-  writer &horizontal_rule() & noexcept { return write("---\n"); }
+  writer &horizontal_rule() & noexcept RELOCO_LIFETIMEBOUND { return write("---\n"); }
 
   // ------------------------------------------------------------------------
   // Code Blocks
   // ------------------------------------------------------------------------
 
-  writer &code_block_begin(microfmt::string_view lang = "") & noexcept {
+  writer &code_block_begin(microfmt::string_view lang = "") & noexcept RELOCO_LIFETIMEBOUND {
     write("```");
     if (!lang.empty()) {
       write(lang);
@@ -115,9 +115,9 @@ public:
     return newline();
   }
 
-  writer &code_block_end() & noexcept { return write("```\n"); }
+  writer &code_block_end() & noexcept RELOCO_LIFETIMEBOUND { return write("```\n"); }
 
-  template <typename Callable> writer &code_block(microfmt::string_view lang, Callable &&body) & noexcept {
+  template <typename Callable> writer &code_block(microfmt::string_view lang, Callable &&body) & noexcept RELOCO_LIFETIMEBOUND {
     code_block_begin(lang);
     body(*this);
     return code_block_end();
@@ -127,20 +127,20 @@ public:
   // Blockquotes & Lists
   // ------------------------------------------------------------------------
 
-  template <typename... Args> writer &blockquote(microfmt::string_view fmt, const Args &...args) & noexcept {
+  template <typename... Args> writer &blockquote(microfmt::string_view fmt, const Args &...args) & noexcept RELOCO_LIFETIMEBOUND {
     write("> ");
     format_to(m_sink, fmt, args...);
     return newline();
   }
 
-  template <typename... Args> writer &list_item(microfmt::string_view fmt, const Args &...args) & noexcept {
+  template <typename... Args> writer &list_item(microfmt::string_view fmt, const Args &...args) & noexcept RELOCO_LIFETIMEBOUND {
     write("- ");
     format_to(m_sink, fmt, args...);
     return newline();
   }
 
   template <typename... Args>
-  writer &numbered_item(size_t index, microfmt::string_view fmt, const Args &...args) & noexcept {
+  writer &numbered_item(size_t index, microfmt::string_view fmt, const Args &...args) & noexcept RELOCO_LIFETIMEBOUND {
     format_to(m_sink, "{}. ", index);
     format_to(m_sink, fmt, args...);
     return newline();
@@ -150,7 +150,7 @@ public:
   // Tables
   // ------------------------------------------------------------------------
 
-  writer &table_header(span<const column> cols) & noexcept {
+  writer &table_header(span<const column> cols) & noexcept RELOCO_LIFETIMEBOUND {
     if (cols.empty())
       return *this;
 
@@ -191,12 +191,12 @@ public:
     return newline();
   }
 
-  writer &table_row_begin() & noexcept {
+  writer &table_row_begin() & noexcept RELOCO_LIFETIMEBOUND {
     put('|');
     return *this;
   }
 
-  writer &table_cell(microfmt::string_view content, const column &col) & noexcept {
+  writer &table_cell(microfmt::string_view content, const column &col) & noexcept RELOCO_LIFETIMEBOUND {
     put(' ');
     const size_t width = std::max(col.min_width, col.title.size());
     const size_t len = content.size();
@@ -230,34 +230,34 @@ public:
   }
 
   template <size_t ScratchSize = 128, typename... Args>
-  writer &table_cell_fmt(const column &col, microfmt::string_view fmt, const Args &...args) & noexcept {
+  writer &table_cell_fmt(const column &col, microfmt::string_view fmt, const Args &...args) & noexcept RELOCO_LIFETIMEBOUND {
     buffer_sink<ScratchSize> scratch;
     format_to(scratch.as_sink(), fmt, args...);
     return table_cell(scratch.view(), col);
   }
 
-  writer &table_row_end() & noexcept { return newline(); }
+  writer &table_row_end() & noexcept RELOCO_LIFETIMEBOUND { return newline(); }
 
   [[nodiscard]] constexpr sink get_sink() const & noexcept RELOCO_LIFETIMEBOUND { return m_sink; }
 
   [[nodiscard]] constexpr sink get_sink() const && = delete;
 
   template <typename... Args>
-  writer &task_item(bool checked, microfmt::string_view fmt, const Args &...args) & noexcept {
+  writer &task_item(bool checked, microfmt::string_view fmt, const Args &...args) & noexcept RELOCO_LIFETIMEBOUND {
     write(checked ? "- [x] " : "- [ ] ");
     format_to(m_sink, fmt, args...);
     return newline();
   }
 
   template <typename... Args>
-  writer &nested_list_item(uint8_t indent_level, microfmt::string_view fmt, const Args &...args) & noexcept {
+  writer &nested_list_item(uint8_t indent_level, microfmt::string_view fmt, const Args &...args) & noexcept RELOCO_LIFETIMEBOUND {
     pad(' ', static_cast<size_t>(indent_level) * 2);
     write("- ");
     format_to(m_sink, fmt, args...);
     return newline();
   }
 
-  template <typename Callable> writer &alert(admonition type, Callable &&body) & noexcept {
+  template <typename Callable> writer &alert(admonition type, Callable &&body) & noexcept RELOCO_LIFETIMEBOUND {
     switch (type) {
     case admonition::note:
       write("> [!NOTE]\n");
@@ -281,7 +281,7 @@ public:
   }
 
   template <typename... Args>
-  writer &hexdump_block(microfmt::string_view summary, span<const uint8_t> data) & noexcept {
+  writer &hexdump_block(microfmt::string_view summary, span<const uint8_t> data) & noexcept RELOCO_LIFETIMEBOUND {
     return details(*this, summary, [&data](writer &w) {
       w.code_block("text", [&data](writer &cw) { format_to(cw.get_sink(), "{}", microfmt::hexdump(data)); });
     });
@@ -435,7 +435,7 @@ public:
     m_writer.table_header(m_cols);
   }
 
-  template <typename... Cells> table_writer &row(const Cells &...cells) & noexcept {
+  template <typename... Cells> table_writer &row(const Cells &...cells) & noexcept RELOCO_LIFETIMEBOUND {
     m_writer.table_row_begin();
     size_t col_idx = 0;
     auto format_cell = [this, &col_idx](const auto &cell) {

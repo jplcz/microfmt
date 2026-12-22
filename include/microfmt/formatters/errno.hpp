@@ -42,15 +42,6 @@ inline void write_errno_string(const sink &out, int value) noexcept {
   }
 #else
   reloco::array<char, 256> buf{};
-  // strerror* fill buf (or return a static string); the text ends at the first NUL inside buf.
-  const auto text_in_buf = [&buf]() noexcept {
-    const span<const char> chars = buf.as_span();
-    std::size_t len = 0;
-    while (len < chars.size() && chars[len] != '\0') {
-      ++len;
-    }
-    return microfmt::string_view(chars.first(len));
-  };
 
 #if defined(_WIN32)
   RELOCO_UNSAFE("strerror_s writes at most buf.size() chars, NUL included, into buf") {
@@ -82,7 +73,14 @@ inline void write_errno_string(const sink &out, int value) noexcept {
   }
 #endif
 
-  const microfmt::string_view text = text_in_buf();
+  // strerror* filled buf (or returned a static string); the text ends at the first NUL inside buf. Read only now,
+  // after the writes (Rust: a borrow of buf taken before them would be E0506).
+  const span<const char> chars = buf.as_span();
+  std::size_t len = 0;
+  while (len < chars.size() && chars[len] != '\0') {
+    ++len;
+  }
+  const microfmt::string_view text(chars.first(len));
   out.write(text.empty() ? microfmt::string_view("Unknown error") : text);
 #endif
 }

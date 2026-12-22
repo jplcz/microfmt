@@ -7,6 +7,7 @@
 #include <microfmt/inspector/elf_enumerator.hpp>
 #include <microfmt/inspector/exception_frame.hpp>
 #include <microfmt/inspector/fp_unwinder.hpp>
+#include <reloco/cell.hpp>
 #include <microfmt/inspector/hybrid_unwinder.hpp>
 #include <microfmt/inspector/memory_classifier.hpp>
 #include <microfmt/inspector/memory_scanner.hpp>
@@ -1347,7 +1348,7 @@ TEST(InspectorProviderTraits, RetainsExceptionMatcherContext) {
 TEST(InspectorContainer, InvokesTypeErasedContextAndReportsFailures) {
   RELOCO_UNSAFE("reads the test's own live objects through the local address space") {
     alignas(std::max_align_t) microfmt::array<std::byte, 32> scratch{{}};
-    bool invoked = false;
+    reloco::cell<bool> invoked{false};
     microfmt::container_options options;
     options.open_bracket = "[";
     options.close_bracket = "]";
@@ -1356,7 +1357,7 @@ TEST(InspectorContainer, InvokesTypeErasedContextAndReportsFailures) {
     auto context = microfmt::make_container_context(
         7, [&invoked](int &state, const microfmt::container_options &opts, microfmt::address_space_ref,
                       microfmt::span<std::byte>, const microfmt::sink &out) noexcept {
-          invoked = true;
+          invoked.set(true); // the context calls its formatter through shared access (Rust: Fn, so a Cell)
           microfmt::format_to(out, "{}{}{}{}", opts.open_bracket, state, opts.entry_separator, opts.close_bracket);
           return true;
         });
@@ -1371,7 +1372,7 @@ TEST(InspectorContainer, InvokesTypeErasedContextAndReportsFailures) {
 
     microfmt::buffer_sink<32> out;
     EXPECT_TRUE(view.format(out.as_sink()));
-    EXPECT_TRUE(invoked);
+    EXPECT_TRUE(invoked.get());
     EXPECT_EQ(out.view(), "[7|]");
     {
       const auto result12 = microfmt::format<32>("{}", view);

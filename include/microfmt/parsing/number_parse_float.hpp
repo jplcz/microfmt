@@ -122,7 +122,7 @@ template <typename T, typename = std::enable_if_t<detail::is_parsable_float_v<T>
   reloco::array<char, detail::float_buffer_capacity + 1> buf{};
   std::size_t len = 0;
   bool overflowed_buffer = false;
-  const auto put = [&len, &overflowed_buffer, &buf](char ch) noexcept {
+  auto put = [&len, &overflowed_buffer, &buf](char ch) noexcept {
     if (len >= detail::float_buffer_capacity) {
       overflowed_buffer = true;
       return;

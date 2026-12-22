@@ -79,7 +79,7 @@ public:
   void flush() noexcept {
     if (used_ == 0)
       return;
-    send_frame(frame_type_data, string_view(buffer_.as_span().first(used_)));
+    send_frame(downstream_, frame_type_data, string_view(buffer_.as_span().first(used_)));
     total_ += static_cast<std::uint32_t>(used_ & 0xFFFFU);
     used_ = 0;
   }
@@ -90,14 +90,16 @@ public:
     microfmt::array<char, 4> count{};
     for (std::size_t i = 0; i < 4; ++i)
       count[i] = detail::low_byte(total_ >> (8U * i));
-    send_frame(frame_type_end, string_view(count.as_span()));
+    send_frame(downstream_, frame_type_end, string_view(count.as_span()));
   }
 
   /** @brief Number of payload bytes already sent in data frames. */
   [[nodiscard]] std::uint32_t bytes_sent() const noexcept { return total_; }
 
 private:
-  void send_frame(std::uint8_t type, string_view payload) noexcept {
+  // Writes one frame to downstream. It takes the sink alone, not the whole object: a payload from buffer_ is a
+  // disjoint borrow (Rust: borrowing two fields of `self`).
+  static void send_frame(const sink &downstream, std::uint8_t type, string_view payload) noexcept {
     const std::size_t length = payload.size();
     const microfmt::array<char, 2> sync{detail::low_byte(frame_sync0), detail::low_byte(frame_sync1)};
     const microfmt::array<char, 3> meta{detail::low_byte(type), detail::low_byte(length),
@@ -105,10 +107,10 @@ private:
     std::uint16_t crc = detail::crc16_update(0xFFFFU, string_view(meta.as_span()));
     crc = detail::crc16_update(crc, payload);
     const microfmt::array<char, 2> tail{detail::low_byte(crc), detail::low_byte(static_cast<unsigned>(crc) >> 8U)};
-    downstream_.write(string_view(sync.as_span()));
-    downstream_.write(string_view(meta.as_span()));
-    downstream_.write(payload);
-    downstream_.write(string_view(tail.as_span()));
+    downstream.write(string_view(sync.as_span()));
+    downstream.write(string_view(meta.as_span()));
+    downstream.write(payload);
+    downstream.write(string_view(tail.as_span()));
   }
 
   sink downstream_;

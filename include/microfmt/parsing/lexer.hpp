@@ -200,14 +200,13 @@ public:
   explicit constexpr keyword_table(Words... words) noexcept : words_{{microfmt::string_view(words)...}} {
     // Insertion sort: N is small and this stays constexpr and allocation-free.
     for (size_t i = 1; i < N; ++i) {
-      const char *const data = words_[i].data();
-      const size_t length = words_[i].size();
+      const reloco::string_view word = words_[i]; // a copy of the view: it borrows the caller's text, not words_
       size_t j = i;
-      while (j > 0 && microfmt::string_view(data, length) < words_[j - 1]) {
+      while (j > 0 && word < words_[j - 1]) {
         words_[j] = words_[j - 1];
         --j;
       }
-      words_[j] = microfmt::string_view(data, length);
+      words_[j] = word;
     }
     for (size_t i = 1; i < N; ++i) {
       RELOCO_ASSERT(words_[i - 1] < words_[i], "keyword_table contains a duplicate word");

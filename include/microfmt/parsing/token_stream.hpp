@@ -241,7 +241,7 @@ private:
   // Floor 16, cap 64 (the minimum window is 4 times that).
   [[nodiscard]] static constexpr size_t stream_margin(const lexer_rules &rules) noexcept {
     size_t margin = 16;
-    const auto grow = [&margin](size_t wanted) { margin = wanted > margin ? wanted : margin; };
+    auto grow = [&margin](size_t wanted) { margin = wanted > margin ? wanted : margin; };
     for (size_t i = 0; i < rules.operators.size(); ++i) {
       grow(rules.operators[i].size() + 2);
     }
