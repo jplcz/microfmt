@@ -372,7 +372,10 @@ public:
   /** Consumes and returns the next token. */
   // The token borrows the source text, not `ended_`, so updating the flag after the scan is sound.
   [[nodiscard]] constexpr token next() noexcept {
-    const token result = scan(cursor_);
+    // The cursor is copied out and written back (Rust: `self.scan(&mut self.cursor)` would lend self twice).
+    cursor c = cursor_;
+    const token result = scan(c);
+    cursor_ = c;
     if (result.kind == token_kind::end) {
       ended_ = true;
     }
@@ -441,7 +444,11 @@ public:
     while (i < source_.size() && !contains_byte(stop_bytes, source_[i])) {
       ++i;
     }
-    return emit(cursor_, token_kind::string, i - cursor_.pos);
+    // The cursor is copied out and written back (Rust: `self.emit(&mut self.cursor)` would lend self twice).
+    cursor c = cursor_;
+    const token result = emit(c, token_kind::string, i - c.pos);
+    cursor_ = c;
+    return result;
   }
 
 private:

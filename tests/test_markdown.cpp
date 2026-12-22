@@ -12,7 +12,7 @@ TEST(MarkdownDetailsGuard, ClosesTheBlockOnce) {
   microfmt::md::writer w(out.as_sink());
   {
     microfmt::md::details_guard guard(w, "more", true);
-    w.write("body");
+    guard.out().write("body"); // the guard holds w: write through it
   }
   EXPECT_EQ(out.view(), "<details open>\n<summary>more</summary>\n\nbody\n</details>\n\n");
 }

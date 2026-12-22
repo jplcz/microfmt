@@ -77,7 +77,8 @@ public:
     return *this;
   }
 
-  template <typename... Args> writer &println(microfmt::string_view fmt, const Args &...args) & noexcept RELOCO_LIFETIMEBOUND {
+  template <typename... Args>
+  writer &println(microfmt::string_view fmt, const Args &...args) & noexcept RELOCO_LIFETIMEBOUND {
     format_to(m_sink, fmt, args...);
     m_sink.put('\n');
     return *this;
@@ -117,7 +118,8 @@ public:
 
   writer &code_block_end() & noexcept RELOCO_LIFETIMEBOUND { return write("```\n"); }
 
-  template <typename Callable> writer &code_block(microfmt::string_view lang, Callable &&body) & noexcept RELOCO_LIFETIMEBOUND {
+  template <typename Callable>
+  writer &code_block(microfmt::string_view lang, Callable &&body) & noexcept RELOCO_LIFETIMEBOUND {
     code_block_begin(lang);
     body(*this);
     return code_block_end();
@@ -127,13 +129,15 @@ public:
   // Blockquotes & Lists
   // ------------------------------------------------------------------------
 
-  template <typename... Args> writer &blockquote(microfmt::string_view fmt, const Args &...args) & noexcept RELOCO_LIFETIMEBOUND {
+  template <typename... Args>
+  writer &blockquote(microfmt::string_view fmt, const Args &...args) & noexcept RELOCO_LIFETIMEBOUND {
     write("> ");
     format_to(m_sink, fmt, args...);
     return newline();
   }
 
-  template <typename... Args> writer &list_item(microfmt::string_view fmt, const Args &...args) & noexcept RELOCO_LIFETIMEBOUND {
+  template <typename... Args>
+  writer &list_item(microfmt::string_view fmt, const Args &...args) & noexcept RELOCO_LIFETIMEBOUND {
     write("- ");
     format_to(m_sink, fmt, args...);
     return newline();
@@ -230,7 +234,8 @@ public:
   }
 
   template <size_t ScratchSize = 128, typename... Args>
-  writer &table_cell_fmt(const column &col, microfmt::string_view fmt, const Args &...args) & noexcept RELOCO_LIFETIMEBOUND {
+  writer &table_cell_fmt(const column &col, microfmt::string_view fmt,
+                         const Args &...args) & noexcept RELOCO_LIFETIMEBOUND {
     buffer_sink<ScratchSize> scratch;
     format_to(scratch.as_sink(), fmt, args...);
     return table_cell(scratch.view(), col);
@@ -250,7 +255,8 @@ public:
   }
 
   template <typename... Args>
-  writer &nested_list_item(uint8_t indent_level, microfmt::string_view fmt, const Args &...args) & noexcept RELOCO_LIFETIMEBOUND {
+  writer &nested_list_item(uint8_t indent_level, microfmt::string_view fmt,
+                           const Args &...args) & noexcept RELOCO_LIFETIMEBOUND {
     pad(' ', static_cast<size_t>(indent_level) * 2);
     write("- ");
     format_to(m_sink, fmt, args...);
@@ -401,6 +407,9 @@ public:
   details_guard &operator=(const details_guard &) = delete;
   details_guard(details_guard &&o) noexcept : m_writer(o.m_writer.take()) {}
 
+  /** @brief The writer, lent through the guard while it holds it (Rust: writing through the guard). */
+  [[nodiscard]] writer &out() & noexcept RELOCO_LIFETIMEBOUND { return m_writer.value(); }
+
 private:
   reloco::optional_ref<writer> m_writer; // empty once moved from
 };
@@ -423,8 +432,10 @@ inline details_guard::~details_guard() noexcept {
 
 template <typename Callable>
 inline writer &details(writer &w, microfmt::string_view summary, Callable &&body, bool open) noexcept {
-  details_guard guard(w, summary, open);
-  body(w);
+  {
+    details_guard guard(w, summary, open);
+    body(guard.out()); // the guard holds w: the body writes through it
+  }
   return w;
 }
 
