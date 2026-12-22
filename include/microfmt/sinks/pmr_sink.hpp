@@ -26,10 +26,7 @@ namespace detail {
 // the program, as an allocation failure in Rust's infallible collections does.
 inline void pmr_append(std::pmr::string &out, microfmt::string_view sv) noexcept { out.append(sv.to_std()); }
 inline void pmr_append(std::pmr::vector<char> &out, microfmt::string_view sv) noexcept {
-  out.reserve(out.size() + sv.size());
-  for (char c : sv) {
-    out.push_back(c);
-  }
+  out.insert(out.end(), sv.begin(), sv.end());
 }
 } // namespace detail
 

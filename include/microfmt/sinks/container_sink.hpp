@@ -13,6 +13,7 @@
 #include <new>
 #include <reloco/allocator.hpp>
 #include <reloco/error.hpp>
+#include <reloco/span.hpp>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -51,6 +52,21 @@ template <typename Container, typename = void> struct has_try_append : std::fals
 template <typename Container>
 struct has_try_append<Container, std::void_t<decltype(static_cast<bool>(std::declval<Container &>().try_append(
                                      microfmt::string_view{})))>> : std::true_type {};
+
+// A container appending a span of characters at once (reloco::vector<char>).
+template <typename Container, typename = void> struct has_try_append_span : std::false_type {};
+
+template <typename Container>
+struct has_try_append_span<Container, std::void_t<decltype(static_cast<bool>(std::declval<Container &>().try_append(
+                                          std::declval<reloco::span<const char>>())))>> : std::true_type {};
+
+// A std container taking a range of characters at once (std::vector<char>, std::deque<char>).
+template <typename Container, typename = void> struct has_std_range_insert : std::false_type {};
+
+template <typename Container>
+struct has_std_range_insert<Container, std::void_t<decltype(std::declval<Container &>().insert(
+                                           std::declval<Container &>().end(), std::declval<const char *>(),
+                                           std::declval<const char *>()))>> : std::true_type {};
 
 template <typename Container>
 struct is_growable_char_container_impl
@@ -120,8 +136,12 @@ private:
       if (!target_.try_append(sv)) {
         failed_ = true;
       }
+    } else if constexpr (detail::has_try_append_span<Container>::value) {
+      if (!target_.try_append(reloco::span<const char>(sv))) {
+        failed_ = true;
+      }
     } else {
-      for (char c : sv) {
+      for (char c : sv) { // a container with neither: one character at a time is all it offers
         if (!target_.try_push_back(c)) {
           failed_ = true;
           return;
@@ -135,8 +155,12 @@ private:
     if constexpr (detail::has_std_view_append<Container>::value) {
       target_.append(sv.to_std());
     } else {
-      for (char c : sv) { // amortized O(1) per byte, as a range insert is
-        target_.push_back(c);
+      if constexpr (detail::has_std_range_insert<Container>::value) {
+        target_.insert(target_.end(), sv.begin(), sv.end()); // one range insert: one growth at most
+      } else {
+        for (char c : sv) { // a container with no range insert: one character at a time is all it offers
+          target_.push_back(c);
+        }
       }
     }
   }

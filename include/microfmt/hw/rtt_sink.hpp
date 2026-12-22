@@ -88,11 +88,12 @@ public:
     if (n == 0) {
       return;
     }
-    std::uint32_t pos = wr;
-    for (std::size_t i = 0; i < n; ++i) {
-      storage_[pos] = data[i];
-      pos = pos + 1 == size ? 0 : pos + 1;
-    }
+    // At most two runs: up to the end of the ring, then from its start.
+    const std::size_t first_run = n < size - wr ? n : size - wr;
+    const reloco::span<const char> bytes(data);
+    storage_.as_span().subspan(wr, first_run).copy_from(bytes.first(first_run));
+    storage_.as_span().first(n - first_run).copy_from(bytes.subspan(first_run, n - first_run));
+    const std::uint32_t pos = static_cast<std::uint32_t>(wr + n >= size ? wr + n - size : wr + n);
     // Make the bytes visible before the probe can see the new write offset.
     std::atomic_thread_fence(std::memory_order_release);
     block_.up.wr_off = pos;
