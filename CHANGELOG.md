@@ -58,6 +58,11 @@ Parsing:
 - `parse_expression(ts, grammar, actions)`: `make_mixfix` is static, `make_mixfix(op, Parser &p)`, using
   `p.parse(prec)`, `p.stream()` and `p.actions()`.
 
+Writers and records:
+
+- `end()` on the JSON/CBOR writers and `commit()`/`rollback()` on `log_record_tx` consume the object
+  (`std::move(w).end()`); the `as_known()` helpers are gone.
+
 ### Added
 
 - `local_logger` (`basic_local_logger<MaxSinks, Capacity>`).

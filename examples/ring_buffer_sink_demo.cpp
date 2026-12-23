@@ -51,15 +51,14 @@ int main() {
 
     std::size_t extracted_count =
         std::move(extractor)
-            .map([](log::log_record_tx &tx_obj) {
-              auto &tx = tx_obj.as_known();
+            .map([](log::log_record_tx tx) {
 
               // Formatting into a statically sized inline buffer
               auto json = microfmt::format<512>(MICROFMT_STRING("{{\"lvl\":{}, \"tag\":\"{}\", \"msg\":\"{}\"}}\n"),
                                                 static_cast<int>(tx.get_level()), tx.logger_name(), tx.payload());
 
               // Commit the bytes to the ring buffer before the transaction ends
-              tx.commit();
+              std::move(tx).commit();
 
               // Pass the fully constructed inline buffer down the pipeline
               return json;

@@ -95,16 +95,12 @@ class array_writer;
 
 /** @brief RAII writer for a streaming JSON object.
  *
- * Consumed-state tracked: writes are only valid while `unconsumed`; @ref end
- * transitions the object to `consumed`, after which Clang's `-Wconsumed`
- * flags any further `key`/`kv`/`nested_*` call as a compile-time diagnostic.
+ * @ref end consumes the writer (`std::move(object).end()`, Rust: `end(self)`): reloco-tidy reports any call after it
+ * as a use after move. A writer dropped without `end()` closes the object in its destructor.
  */
-class MICROFMT_API_CLASS RELOCO_CONSUMABLE(unconsumed) RELOCO_POINTER object_writer {
+class MICROFMT_API_CLASS RELOCO_POINTER object_writer {
 public:
-  explicit object_writer(sink out RELOCO_LIFETIMEBOUND) noexcept RELOCO_RETURN_TYPESTATE(unconsumed)
-      : out_(std::move(out)) {
-    out_.put('{');
-  }
+  explicit object_writer(sink out RELOCO_LIFETIMEBOUND) noexcept : out_(std::move(out)) { out_.put('{'); }
 
   ~object_writer() noexcept {
     if (!closed_) {
@@ -115,33 +111,26 @@ public:
   // Non-copyable, movable
   object_writer(const object_writer &) = delete;
   object_writer &operator=(const object_writer &) = delete;
-  object_writer(object_writer &&other) noexcept RELOCO_RETURN_TYPESTATE(unconsumed)
+  object_writer(object_writer &&other) noexcept
       : out_(std::move(other.out_)), first_(other.first_), closed_(other.closed_) {
     other.closed_ = true;
   }
 
-  // Helper for Clang if object state is unknown
-  object_writer &as_known() & noexcept RELOCO_CALLABLE_WHEN("unconsumed", "unknown")
-      RELOCO_RETURN_TYPESTATE(unconsumed) {
-    RELOCO_ASSERT(!closed_, "Attempt to reuse consumed state");
-    return *this;
-  }
-
   // Key-Value primitives
-  object_writer &key(microfmt::string_view k) & noexcept RELOCO_CALLABLE_WHEN("unconsumed") {
+  object_writer &key(microfmt::string_view k) & noexcept {
     prefix();
     write_escaped_string(out_, k);
     out_.put(':');
     return *this;
   }
 
-  object_writer &kv(microfmt::string_view k, microfmt::string_view val) & noexcept RELOCO_CALLABLE_WHEN("unconsumed") {
+  object_writer &kv(microfmt::string_view k, microfmt::string_view val) & noexcept {
     key(k);
     write_escaped_string(out_, val);
     return *this;
   }
 
-  object_writer &kv(microfmt::string_view k, const char *val) & noexcept RELOCO_CALLABLE_WHEN("unconsumed") {
+  object_writer &kv(microfmt::string_view k, const char *val) & noexcept {
     key(k);
     if (val == nullptr) {
       out_.write("null");
@@ -151,8 +140,7 @@ public:
     return *this;
   }
 
-  template <std::size_t N>
-  object_writer &kv(microfmt::string_view k, const char (&val)[N]) & noexcept RELOCO_CALLABLE_WHEN("unconsumed") {
+  template <std::size_t N> object_writer &kv(microfmt::string_view k, const char (&val)[N]) & noexcept {
     return kv(k, microfmt::string_view(val, N - 1));
   }
 
@@ -165,13 +153,13 @@ public:
                 int>::type = 0>
   object_writer &kv(microfmt::string_view, T) = delete;
 
-  object_writer &kv(microfmt::string_view k, bool val) & noexcept RELOCO_CALLABLE_WHEN("unconsumed") {
+  object_writer &kv(microfmt::string_view k, bool val) & noexcept {
     key(k);
     out_.write(val ? "true" : "false");
     return *this;
   }
 
-  object_writer &kv(microfmt::string_view k, std::nullptr_t) & noexcept RELOCO_CALLABLE_WHEN("unconsumed") {
+  object_writer &kv(microfmt::string_view k, std::nullptr_t) & noexcept {
     key(k);
     out_.write("null");
     return *this;
@@ -179,24 +167,22 @@ public:
 
   template <typename T,
             typename std::enable_if<std::is_integral<T>::value && !std::is_same<T, bool>::value, int>::type = 0>
-  object_writer &kv(microfmt::string_view k, T val) & noexcept RELOCO_CALLABLE_WHEN("unconsumed") {
+  object_writer &kv(microfmt::string_view k, T val) & noexcept {
     key(k);
     detail::write_integer(out_, val);
     return *this;
   }
 
   // Nested Object
-  [[nodiscard]] object_writer nested_object(microfmt::string_view k) noexcept RELOCO_CALLABLE_WHEN("unconsumed")
-      RELOCO_RETURN_TYPESTATE(unconsumed) {
+  [[nodiscard]] object_writer nested_object(microfmt::string_view k) noexcept {
     key(k);
     return object_writer(out_);
   }
 
   // Nested Array
-  [[nodiscard]] array_writer nested_array(microfmt::string_view k) noexcept RELOCO_CALLABLE_WHEN("unconsumed")
-      RELOCO_RETURN_TYPESTATE(unconsumed);
+  [[nodiscard]] array_writer nested_array(microfmt::string_view k) noexcept;
 
-  void end() noexcept RELOCO_CALLABLE_WHEN("unconsumed", "consumed") RELOCO_SET_TYPESTATE(consumed) {
+  void end() && noexcept {
     if (!closed_) {
       out_.put('}');
       closed_ = true;
@@ -220,12 +206,9 @@ private:
  *
  * Consumed-state tracked: see @ref object_writer for the state contract.
  */
-class MICROFMT_API_CLASS RELOCO_CONSUMABLE(unconsumed) array_writer {
+class MICROFMT_API_CLASS array_writer {
 public:
-  explicit array_writer(sink out RELOCO_LIFETIMEBOUND) noexcept RELOCO_RETURN_TYPESTATE(unconsumed)
-      : out_(std::move(out)) {
-    out_.put('[');
-  }
+  explicit array_writer(sink out RELOCO_LIFETIMEBOUND) noexcept : out_(std::move(out)) { out_.put('['); }
 
   ~array_writer() noexcept {
     if (!closed_) {
@@ -236,25 +219,18 @@ public:
 
   array_writer(const array_writer &) = delete;
   array_writer &operator=(const array_writer &) = delete;
-  array_writer(array_writer &&other) noexcept RELOCO_RETURN_TYPESTATE(unconsumed)
+  array_writer(array_writer &&other) noexcept
       : out_(std::move(other.out_)), first_(other.first_), closed_(other.closed_) {
     other.closed_ = true;
   }
 
-  // Helper for Clang if object state is unknown
-  array_writer &as_known() & noexcept RELOCO_CALLABLE_WHEN("unconsumed", "unknown")
-      RELOCO_RETURN_TYPESTATE(unconsumed) {
-    RELOCO_ASSERT(!closed_, "Attempt to reuse consumed state");
-    return *this;
-  }
-
-  array_writer &val(microfmt::string_view v) & noexcept RELOCO_CALLABLE_WHEN("unconsumed") {
+  array_writer &val(microfmt::string_view v) & noexcept {
     prefix();
     write_escaped_string(out_, v);
     return *this;
   }
 
-  array_writer &val(const char *v) & noexcept RELOCO_CALLABLE_WHEN("unconsumed") {
+  array_writer &val(const char *v) & noexcept {
     prefix();
     if (v == nullptr) {
       out_.write("null");
@@ -264,7 +240,7 @@ public:
     return *this;
   }
 
-  template <std::size_t N> array_writer &val(const char (&v)[N]) & noexcept RELOCO_CALLABLE_WHEN("unconsumed") {
+  template <std::size_t N> array_writer &val(const char (&v)[N]) & noexcept {
     return val(microfmt::string_view(v, N - 1));
   }
 
@@ -277,13 +253,13 @@ public:
                 int>::type = 0>
   array_writer &val(T) = delete;
 
-  array_writer &val(bool v) & noexcept RELOCO_CALLABLE_WHEN("unconsumed") {
+  array_writer &val(bool v) & noexcept {
     prefix();
     out_.write(v ? "true" : "false");
     return *this;
   }
 
-  array_writer &val(std::nullptr_t) & noexcept RELOCO_CALLABLE_WHEN("unconsumed") {
+  array_writer &val(std::nullptr_t) & noexcept {
     prefix();
     out_.write("null");
     return *this;
@@ -291,19 +267,18 @@ public:
 
   template <typename T,
             typename std::enable_if<std::is_integral<T>::value && !std::is_same<T, bool>::value, int>::type = 0>
-  array_writer &val(T v) & noexcept RELOCO_CALLABLE_WHEN("unconsumed") {
+  array_writer &val(T v) & noexcept {
     prefix();
     detail::write_integer(out_, v);
     return *this;
   }
 
-  [[nodiscard]] object_writer obj() & noexcept RELOCO_LIFETIMEBOUND RELOCO_CALLABLE_WHEN("unconsumed")
-      RELOCO_RETURN_TYPESTATE(unconsumed) {
+  [[nodiscard]] object_writer obj() & noexcept RELOCO_LIFETIMEBOUND {
     prefix();
     return object_writer(out_);
   }
 
-  void end() noexcept RELOCO_CALLABLE_WHEN("unconsumed", "consumed") RELOCO_SET_TYPESTATE(consumed) {
+  void end() && noexcept {
     if (!closed_) {
       out_.put(']');
       closed_ = true;

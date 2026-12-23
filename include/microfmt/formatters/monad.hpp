@@ -98,7 +98,7 @@ template <typename T> struct formatter<checked_value<T>> {
     formatter<T> inner_fmt;
     format_parse_context inner_ctx(forwarded_spec);
     inner_fmt.parse(inner_ctx);
-    inner_fmt.format(val.as_known().get(), out);
+    inner_fmt.format(val.get(), out);
   }
 };
 

@@ -13,15 +13,13 @@ analysis.
 
 `microfmt::value_ref<T>`, `microfmt::value_ptr<T>`, `microfmt::checked_value<T>`,
 and the `RELOCO_*` annotation macros (`RELOCO_LIFETIMEBOUND`, `RELOCO_OWNER`,
-`RELOCO_POINTER`, `RELOCO_UNSAFE_BUFFER_USAGE`, the consumed-state family, and
-the rest) are provided by
+`RELOCO_POINTER`, `RELOCO_UNSAFE_BUFFER_USAGE`, and the rest) are provided by
 [`jplcz_reloco`](https://github.com/jplcz/reloco), a dependency of microfmt,
 and re-exported under `microfmt::`; use the `RELOCO_*` macros directly rather
 than a microfmt-specific alias. See reloco's
 [Lifetime safety](https://github.com/jplcz/reloco/blob/master/docs/lifetime-safety.md)
-guide — including the `checked_value<T>` typestate diagrams — for the full
-API reference, the annotation-macro table, and a step-by-step guide to adding
-consumed-state tracking to your own types.
+guide — including the `checked_value<T>` state diagrams — for the full
+API reference, the annotation-macro table, and consuming (`&&`) methods.
 
 ## Where microfmt uses these types
 
@@ -37,30 +35,20 @@ symbol-resolution contexts, callback and container targets, metadata value
 pointers, and PMR resources. Owning allocation links, static virtual tables,
 and public C-style callback ABI fields remain raw pointers.
 
-## Consumed-state annotations in microfmt's own writers
+## Consuming `end()` in microfmt's own writers
 
 microfmt's `json::object_writer`/`array_writer` and
-`cbor::map_writer`/`array_writer` use the `RELOCO_CONSUMABLE`/
-`RELOCO_CALLABLE_WHEN`/`RELOCO_SET_TYPESTATE`/`RELOCO_RETURN_TYPESTATE`
-family (see reloco's guide for the mechanics) to flag writes after `end()`
-under Clang's `-Wconsumed`. Because Clang's consumed analysis cannot see
-through a reference or pointer parameter, an object arriving as
-`object_writer &` (for example the writer a `json_obj`/`cbor_map` callback
-receives) starts in the `unknown` state rather than `unconsumed`. These
-writer types expose an `as_known()` helper for exactly this boundary — it is
-callable from `unconsumed` or `unknown`, asserts `!closed_` at runtime, and
-returns to `unconsumed` so the rest of the chain is tracked normally:
+`cbor::map_writer`/`array_writer` end with `end() &&` (Rust: `end(self)`):
+callers write `std::move(w).end()`, and reloco-tidy reports any write to the
+writer after it as a use after move. A writer that is dropped without
+`end()` closes itself in its destructor, so a callback that receives
+`object_writer &` simply writes to it and leaves closing to its owner:
 
 ```cpp
 microfmt::json::json_obj([](microfmt::json::object_writer &event) {
-  event.as_known().kv("kind", "boot").kv("sequence", 7);
+  event.kv("kind", "boot").kv("sequence", 7);
 });
 ```
-
-Reach for `as_known()` only at boundaries where the parameter or member truly
-is unconsumed by construction (as callback parameters freshly constructed by
-the caller are); it is a targeted escape hatch for Clang's analysis limits,
-not a way to silence a genuine reuse-after-`end()` warning.
 
 ### `RELOCO_UNSAFE_BUFFER_USAGE` covers the whole library, not just these types
 
@@ -78,20 +66,9 @@ explicitly-unsafe tier uniformly enforced: an unwrapped call to *any*
 not just a documented convention. `scripts/check-unsafe-buffer-usage.sh` is
 the acceptance gate that keeps this at zero diagnostics.
 
-### When not to use it
-
-- The object can be freely reset or reused (state is not monotonic).
-- The terminal transition depends on data the compiler cannot see (for
-  example, a network response deciding whether the object is still usable) —
-  model that with a runtime check and a normal return value instead.
-- The type is only ever accessed through type-erased function pointers or
-  virtual dispatch that Clang's local, syntactic analysis cannot follow (see
-  `gdb_packet_writer`'s callback-based sink for an example already in this
-  codebase); keep the runtime guard as the sole enforcement there.
-
 Strict Clang builds explicitly enable the supported `-Wdangling`,
 `-Wdangling-gsl`, `-Wdangling-assignment-gsl`, `-Wdangling-field`,
-`-Wreturn-stack-address`, and `-Wconsumed` diagnostics. CMake probes each flag
+and `-Wreturn-stack-address` diagnostics. CMake probes each flag
 before adding it, so older Clang and AppleClang releases remain supported.
 These diagnostics are treated as errors when
 `JPLCZ_MICROFMT_ENABLE_STRICT_WARNINGS` is enabled.

@@ -35,13 +35,13 @@ TEST(RingBufferLogSink, FrameRoundTripsAtEveryRingOffset) {
     microfmt::log::ring_buffer_log_reader reader(ring);
     auto record = reader.try_read();
     ASSERT_TRUE(record.has_value()) << offset;
-    auto &tx = record->as_known();
+    microfmt::log::log_record_tx tx = std::move(*record);
     EXPECT_EQ(tx.get_level(), microfmt::log::level::warn) << offset;
     EXPECT_EQ(joined(tx.logger_name()), "net") << offset;
     EXPECT_EQ(joined(tx.payload()), "link 7 up") << offset;
     const auto shown = microfmt::format<32>("{}", tx.payload());
     EXPECT_EQ(shown.view(), "link 7 up") << offset;
-    tx.commit();
+    std::move(tx).commit();
     EXPECT_TRUE(ring.empty()) << offset;
   }
 }
@@ -56,12 +56,12 @@ TEST(RingBufferLogSink, RollbackKeepsTheRecord) {
   {
     auto record = reader.try_read();
     ASSERT_TRUE(record.has_value());
-    record->as_known().rollback();
+    std::move(*record).rollback();
   }
   auto again = reader.try_read();
   ASSERT_TRUE(again.has_value());
-  EXPECT_EQ(joined(again->as_known().payload()), "one");
-  again->as_known().commit();
+  EXPECT_EQ(joined(again->payload()), "one");
+  std::move(*again).commit();
   EXPECT_FALSE(reader.try_read().has_value());
 }
 
@@ -77,9 +77,9 @@ TEST(RingBufferLogSink, MovedTransactionCommitsOnce) {
   ASSERT_TRUE(record.has_value());
   microfmt::log::log_record_tx moved(std::move(*record));
   EXPECT_FALSE(static_cast<bool>(*record));
-  record->commit(); // empty: consumes nothing
-  moved.as_known().commit();
+  std::move(*record).commit(); // empty: consumes nothing
+  std::move(moved).commit();
   auto next = reader.try_read();
   ASSERT_TRUE(next.has_value());
-  EXPECT_EQ(joined(next->as_known().payload()), "two");
+  EXPECT_EQ(joined(next->payload()), "two");
 }

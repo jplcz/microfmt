@@ -515,8 +515,7 @@ Writes `"…"` escaping `" \\ \b \f \n \r \t` and other bytes < 0x20 as `\u00XX`
 | `template<integral T≠bool> kv(string_view k, T v)` | decimal integer; any int width incl. `char`/`wchar_t` (→ numeric code, `'A'` ⇒ `65`) |
 | `nested_object(string_view k)` → `object_writer` | `"k":{` ; child closes with `}` on `end()`/destructor |
 | `nested_array(string_view k)` → `array_writer` | `"k":[` |
-| `end()` | `}` once |
-| `as_known()` | Clang `-Wconsumed` helper; returns `*this` |
+| `end() &&` | `}` once; consumes the writer: `std::move(w).end()` |
 
 - **No floating-point support:** `kv("d", 1.5)` and pointer values (other than `char*`/`const char*`) are deleted overloads and fail to compile instead of silently writing `true`. Format floats yourself into a string, or avoid.
 - Negative `int8_t`/`int16_t` values print correctly (`int8_t{-3}` → `-3`).
@@ -534,8 +533,7 @@ Writes `"…"` escaping `" \\ \b \f \n \r \t` and other bytes < 0x20 as `\u00XX`
 | `val(std::nullptr_t)` | `null` |
 | `template<integral T≠bool> val(T v)` | integer (same int8/int16 negative bug; `char` ⇒ number) |
 | `obj()` → `object_writer` | starts an object element `{` |
-| `end()` | `]` once |
-| `as_known()` | Clang typestate helper |
+| `end() &&` | `]` once; consumes the writer: `std::move(w).end()` |
 
 No `nested_array`, no `val(double)` (rejected at compile time), no byte-string.
 
@@ -552,11 +550,11 @@ buffer_sink<512> b; { json::object_writer o(b.as_sink());
 buffer_sink<512> b; json::object_writer o(b.as_sink()); o.kv("name","dev");
 { auto n = o.nested_object("cfg"); n.kv("a",1).kv("b",2);
   auto na = n.nested_array("list"); na.val(1).val("two").val(true).val(nullptr);
-  auto ob = na.obj(); ob.kv("x",1); ob.end(); na.end(); }
-auto arr = o.nested_array("arr"); arr.val(1).val(-2).val("s").val(false).val(nullptr).val('x'); arr.end(); o.end();
+  auto ob = na.obj(); ob.kv("x",1); std::move(ob).end(); std::move(na).end(); }
+auto arr = o.nested_array("arr"); arr.val(1).val(-2).val("s").val(false).val(nullptr).val('x'); std::move(arr).end(); std::move(o).end();
 // -> {"name":"dev","cfg":{"a":1,"b":2,"list":[1,"two",true,null,{"x":1}]},"arr":[1,-2,"s",false,null,120]}
 
-json::array_writer a(b.as_sink()); a.val(1); a.end();   // -> [1]
+json::array_writer a(b.as_sink()); a.val(1); std::move(a).end();   // -> [1]
 { json::object_writer e(b.as_sink()); } { json::array_writer a2(b.as_sink()); }  // -> {}[]
 
 auto jv = json::json_obj([](auto& w){ w.kv("id",7).kv("ok",true); });
@@ -591,8 +589,7 @@ Output is **binary** (write to a `buffer_sink`/byte sink, not text). Containers 
 | `template<integral T≠bool> kv(uint32_t k, T v)` | integer key + integer value (**only** integer values for integer keys) |
 | `nested_map(string_view k)` → `map_writer` | key + `0xBF` |
 | `nested_array(string_view k)` → `array_writer` | key + `0x9F` |
-| `end()` | `0xFF` once |
-| `as_known()` | Clang typestate helper |
+| `end() &&` | `0xFF` once; consumes the writer: `std::move(w).end()` |
 
 - **No floating-point/half-float, no tags, no definite-length containers.** `kv("d", 1.5)` and pointer values are rejected at compile time.
 
@@ -610,8 +607,7 @@ Output is **binary** (write to a `buffer_sink`/byte sink, not text). Containers 
 | `val(std::nullptr_t)` | `f6` |
 | `template<integral T≠bool> val(T v)` | integer (shortest form; negative = major 1) |
 | `map()` → `map_writer` | nested indefinite map element |
-| `end()` | `0xFF` once |
-| `as_known()` | Clang typestate helper |
+| `end() &&` | `0xFF` once; consumes the writer: `std::move(w).end()` |
 
 No `nested_array` on array_writer (arrays can only hold maps/scalars here).
 
@@ -635,8 +631,8 @@ cbor::map_writer m(b.as_sink());
   auto na = m.nested_array("arr");            // NB: parent m used while nm still open (interleaved, see Notes)
   na.val(1).val(-1).val("t").val(span<const uint8_t>(id)).val(true).val(false).val(nullptr);
   const char* np = nullptr; na.val(np);
-  auto om = na.map(); om.kv("k",0); om.end(); na.end(); nm.end(); }
-m.key("raw").end(); m.end();
+  auto om = na.map(); om.kv("k",0); std::move(om).end(); std::move(na).end(); std::move(nm).end(); }
+m.key("raw"); std::move(m).end();
 // bf 61 6d bf 61 61 01 63 61 72 72 9f 01 20 61 74 44 de ad be ef f5 f4 f6 f6 bf 61 6b 00 ff ff ff 63 72 61 77 ff
 // (37 bytes; interleaving a parent write while a child is open and the dangling key("raw") before 0xFF both give invalid CBOR - do not copy that pattern)
 

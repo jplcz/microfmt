@@ -86,7 +86,7 @@ struct RELOCO_POINTER split_string_view {
 /**
  * @brief RAII Transaction holding an unconsumed log record.
  */
-class RELOCO_POINTER RELOCO_CONSUMABLE(unconsumed) log_record_tx {
+class RELOCO_POINTER log_record_tx {
   reloco::optional_ref<reloco::detail::unowned_ring_base<char>> ring_{};
   level lvl_{level::trace};
   split_string_view logger_name_{};
@@ -97,17 +97,17 @@ class RELOCO_POINTER RELOCO_CONSUMABLE(unconsumed) log_record_tx {
 
   log_record_tx(reloco::detail::unowned_ring_base<char> &ring RELOCO_LIFETIMEBOUND, level lvl,
                 split_string_view name RELOCO_LIFETIMEBOUND, split_string_view payload RELOCO_LIFETIMEBOUND,
-                std::size_t total_bytes) noexcept RELOCO_RETURN_TYPESTATE(unconsumed)
+                std::size_t total_bytes) noexcept
       : ring_(ring), lvl_(lvl), logger_name_(name), payload_(payload), total_bytes_(total_bytes) {}
 
 public:
   // Creates an empty/exhausted transaction state
-  constexpr log_record_tx() noexcept RELOCO_RETURN_TYPESTATE(consumed) = default;
+  constexpr log_record_tx() noexcept = default;
 
   log_record_tx(const log_record_tx &) = delete;
   log_record_tx &operator=(const log_record_tx &) = delete;
 
-  log_record_tx(log_record_tx &&other) noexcept RELOCO_RETURN_TYPESTATE(unconsumed)
+  log_record_tx(log_record_tx &&other) noexcept
       : ring_(other.ring_), lvl_(other.lvl_), logger_name_(other.logger_name_), payload_(other.payload_),
         total_bytes_(other.total_bytes_) {
     other.ring_.reset(); // Steal ownership
@@ -115,20 +115,18 @@ public:
 
   ~log_record_tx() = default; // Implicit rollback on destruction
 
-  [[nodiscard]] constexpr explicit operator bool() const noexcept RELOCO_TEST_TYPESTATE(unconsumed) {
-    return ring_.has_value();
-  }
+  [[nodiscard]] constexpr explicit operator bool() const noexcept { return ring_.has_value(); }
 
-  [[nodiscard]] constexpr bool is_known() const noexcept RELOCO_TEST_TYPESTATE(unconsumed) { return ring_.has_value(); }
+  [[nodiscard]] constexpr bool is_known() const noexcept { return ring_.has_value(); }
 
-  [[nodiscard]] level get_level() const noexcept RELOCO_CALLABLE_WHEN(unconsumed) { return lvl_; }
-  [[nodiscard]] split_string_view logger_name() const noexcept RELOCO_CALLABLE_WHEN(unconsumed) { return logger_name_; }
-  [[nodiscard]] split_string_view payload() const noexcept RELOCO_CALLABLE_WHEN(unconsumed) { return payload_; }
+  [[nodiscard]] level get_level() const noexcept { return lvl_; }
+  [[nodiscard]] split_string_view logger_name() const noexcept { return logger_name_; }
+  [[nodiscard]] split_string_view payload() const noexcept { return payload_; }
 
   /**
    * @brief Consumes the bytes from the underlying ring buffer permanently.
    */
-  void commit() noexcept RELOCO_SET_TYPESTATE(consumed) {
+  void commit() && noexcept {
     if (ring_) {
       ring_->consume(total_bytes_);
       ring_.reset();
@@ -138,22 +136,7 @@ public:
   /**
    * @brief Aborts the transaction without consuming bytes (also happens implicitly on destruction).
    */
-  void rollback() noexcept RELOCO_SET_TYPESTATE(consumed) { ring_.reset(); }
-
-  [[nodiscard]] log_record_tx &as_known() & noexcept RELOCO_SET_TYPESTATE(unconsumed) {
-    RELOCO_ASSERT(ring_.has_value(), "Record consumed");
-    return *this;
-  }
-
-  [[nodiscard]] const log_record_tx &as_known() const & noexcept RELOCO_SET_TYPESTATE(unconsumed) {
-    RELOCO_ASSERT(ring_.has_value(), "Record consumed");
-    return *this;
-  }
-
-  [[nodiscard]] log_record_tx &&as_known() && noexcept RELOCO_SET_TYPESTATE(unconsumed) {
-    RELOCO_ASSERT(ring_.has_value(), "Record consumed");
-    return std::move(*this);
-  }
+  void rollback() && noexcept { ring_.reset(); }
 };
 
 /**
