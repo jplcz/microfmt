@@ -90,26 +90,26 @@ public:
 
   // Key emitters (supports both Text keys and Integer/Tag keys for compact
   // frames)
-  map_writer &key(microfmt::string_view k) & noexcept {
+  map_writer &key(microfmt::string_view k) & noexcept RELOCO_LIFETIMEBOUND {
     detail::encode_header(out_, detail::MT_TEXT, k.size());
     out_.write(k);
     return *this;
   }
 
-  map_writer &key(uint32_t int_key) & noexcept {
+  map_writer &key(uint32_t int_key) & noexcept RELOCO_LIFETIMEBOUND {
     detail::encode_header(out_, detail::MT_UNSIGNED, int_key);
     return *this;
   }
 
   // Key-Value primitives (String Key)
-  map_writer &kv(microfmt::string_view k, microfmt::string_view val) & noexcept {
+  map_writer &kv(microfmt::string_view k, microfmt::string_view val) & noexcept RELOCO_LIFETIMEBOUND {
     key(k);
     detail::encode_header(out_, detail::MT_TEXT, val.size());
     out_.write(val);
     return *this;
   }
 
-  map_writer &kv(microfmt::string_view k, const char *val) & noexcept {
+  map_writer &kv(microfmt::string_view k, const char *val) & noexcept RELOCO_LIFETIMEBOUND {
     key(k);
     if (val == nullptr) {
       out_.put(static_cast<char>(detail::MT_SIMPLE | 22));
@@ -124,7 +124,7 @@ public:
     return kv(k, microfmt::string_view(val, N - 1));
   }
 
-  map_writer &kv(microfmt::string_view k, span<const uint8_t> bytes) & noexcept {
+  map_writer &kv(microfmt::string_view k, span<const uint8_t> bytes) & noexcept RELOCO_LIFETIMEBOUND {
     key(k);
     detail::encode_header(out_, detail::MT_BYTES, bytes.size());
     for (uint8_t b : bytes)
@@ -141,13 +141,13 @@ public:
                 int>::type = 0>
   map_writer &kv(microfmt::string_view, T) = delete;
 
-  map_writer &kv(microfmt::string_view k, bool val) & noexcept {
+  map_writer &kv(microfmt::string_view k, bool val) & noexcept RELOCO_LIFETIMEBOUND {
     key(k);
     out_.put(static_cast<char>(detail::MT_SIMPLE | (val ? 21 : 20))); // 0xF5 (true), 0xF4 (false)
     return *this;
   }
 
-  map_writer &kv(microfmt::string_view k, std::nullptr_t) & noexcept {
+  map_writer &kv(microfmt::string_view k, std::nullptr_t) & noexcept RELOCO_LIFETIMEBOUND {
     key(k);
     out_.put(static_cast<char>(detail::MT_SIMPLE | 22)); // 0xF6 (null)
     return *this;
@@ -226,13 +226,13 @@ public:
     other.closed_ = true;
   }
 
-  array_writer &val(microfmt::string_view v) & noexcept {
+  array_writer &val(microfmt::string_view v) & noexcept RELOCO_LIFETIMEBOUND {
     detail::encode_header(out_, detail::MT_TEXT, v.size());
     out_.write(v);
     return *this;
   }
 
-  array_writer &val(const char *v) & noexcept {
+  array_writer &val(const char *v) & noexcept RELOCO_LIFETIMEBOUND {
     if (v == nullptr) {
       out_.put(static_cast<char>(detail::MT_SIMPLE | 22));
     } else {
@@ -247,7 +247,7 @@ public:
     return val(microfmt::string_view(v, N - 1));
   }
 
-  array_writer &val(span<const uint8_t> bytes) & noexcept {
+  array_writer &val(span<const uint8_t> bytes) & noexcept RELOCO_LIFETIMEBOUND {
     detail::encode_header(out_, detail::MT_BYTES, bytes.size());
     for (uint8_t b : bytes)
       out_.put(static_cast<char>(b));
@@ -263,19 +263,19 @@ public:
                 int>::type = 0>
   array_writer &val(T) = delete;
 
-  array_writer &val(bool v) & noexcept {
+  array_writer &val(bool v) & noexcept RELOCO_LIFETIMEBOUND {
     out_.put(static_cast<char>(detail::MT_SIMPLE | (v ? 21 : 20)));
     return *this;
   }
 
-  array_writer &val(std::nullptr_t) & noexcept {
+  array_writer &val(std::nullptr_t) & noexcept RELOCO_LIFETIMEBOUND {
     out_.put(static_cast<char>(detail::MT_SIMPLE | 22));
     return *this;
   }
 
   template <typename T,
             typename std::enable_if<std::is_integral<T>::value && !std::is_same<T, bool>::value, int>::type = 0>
-  array_writer &val(T v) & noexcept {
+  array_writer &val(T v) & noexcept RELOCO_LIFETIMEBOUND {
     if constexpr (std::is_signed_v<T>) {
       if (v < 0) {
         detail::encode_header(out_, detail::MT_NEGATIVE, static_cast<uint64_t>(-1 - v));

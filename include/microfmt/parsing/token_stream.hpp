@@ -643,10 +643,19 @@ public:
   [[nodiscard]] decltype(auto) actions() noexcept RELOCO_LIFETIMEBOUND { return (cb_.actions); }
 
   [[nodiscard]] reloco::expected<T, parse_error> parse(unsigned min_precedence) noexcept {
-    const depth_guard guard{depth_, max_depth_};
-    if (!guard) {
+    // The depth is counted around the body, not by a depth_guard: a guard would hold `&mut depth_` while the body
+    // uses the whole parser (Rust: E0499).
+    if (depth_ >= max_depth_) {
       return reloco::unexpected<parse_error>(ts_.error_here("nesting too deep"));
     }
+    ++depth_;
+    auto parsed = parse_nested(min_precedence);
+    --depth_;
+    return parsed;
+  }
+
+private:
+  [[nodiscard]] reloco::expected<T, parse_error> parse_nested(unsigned min_precedence) noexcept {
     auto left = parse_operand();
     if (!left) {
       return left;
@@ -698,7 +707,6 @@ public:
     }
   }
 
-private:
   [[nodiscard]] static bool has_spelling(const token &tok, microfmt::string_view text) noexcept {
     return (tok.kind == token_kind::op || tok.kind == token_kind::keyword || tok.kind == token_kind::punctuation) &&
            tok.text == text;
@@ -1111,6 +1119,19 @@ RELOCO_CONSTEXPR20 auto with_rules(token_stream &ts, const lexer_rules &rules, R
 // Memoization (packrat)
 // ============================================================================
 
+namespace detail {
+/// Runs a rule that may take one more argument, lent for the call: the statement loop's error list, or the memo
+/// table a memoized rule runs under (Rust passes `&mut errors` to `statement(ts, errors)`), so a rule that needs
+/// it holds no second borrow of it.
+template <typename Rule, typename Lent> auto run_lending(Rule &rule, token_stream &ts, Lent &lent) noexcept {
+  if constexpr (std::is_invocable_v<Rule &, token_stream &, Lent &>) {
+    return rule(ts, lent);
+  } else {
+    return rule(ts);
+  }
+}
+} // namespace detail
+
 /**
  * @brief Fixed-capacity, direct-mapped cache of rule results for `memoize`; no heap.
  *
@@ -1169,20 +1190,26 @@ private:
  * no evaluation side effects, because a hit skips them.
  *
  * @param rule_id Small integer, unique per memoized rule sharing the table.
- * @param rule `expected<T, parse_error>(token_stream &)`.
+ * @param rule `expected<T, parse_error>(token_stream &)`, or `(token_stream &, memo_table<T, N> &)`: a rule that
+ *        memoizes its own sub-rules gets the table back for the call (Rust lends `&mut table` to `rule(ts, table)`),
+ *        instead of reaching it through a second borrow.
  */
 template <typename T, size_t N, typename Rule>
 [[nodiscard]] reloco::expected<T, parse_error> memoize(token_stream &ts, memo_table<T, N> &table, uint32_t rule_id,
                                                        Rule &&rule) noexcept {
   const size_t offset = ts.peek().offset;
-  auto &slot = table.entries_[memo_table<T, N>::slot(rule_id, offset)];
-  if (slot.used && slot.rule_id == rule_id && slot.offset == offset && slot.result && slot.end) {
+  const size_t at = memo_table<T, N>::slot(rule_id, offset);
+  if (const auto &cached = table.entries_[at];
+      cached.used && cached.rule_id == rule_id && cached.offset == offset && cached.result && cached.end) {
     ++table.hits_;
-    ts = *slot.end;
-    return *slot.result;
+    ts = *cached.end;
+    return *cached.result;
   }
   ++table.misses_;
-  reloco::expected<T, parse_error> result = rule(ts);
+  // The slot is looked up again afterwards: the rule may memoize into the same table (a nested rule at the same
+  // slot), so no reference into it is held across the call.
+  reloco::expected<T, parse_error> result = detail::run_lending(rule, ts, table);
+  auto &slot = table.entries_[at];
   slot.used = true;
   slot.rule_id = rule_id;
   slot.offset = offset;
@@ -1399,6 +1426,8 @@ private:
  *
  * @param errors Receives the error of every failed item.
  * @param brackets Pairs skipped as units while recovering; empty when elements hold no nested brackets.
+ * @param item `expected<void, parse_error>(token_stream &)`, or `(token_stream &, error_list<N> &)` to get `errors`
+ *        for nested lists of its own.
  * @return The number of failed items (0 for a clean list). Problems that cannot be recovered locally
  *         (missing opening bracket, input ending before the closer) are returned as an error and NOT
  *         added to `errors`, so the caller reports them once. A caller must treat a non-zero count as
@@ -1422,7 +1451,7 @@ parse_list_recovering(token_stream &ts, const list_options &opt, error_list<N> &
   };
   size_t failed = 0;
   for (;;) {
-    if (auto element = item(ts); !element) {
+    if (auto element = detail::run_lending(item, ts, errors); !element) {
       errors.add(element.error());
       ++failed;
       (void)detail::recover_balanced_if(ts, is_sync, brackets, max_depth);
@@ -1448,12 +1477,14 @@ parse_list_recovering(token_stream &ts, const list_options &opt, error_list<N> &
 
 namespace detail {
 
+
+
 template <size_t N, typename Statement, typename Recover>
 size_t statements_loop(token_stream &ts, error_list<N> &errors, Statement &statement, Recover &&recover) noexcept {
   size_t parsed = 0;
   while (!ts.at_end()) {
     const size_t start = ts.peek().offset;
-    auto result = statement(ts);
+    auto result = run_lending(statement, ts, errors);
     if (result) {
       ++parsed;
       if (!ts.at_end() && ts.peek().offset == start) {
@@ -1482,7 +1513,8 @@ size_t statements_loop(token_stream &ts, error_list<N> &errors, Statement &state
  * sync token remains, parsing ends. A statement that succeeds without consuming
  * anything is skipped by one token, so the loop always terminates.
  *
- * @param statement `expected<void, parse_error>(token_stream &)`; parses one statement.
+ * @param statement `expected<void, parse_error>(token_stream &)`; parses one statement. One taking
+ *        `(token_stream &, error_list<N> &)` also gets `errors`, to record errors of its own (a block's body).
  * @return Number of statements parsed successfully.
  */
 template <size_t N, typename Statement>
@@ -1510,7 +1542,8 @@ template <size_t N, typename Statement>
  * to the next sync token (or `close`) at bracket depth 0, so the block's closing bracket is never
  * swallowed. Reaching the end of input before `close` records "unexpected end of input". A body error
  * does not fail the caller: it is recorded and the block counts as parsed, so compare `errors.total()`
- * before and after if you need to know. Progress is guaranteed as in `parse_statements`.
+ * before and after if you need to know. Progress is guaranteed as in `parse_statements`, and the statement may
+ * take `errors` as there.
  *
  * @return Number of statements parsed successfully.
  */
@@ -1528,7 +1561,7 @@ template <size_t N, typename Statement>
       break;
     }
     const size_t start = ts.peek().offset;
-    auto result = statement(ts);
+    auto result = detail::run_lending(statement, ts, errors);
     if (result) {
       ++parsed;
       if (ts.peek().offset == start && !ts.at_end() && !ts.check(close_kind, close)) {

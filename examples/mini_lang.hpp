@@ -27,6 +27,7 @@
 #include <microfmt/parsing/operator_table.hpp>
 #include <microfmt/parsing/string_pool.hpp>
 #include <microfmt/parsing/token_stream_formatters.hpp>
+#include <reloco/typed_arena.hpp>
 
 namespace mini_lang {
 
@@ -48,9 +49,11 @@ inline constexpr size_t kMaxUserOperators = 8;
 inline constexpr string_view kBuiltinOperators = "+-*/<>";
 
 // After a broken statement, resume at the next ';' that is not inside a `{ ... }` block.
-inline constexpr microfmt::token_sync kStatementEnd[] = {{token_kind::punctuation, ";"}};
-inline constexpr bracket_pair kParens[] = {{token_kind::punctuation, "(", token_kind::punctuation, ")"}};
-inline constexpr bracket_pair kBraces[] = {{token_kind::punctuation, "{", token_kind::punctuation, "}"}};
+inline constexpr reloco::array<microfmt::token_sync, 1> kStatementEnd{{{token_kind::punctuation, ";"}}};
+inline constexpr reloco::array<bracket_pair, 1> kParens{
+    {{token_kind::punctuation, "(", token_kind::punctuation, ")"}}};
+inline constexpr reloco::array<bracket_pair, 1> kBraces{
+    {{token_kind::punctuation, "{", token_kind::punctuation, "}"}}};
 
 inline constexpr size_t kMaxVariables = 16;
 inline constexpr size_t kMaxArguments = 8;
@@ -86,30 +89,73 @@ constexpr int64_t wrap(uint64_t v) noexcept { return static_cast<int64_t>(v); }
 
 } // namespace detail
 
+using error_list = microfmt::error_list<16>;
+
+// The spellings the lexer emits as `op` tokens: "=", "?" and ":" (for `let` and `?:`) and every operator of the
+// table. A fixity declaration makes a new list; the old one stays as it was, since the stream still uses it.
+inline constexpr size_t kMaxSpellings = kMaxOperators + 3;
+struct RELOCO_POINTER spelling_list {
+  reloco::array<string_view, kMaxSpellings> items{};
+  size_t count{0};
+};
+using spelling_arena = reloco::typed_arena<spelling_list>;
+
 /**
- * @brief Runs a program: parses, evaluates, collects every error and the `print` output.
+ * @brief The interpreter's state and its rules: variables, operators, the syntax-tree pool and the output.
  *
- * Borrows `source` (error positions point into it), so `source` must outlive the interpreter. Variable names are
- * interned in a `string_pool`, so they do not depend on the source buffer.
+ * The error list is not part of it. The statement loops lend that to each statement they run (Rust passes
+ * `&mut errors` alongside `&mut self`), so a rule that records errors and the loop that collects them never hold
+ * it at once. The spelling lists live in an arena the caller keeps alive for the whole run: the token stream
+ * reads one while a fixity declaration makes the next.
  */
-class RELOCO_POINTER interpreter {
+class RELOCO_OWNER machine {
 public:
-  explicit interpreter(string_view source RELOCO_LIFETIMEBOUND) noexcept : source_{source} {
+  explicit machine(string_view source RELOCO_LIFETIMEBOUND) noexcept : source_{source} {
     declare_builtin_operators();
   }
 
-  /** @return Number of statements that ran without error. */
-  [[nodiscard]] size_t run() noexcept {
-    // "=" is the assignment in `let`; the table supplies every other operator spelling to the lexer.
-    rules_.operators = operator_spellings();
-    token_stream ts{source_, rules_};
-    auto statement = [this](token_stream &s) -> status { return parse_statement(s); };
-    return microfmt::parse_statements(ts, kStatementEnd, kBraces, errors_, statement);
+  /**
+   * The lexer rules for the operators declared so far, their spellings made in @p lists; empty when out of memory.
+   * The rules borrow @p lists and the caller reports the failure: one result carrying both would tie the error to
+   * the arena (Rust keeps `LexerRules<'a>` and `ParseError<'src>` apart).
+   */
+  [[nodiscard]] reloco::optional<microfmt::lexer_rules>
+  rules(const spelling_arena &lists RELOCO_LIFETIMEBOUND) const noexcept {
+    auto list = lists.try_alloc();
+    auto views = operators_.views();
+    if (!list || !views) {
+      return reloco::nullopt;
+    }
+    spelling_list &l = list.value();
+    for (const string_view extra : {string_view{"="}, string_view{"?"}, string_view{":"}}) {
+      l.items[l.count++] = extra;
+    }
+    const auto declared = views->spellings();
+    for (size_t i = 0; i < declared.size() && l.count < l.items.size(); ++i) {
+      l.items[l.count++] = declared[i];
+    }
+    microfmt::lexer_rules r;
+    r.operators = l.items.as_span().first(l.count);
+    return r;
+  }
+
+  // statement := let | print | block | fixity, told apart by their first token (each fails there with the same
+  // message when it is not the statement at hand). A failed statement gives its tokens back, so recovery starts
+  // from the statement's first token, as it would after parse_choice.
+  status parse_statement(token_stream &ts, error_list &errors, const spelling_arena &lists) noexcept {
+    // The depth is counted around the body: a depth_guard would hold `&mut depth_` while the body uses the whole
+    // machine (Rust: E0499).
+    if (depth_ >= kMaxDepth) {
+      return reloco::unexpected<parse_error>(ts.error_here("nesting too deep"));
+    }
+    ++depth_;
+    const status done = microfmt::attempt(
+        ts, [this, &errors, &lists](token_stream &s) -> status { return statement_body(s, errors, lists); });
+    --depth_;
+    return done;
   }
 
   [[nodiscard]] string_view output() const noexcept RELOCO_LIFETIMEBOUND { return out_.view(); }
-  [[nodiscard]] const microfmt::error_list<16> &errors() const noexcept RELOCO_LIFETIMEBOUND { return errors_; }
-  [[nodiscard]] string_view source() const noexcept { return source_; }
 
 private:
   struct variable {
@@ -117,23 +163,23 @@ private:
     int64_t value{0};
   };
 
-  // statement := let | print | block. parse_choice tries each from the same spot and reports the error of
-  // whichever got furthest, so `let x 5;` says "expected ';'" rather than "expected a statement".
-  status parse_statement(token_stream &ts) noexcept {
-    microfmt::depth_guard guard{depth_, kMaxDepth};
-    if (!guard) {
-      return reloco::unexpected<parse_error>(ts.error_here("nesting too deep"));
+  status statement_body(token_stream &ts, error_list &errors, const spelling_arena &lists) noexcept {
+    const token first = ts.peek();
+    if (first.kind == token_kind::identifier && first.text == "let") {
+      return parse_let(ts, errors);
     }
-    return microfmt::parse_choice(
-        ts, [this](token_stream &s) -> status { return parse_let(s); },
-        [this](token_stream &s) -> status { return parse_print(s); },
-        [this](token_stream &s) -> status { return parse_block(s); },
-        [this](token_stream &s) -> status { return parse_fixity(s); });
+    if (first.kind == token_kind::identifier && first.text == "print") {
+      return parse_print(ts, errors);
+    }
+    if (first.kind == token_kind::punctuation && first.text == "{") {
+      return parse_block(ts, errors, lists);
+    }
+    return parse_fixity(ts, lists);
   }
 
   // `infixl 20 "<>" = min;` declares a binary operator at run time: its precedence (relative to the others), its
   // associativity (`infixl`, `infixr`, or `infix` which forbids chaining) and the function it applies.
-  status parse_fixity(token_stream &ts) noexcept {
+  status parse_fixity(token_stream &ts, const spelling_arena &lists) noexcept {
     const token keyword = ts.peek();
     const bool left = keyword.text == "infixl";
     const bool right = keyword.text == "infixr";
@@ -179,13 +225,16 @@ private:
     }
     user_operators_[user_operator_count_++] =
         user_operator{name.value(), function.value().text == "max" ? function_id::max : function_id::min};
-    // The lexer must now emit the new spelling as an `op` token: swap the rules and re-tokenize the lookahead.
-    rules_.operators = operator_spellings();
-    ts.set_rules(rules_);
+    // The lexer must now emit the new spelling as an `op` token: new rules, and the lookahead re-tokenized.
+    const auto next_rules = rules(lists);
+    if (!next_rules) {
+      return reloco::unexpected<parse_error>(parse_error{"out of memory", spelling.value()});
+    }
+    ts.set_rules(*next_rules);
     return {};
   }
 
-  status parse_let(token_stream &ts) noexcept {
+  status parse_let(token_stream &ts, error_list &errors) noexcept {
     if (!ts.skip(token_kind::identifier, "let")) {
       return reloco::unexpected<parse_error>(ts.error_here("expected a statement: let, print or a block"));
     }
@@ -195,11 +244,11 @@ private:
     }
     // `let x;` is allowed: parse_optional yields "nothing" only when no '=' follows. Once '=' is
     // consumed, a bad expression is a real error rather than "no initialiser".
-    auto init = microfmt::parse_optional(ts, [this](token_stream &s) -> value_result {
+    auto init = microfmt::parse_optional(ts, [this, &errors](token_stream &s) -> value_result {
       if (auto eq = s.expect(token_kind::op, "=", "expected '='"); !eq) {
         return reloco::unexpected<parse_error>(eq.error());
       }
-      return expression(s);
+      return expression(s, errors);
     });
     if (!init) {
       return reloco::unexpected<parse_error>(init.error());
@@ -210,14 +259,14 @@ private:
     return define(name.value(), init.value().has_value() ? *init.value() : 0);
   }
 
-  status parse_print(token_stream &ts) noexcept {
+  status parse_print(token_stream &ts, error_list &errors) noexcept {
     if (!ts.skip(token_kind::identifier, "print")) {
       return reloco::unexpected<parse_error>(ts.error_here("expected a statement: let, print or a block"));
     }
     if (auto open = ts.expect(token_kind::punctuation, "(", "expected '('"); !open) {
       return reloco::unexpected<parse_error>(open.error());
     }
-    auto value = expression(ts);
+    auto value = expression(ts, errors);
     if (!value) {
       return reloco::unexpected<parse_error>(value.error());
     }
@@ -232,14 +281,16 @@ private:
   }
 
   // The block parses its own body with recovery, so an error inside it never makes the outer loop
-  // resume mid-block. Body errors are recorded in `errors_` and the block still counts as parsed.
-  status parse_block(token_stream &ts) noexcept {
+  // resume mid-block. Body errors are recorded in `errors` and the block still counts as parsed.
+  status parse_block(token_stream &ts, error_list &errors, const spelling_arena &lists) noexcept {
     auto open = ts.expect(token_kind::punctuation, "{", "expected a statement: let, print or a block");
     if (!open) {
       return reloco::unexpected<parse_error>(open.error());
     }
-    auto statement = [this](token_stream &s) -> status { return parse_statement(s); };
-    (void)microfmt::parse_statements_until(ts, token_kind::punctuation, "}", kStatementEnd, kBraces, errors_,
+    auto statement = [this, &lists](token_stream &s, error_list &body_errors) -> status {
+      return parse_statement(s, body_errors, lists);
+    };
+    (void)microfmt::parse_statements_until(ts, token_kind::punctuation, "}", kStatementEnd, kBraces, errors,
                                            statement);
     if (auto close = ts.expect(token_kind::punctuation, "}", "expected '}'"); !close) {
       // The missing '}' is only noticed at the end of the input; the note points back at the opener.
@@ -248,13 +299,15 @@ private:
     return {};
   }
 
-  // Builds nodes: parse_expression looks these callbacks up by name. Nothing is evaluated here.
+  // Builds nodes: parse_expression looks these callbacks up by name. Nothing is evaluated here. It holds the
+  // only `&mut` of the machine and of the error list while the expression is parsed.
   struct RELOCO_POINTER expression_actions {
-    interpreter &self;
+    machine &self;
+    error_list &errors;
 
-    node_result primary(token_stream &s) const noexcept { return self.parse_primary(s); }
+    node_result primary(token_stream &s) noexcept { return self.parse_primary(s, errors); }
 
-    node_result make_binary(const microfmt::binary_op &op, node_id<node> l, node_id<node> r) const noexcept {
+    node_result make_binary(const microfmt::binary_op &op, node_id<node> l, node_id<node> r) noexcept {
       node n;
       n.kind = node_kind::binary;
       n.op = op.text.size() == 1 ? op.text[0] : '\0';
@@ -269,7 +322,7 @@ private:
       return self.pool_.make(n.at, n);
     }
 
-    node_result make_prefix(const microfmt::prefix_op &, node_id<node> v) const noexcept {
+    node_result make_prefix(const microfmt::prefix_op &, node_id<node> v) noexcept {
       node n;
       n.kind = node_kind::negate;
       n.a = v;
@@ -278,7 +331,7 @@ private:
     }
 
     node_result make_ternary(const microfmt::ternary_op &, node_id<node> c, node_id<node> t,
-                             node_id<node> e) const noexcept {
+                             node_id<node> e) noexcept {
       return self.make_ternary_node(c, t, e);
     }
 
@@ -319,16 +372,25 @@ private:
   }
 
   // Parses one expression into the pool and returns its root. Names are resolved here, so an unknown variable
-  // or function is reported while parsing (and, in a call, together with the other bad arguments).
-  node_result parse_tree(token_stream &ts) noexcept {
-    expression_actions actions{*this};
-    return microfmt::parse_expression<node_id<node>>(ts, operators_.grammar(), actions);
+  // or function is reported while parsing (and, in a call, together with the other bad arguments). The grammar is
+  // copied out of the operator table first: the actions below hold the whole machine.
+  node_result parse_tree(token_stream &ts, error_list &errors) noexcept {
+    auto built = operators_.views();
+    if (!built) {
+      return reloco::unexpected<parse_error>(parse_error{built.error(), ts.peek()});
+    }
+    grammar_lists g;
+    if (!g.copy(built.value())) {
+      return reloco::unexpected<parse_error>(parse_error{"out of memory", ts.peek()});
+    }
+    expression_actions actions{*this, errors};
+    return microfmt::parse_expression<node_id<node>>(ts, g.grammar(), actions);
   }
 
   // Parse, evaluate, then give the nodes back: the tree is only needed for the one statement that uses it.
-  value_result expression(token_stream &ts) noexcept {
+  value_result expression(token_stream &ts, error_list &errors) noexcept {
     const microfmt::pool_mark before = pool_.mark();
-    auto tree = parse_tree(ts);
+    auto tree = parse_tree(ts, errors);
     if (!tree) {
       pool_.rollback(before);
       return reloco::unexpected<parse_error>(tree.error());
@@ -339,8 +401,8 @@ private:
   }
 
   // The leaves of an expression: a number, a variable or a call. "(" expression ")" never reaches here.
-  node_result parse_primary(token_stream &ts) noexcept {
-    constexpr token_kind kKinds[] = {token_kind::integer, token_kind::identifier};
+  node_result parse_primary(token_stream &ts, error_list &errors) noexcept {
+    static constexpr reloco::array<token_kind, 2> kKinds{token_kind::integer, token_kind::identifier};
     auto tok = microfmt::expect_one_of(ts, kKinds, "expected a number, variable or call");
     if (!tok) {
       return reloco::unexpected<parse_error>(tok.error());
@@ -357,7 +419,7 @@ private:
       return pool_.make(n.at, n);
     }
     if (ts.check(token_kind::punctuation, "(")) {
-      return parse_call(ts, tok.value());
+      return parse_call(ts, tok.value(), errors);
     }
     // find() never inserts, so a mistyped name does not grow the pool; an invalid id matches no variable.
     const microfmt::string_id wanted = strings_.find(tok.value().text);
@@ -373,16 +435,23 @@ private:
 
   // NAME "(" [expression {"," expression}] ")": parse_list_recovering handles the brackets, the commas
   // and skipping a bad argument.
-  node_result parse_call(token_stream &ts, const token &name) noexcept {
-    microfmt::depth_guard guard{depth_, kMaxDepth};
-    if (!guard) {
+  node_result parse_call(token_stream &ts, const token &name, error_list &errors) noexcept {
+    if (depth_ >= kMaxDepth) {
       return reloco::unexpected<parse_error>(ts.error_here("nesting too deep"));
     }
+    ++depth_;
+    node_result made = call_body(ts, name, errors);
+    --depth_;
+    return made;
+  }
+
+  node_result call_body(token_stream &ts, const token &name, error_list &errors) noexcept {
     node call;
     call.kind = node_kind::call;
     call.at = name;
-    auto item = [this, &call](token_stream &s) -> status {
-      auto arg = parse_tree(s);
+    // The list lends the error list to each argument, for the calls nested in it.
+    auto item = [this, &call](token_stream &s, error_list &item_errors) -> status {
+      auto arg = parse_tree(s, item_errors);
       if (!arg) {
         return reloco::unexpected<parse_error>(arg.error());
       }
@@ -393,8 +462,8 @@ private:
       return {};
     };
     const microfmt::list_options options{"(", ")", ",", false};
-    // Each bad argument is recorded in errors_ and skipped, so `max(1, +, *)` reports both mistakes.
-    auto failed = microfmt::parse_list_recovering(ts, options, errors_, kParens, item);
+    // Each bad argument is recorded in errors and skipped, so `max(1, +, *)` reports both mistakes.
+    const auto failed = microfmt::parse_list_recovering(ts, options, errors, kParens, item);
     if (!failed) {
       return reloco::unexpected<parse_error>(failed.error());
     }
@@ -415,8 +484,8 @@ private:
     return pool_.make(name, call);
   }
 
-  // Walks the tree. The pool is not changed while this runs, so the borrowed node stays valid.
-  value_result evaluate(node_id<node> id) noexcept {
+  // Walks the tree. Only reads (Rust's `&self`), so the borrowed node stays valid through the recursion.
+  value_result evaluate(node_id<node> id) const noexcept {
     const node &n = pool_.get(id);
     switch (n.kind) {
     case node_kind::number:
@@ -523,19 +592,6 @@ private:
     (void)operators_.set_ternary(microfmt::ternary_op{});
   }
 
-  // "=" and ":" are not operators of the table but `let` and `?:` need the lexer to emit them as `op`.
-  [[nodiscard]] microfmt::span<const string_view> operator_spellings() noexcept {
-    extra_spellings_.clear();
-    (void)extra_spellings_.try_push_back("=");
-    (void)extra_spellings_.try_push_back("?");
-    (void)extra_spellings_.try_push_back(":");
-    const auto declared = operators_.spellings();
-    for (size_t i = 0; i < declared.size(); ++i) {
-      (void)extra_spellings_.try_push_back(declared[i]);
-    }
-    return microfmt::detail::view_of<string_view>(extra_spellings_);
-  }
-
   function_id function_of(string_view spelling) const noexcept {
     const microfmt::string_id wanted = operator_names_.find(spelling);
     for (size_t i = 0; i < user_operator_count_; ++i) {
@@ -565,25 +621,88 @@ private:
     return {};
   }
 
+  // The operator lists of one expression, copied out of the table's views: they borrow the table's spellings,
+  // not the table, so the expression's actions may change the machine (the pool) while they are read.
+  struct RELOCO_OWNER grammar_lists {
+    reloco::sso_vector<microfmt::binary_op, kMaxOperators> binary;
+    reloco::sso_vector<microfmt::prefix_op, kMaxOperators> prefix;
+    reloco::sso_vector<microfmt::postfix_op, kMaxOperators> postfix;
+    reloco::sso_vector<microfmt::mixfix_op, kMaxOperators> mixfix;
+    reloco::optional<microfmt::ternary_op> ternary;
+
+    [[nodiscard]] bool copy(const microfmt::operator_views<kMaxOperators> &views) noexcept {
+      const microfmt::expression_grammar g = views.grammar();
+      ternary = g.ternary;
+      return binary.try_append(g.binary).has_value() && prefix.try_append(g.prefix).has_value() &&
+             postfix.try_append(g.postfix).has_value() && mixfix.try_append(g.mixfix).has_value();
+    }
+    [[nodiscard]] microfmt::expression_grammar grammar() const & noexcept RELOCO_LIFETIMEBOUND {
+      microfmt::expression_grammar g{};
+      g.binary = microfmt::detail::view_of<microfmt::binary_op>(binary);
+      g.prefix = microfmt::detail::view_of<microfmt::prefix_op>(prefix);
+      g.postfix = microfmt::detail::view_of<microfmt::postfix_op>(postfix);
+      g.mixfix = microfmt::detail::view_of<microfmt::mixfix_op>(mixfix);
+      g.ternary = ternary;
+      return g;
+    }
+    microfmt::expression_grammar grammar() const && = delete;
+  };
+
   struct user_operator {
     microfmt::string_id name{};
     function_id function{function_id::max};
   };
 
   string_view source_;
-  microfmt::lexer_rules rules_{};
   microfmt::operator_table<kMaxOperators> operators_{kMaxOperators};
   microfmt::string_pool<64> operator_names_{256, kMaxUserOperators};
   reloco::array<user_operator, kMaxUserOperators> user_operators_{};
   size_t user_operator_count_{0};
-  reloco::sso_vector<string_view, kMaxOperators + 4> extra_spellings_{};
   reloco::array<variable, kMaxVariables> variables_{};
   size_t variable_count_{0};
   size_t depth_{0};
-  microfmt::error_list<16> errors_{};
   microfmt::node_pool<node, 32> pool_{kMaxNodes};
   microfmt::string_pool<256> strings_{1024, kMaxVariables};
   microfmt::buffer_sink<1024> out_{};
+};
+
+/**
+ * @brief Runs a program: parses, evaluates, collects every error and the `print` output.
+ *
+ * Borrows `source` (error positions point into it) and `lists`, where the lexer's operator spellings are kept
+ * (a fixity declaration adds a list), so both must outlive the interpreter (Rust: `Interpreter<'a>` holding
+ * `&'a Arena`): the errors refer to tokens lexed with those spellings. Variable names are interned in a
+ * `string_pool`, so they do not depend on the source buffer.
+ */
+class RELOCO_OWNER interpreter {
+public:
+  interpreter(string_view source RELOCO_LIFETIMEBOUND, const spelling_arena &lists RELOCO_LIFETIMEBOUND) noexcept
+      : source_{source}, lists_{lists}, machine_{source} {}
+
+  /** @return Number of statements that ran without error. */
+  [[nodiscard]] size_t run() noexcept {
+    const spelling_arena &lists = lists_;
+    const auto rules = machine_.rules(lists);
+    if (!rules) {
+      errors_.add(parse_error{"out of memory", token{}});
+      return 0;
+    }
+    token_stream ts{source_, *rules};
+    auto statement = [&m = machine_, &lists](token_stream &s, error_list &errors) -> status {
+      return m.parse_statement(s, errors, lists);
+    };
+    return microfmt::parse_statements(ts, kStatementEnd, kBraces, errors_, statement);
+  }
+
+  [[nodiscard]] string_view output() const noexcept RELOCO_LIFETIMEBOUND { return machine_.output(); }
+  [[nodiscard]] const error_list &errors() const noexcept RELOCO_LIFETIMEBOUND { return errors_; }
+  [[nodiscard]] string_view source() const noexcept { return source_; }
+
+private:
+  string_view source_;
+  const spelling_arena &lists_;
+  machine machine_;
+  error_list errors_{};
 };
 
 } // namespace mini_lang

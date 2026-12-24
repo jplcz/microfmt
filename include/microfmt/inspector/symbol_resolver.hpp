@@ -274,8 +274,8 @@ public:
 
 private:
   template <typename Tag>
-  static bool resolve_entry(const void *context, uintptr_t address, span<char> scratch,
-                            raw_resolved_symbol &result) noexcept {
+  static bool resolve_entry(const void *context RELOCO_LIFETIME_CAPTURE_BY(result), uintptr_t address,
+                            span<char> scratch, raw_resolved_symbol &result) noexcept {
     using context_type = typename symbol_resolver_traits<Tag>::context_type;
     if constexpr (std::is_void_v<context_type>) {
       return symbol_resolver_traits<Tag>::resolve(address, scratch, result);

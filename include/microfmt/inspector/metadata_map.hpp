@@ -125,7 +125,8 @@ private:
 
   // The one place the erased state is read back: next_thunk<State, Next> is installed only by of<Next>(state),
   // next to a pointer to that State.
-  template <typename State, auto Next> static bool next_thunk(void *state, Item &out) noexcept {
+  template <typename State, auto Next>
+  static bool next_thunk(void *state RELOCO_LIFETIME_CAPTURE_BY(out), Item &out) noexcept {
     RELOCO_UNSAFE("of<Next> installs next_thunk<State, Next> only next to a pointer to a State it borrowed") {
       return Next(*static_cast<State *>(state), out);
     }

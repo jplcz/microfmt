@@ -16,22 +16,25 @@ using mini_lang::interpreter;
 } // namespace
 
 TEST(MiniLang, EvaluatesExpressionsVariablesCallsAndTernary) {
+  const mini_lang::spelling_arena lists;
   interpreter interp{
       "let x = 2 + 3 * 4; let y = x > 10 ? x : 0; print(max(x, y, 7)); print(min(4, 2)); print(abs(-9));\n"
-      "let z; print(z); print(-(1 + 2) * 3); print(7 / 2 < 4 ? 1 : 2);"};
+      "let z; print(z); print(-(1 + 2) * 3); print(7 / 2 < 4 ? 1 : 2);", lists};
   EXPECT_EQ(interp.run(), 9u);
   EXPECT_TRUE(interp.errors().empty());
   EXPECT_EQ(interp.output(), "14\n2\n9\n0\n-9\n1\n");
 }
 
 TEST(MiniLang, BlocksRunAndShareVariables) {
-  interpreter interp{"let a = 1; { let b = a + 1; { print(b); } } print(a);"};
+  const mini_lang::spelling_arena lists;
+  interpreter interp{"let a = 1; { let b = a + 1; { print(b); } } print(a);", lists};
   EXPECT_EQ(interp.run(), 3u);
   EXPECT_EQ(interp.output(), "2\n1\n");
 }
 
 TEST(MiniLang, EachBrokenStatementIsReportedOnceAndLaterOnesStillRun) {
-  interpreter interp{"let a = 1;\nlet b = 1 +;\nprint(a;\nprint(a + 1);\n"};
+  const mini_lang::spelling_arena lists;
+  interpreter interp{"let a = 1;\nlet b = 1 +;\nprint(a;\nprint(a + 1);\n", lists};
   EXPECT_EQ(interp.run(), 2u);
   EXPECT_EQ(interp.output(), "2\n");
   const auto errors = interp.errors().errors();
@@ -43,7 +46,8 @@ TEST(MiniLang, EachBrokenStatementIsReportedOnceAndLaterOnesStillRun) {
 }
 
 TEST(MiniLang, ErrorInsideABlockStaysInsideAndSiblingsParse) {
-  interpreter interp{"{ let c = nope; print(1); }\nprint(2);"};
+  const mini_lang::spelling_arena lists;
+  interpreter interp{"{ let c = nope; print(1); }\nprint(2);", lists};
   EXPECT_EQ(interp.run(), 2u); // the block rule itself succeeds, plus the final print
   EXPECT_EQ(interp.output(), "1\n2\n");
   ASSERT_EQ(interp.errors().total(), 1u);
@@ -53,7 +57,8 @@ TEST(MiniLang, ErrorInsideABlockStaysInsideAndSiblingsParse) {
 }
 
 TEST(MiniLang, UnclosedBlockHasANotePointingAtTheOpener) {
-  interpreter interp{"print(1);\n{ let d = 1;\n"};
+  const mini_lang::spelling_arena lists;
+  interpreter interp{"print(1);\n{ let d = 1;\n", lists};
   (void)interp.run();
   const auto errors = interp.errors().errors();
   ASSERT_EQ(errors.size(), 2u);
@@ -66,7 +71,8 @@ TEST(MiniLang, UnclosedBlockHasANotePointingAtTheOpener) {
 
 TEST(MiniLang, SemanticErrorsAreReportedAtTheRightToken) {
   const auto first_error = [](string_view program) {
-    interpreter interp{program};
+    const mini_lang::spelling_arena lists;
+    interpreter interp{program, lists};
     (void)interp.run();
     const auto errors = interp.errors().errors();
     return errors.empty() ? string_view{} : errors[0].message;
@@ -86,7 +92,8 @@ TEST(MiniLang, ResourceLimitsReportErrorsInsteadOfOverflowing) {
   string_view too_many =
       "let a=1;let b=1;let c=1;let d=1;let e=1;let f=1;let g=1;let h=1;let i=1;let j=1;let k=1;let l=1;let m=1;"
       "let n=1;let o=1;let p=1;let q=1;";
-  interpreter vars{too_many};
+  const mini_lang::spelling_arena vars_lists;
+  interpreter vars{too_many, vars_lists};
   EXPECT_EQ(vars.run(), 16u);
   const auto var_errors = vars.errors().errors();
   ASSERT_EQ(var_errors.size(), 1u);
@@ -94,23 +101,28 @@ TEST(MiniLang, ResourceLimitsReportErrorsInsteadOfOverflowing) {
 
   // 40 nested blocks exceed the nesting limit (32) without recursing further.
   string_view deep = "{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{ print(1); }}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}";
-  interpreter nested{deep};
+  const mini_lang::spelling_arena nested_lists;
+  interpreter nested{deep, nested_lists};
   (void)nested.run();
   EXPECT_FALSE(nested.errors().empty());
 
   // Arithmetic wraps rather than overflowing (signed overflow would be undefined behaviour).
-  interpreter wrap{"print(9223372036854775807 + 1); print(-9223372036854775807 - 1 / -1);"};
+  const mini_lang::spelling_arena wrap_lists;
+  interpreter wrap{"print(9223372036854775807 + 1); print(-9223372036854775807 - 1 / -1);", wrap_lists};
   (void)wrap.run();
   EXPECT_EQ(wrap.output().substr(0, 21), "-9223372036854775808\n");
 }
 
 TEST(MiniLang, IfThenElseIsAnExpressionThatNestsAndReportsMissingKeywords) {
+  const mini_lang::spelling_arena ok_lists;
   interpreter ok{
-      "let a = 3; print(if a > 2 then a * 10 else 0); print(1 + if a < 2 then 1 else if a > 2 then 5 else 6);"};
+      "let a = 3; print(if a > 2 then a * 10 else 0); print(1 + if a < 2 then 1 else if a > 2 then 5 else 6);", ok_lists};
   EXPECT_EQ(ok.run(), 3u);
   EXPECT_EQ(ok.output(), "30\n6\n");
 
-  interpreter bad{"print(if 1 then 2);\nprint(if 1 2 else 3);\nprint(7);"};
+  const mini_lang::spelling_arena bad_lists;
+
+  interpreter bad{"print(if 1 then 2);\nprint(if 1 2 else 3);\nprint(7);", bad_lists};
   EXPECT_EQ(bad.run(), 1u);
   EXPECT_EQ(bad.output(), "7\n");
   const auto errors = bad.errors().errors();
@@ -120,7 +132,8 @@ TEST(MiniLang, IfThenElseIsAnExpressionThatNestsAndReportsMissingKeywords) {
 }
 
 TEST(MiniLang, EveryBadCallArgumentIsReportedAlongsideASummary) {
-  interpreter interp{"print(max(1, , nope, 4));\nprint(2);"};
+  const mini_lang::spelling_arena lists;
+  interpreter interp{"print(max(1, , nope, 4));\nprint(2);", lists};
   EXPECT_EQ(interp.run(), 1u);
   EXPECT_EQ(interp.output(), "2\n");
   const auto errors = interp.errors().errors();
@@ -133,12 +146,15 @@ TEST(MiniLang, EveryBadCallArgumentIsReportedAlongsideASummary) {
 }
 
 TEST(MiniLang, OnlyTheChosenBranchRunsAndDivisionByZeroPointsAtTheDivisor) {
-  interpreter lazy{"print(1 ? 5 : 1 / 0); print(if 0 then 1 / 0 else 6);"};
+  const mini_lang::spelling_arena lazy_lists;
+  interpreter lazy{"print(1 ? 5 : 1 / 0); print(if 0 then 1 / 0 else 6);", lazy_lists};
   EXPECT_EQ(lazy.run(), 2u);
   EXPECT_TRUE(lazy.errors().empty());
   EXPECT_EQ(lazy.output(), "5\n6\n");
 
-  interpreter bad{"print(8 / (3 - 3));"};
+  const mini_lang::spelling_arena bad_lists;
+
+  interpreter bad{"print(8 / (3 - 3));", bad_lists};
   (void)bad.run();
   const auto errors = bad.errors().errors();
   ASSERT_EQ(errors.size(), 1u);
@@ -152,7 +168,8 @@ TEST(MiniLang, ATooLargeExpressionFailsAndTheNodesAreReusedByLaterStatements) {
     program += "+1";
   }
   program += ");\nprint(1+1);";
-  interpreter interp{program};
+  const mini_lang::spelling_arena lists;
+  interpreter interp{program, lists};
   EXPECT_EQ(interp.run(), 1u); // the second statement runs: the first one's nodes were given back
   EXPECT_EQ(interp.output(), "2\n");
   const auto errors = interp.errors().errors();
@@ -200,25 +217,31 @@ TEST(OperatorTable, SpellingsAndKeywordsFeedTheLexer) {
   ASSERT_TRUE(table.add_binary("<=", uint8_t{5}));
   ASSERT_TRUE(table.add_binary("div", uint8_t{20}));
   ASSERT_TRUE(table.add_prefix("(", uint8_t{30})); // punctuation is never an operator spelling
-  EXPECT_EQ(table.spellings().size(), 2u);
-  EXPECT_TRUE(table.keywords().contains("div"));
+  const auto views = table.views();
+  ASSERT_TRUE(views);
+  EXPECT_EQ(views->spellings().size(), 2u);
+  EXPECT_TRUE(views->keywords().contains("div"));
 }
 
 TEST(MiniLang, FixityDeclarationsAddOperatorsAtRunTime) {
-  interpreter interp{"infixl 5 \"<>\" = max; print(1 + 2 <> 2 * 5); infixr 1 \"~\" = min; print(9 ~ 4 + 1);"};
+  const mini_lang::spelling_arena lists;
+  interpreter interp{"infixl 5 \"<>\" = max; print(1 + 2 <> 2 * 5); infixr 1 \"~\" = min; print(9 ~ 4 + 1);", lists};
   EXPECT_EQ(interp.run(), 4u);
   EXPECT_TRUE(interp.errors().empty());
   EXPECT_EQ(interp.output(), "10\n5\n");
 }
 
 TEST(MiniLang, NonAssociativeOperatorRejectsChainingAndBadDeclarationsAreReported) {
-  interpreter chained{"infix 9 \"<>\" = max; print(1 <> 2);\nprint(1 <> 2 <> 3);"};
+  const mini_lang::spelling_arena chained_lists;
+  interpreter chained{"infix 9 \"<>\" = max; print(1 <> 2);\nprint(1 <> 2 <> 3);", chained_lists};
   EXPECT_EQ(chained.run(), 2u);
   const auto chained_errors = chained.errors().errors();
   ASSERT_EQ(chained_errors.size(), 1u);
   EXPECT_EQ(chained_errors[0].message, "operator is not associative");
 
-  interpreter bad{"infixl 300 \"<>\" = max; infixl 5 \"+\" = max; infixl 5 \"<>\" = sum;"};
+  const mini_lang::spelling_arena bad_lists;
+
+  interpreter bad{"infixl 300 \"<>\" = max; infixl 5 \"+\" = max; infixl 5 \"<>\" = sum;", bad_lists};
   EXPECT_EQ(bad.run(), 0u);
   EXPECT_EQ(bad.errors().errors().size(), 3u);
 }

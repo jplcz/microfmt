@@ -12,7 +12,8 @@
 namespace {
 
 void run(microfmt::string_view title, microfmt::string_view program, microfmt::buffer_sink<2048> &out) {
-  mini_lang::interpreter interp{program};
+  const mini_lang::spelling_arena lists;
+  mini_lang::interpreter interp{program, lists};
   const size_t ok = interp.run();
   microfmt::format_to(out.as_sink(), "== {} ==\n{}", title, interp.output());
   microfmt::format_to(out.as_sink(), "{} statements ok, {} errors\n", ok, interp.errors().total());

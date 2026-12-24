@@ -117,20 +117,20 @@ public:
   }
 
   // Key-Value primitives
-  object_writer &key(microfmt::string_view k) & noexcept {
+  object_writer &key(microfmt::string_view k) & noexcept RELOCO_LIFETIMEBOUND {
     prefix();
     write_escaped_string(out_, k);
     out_.put(':');
     return *this;
   }
 
-  object_writer &kv(microfmt::string_view k, microfmt::string_view val) & noexcept {
+  object_writer &kv(microfmt::string_view k, microfmt::string_view val) & noexcept RELOCO_LIFETIMEBOUND {
     key(k);
     write_escaped_string(out_, val);
     return *this;
   }
 
-  object_writer &kv(microfmt::string_view k, const char *val) & noexcept {
+  object_writer &kv(microfmt::string_view k, const char *val) & noexcept RELOCO_LIFETIMEBOUND {
     key(k);
     if (val == nullptr) {
       out_.write("null");
@@ -153,13 +153,13 @@ public:
                 int>::type = 0>
   object_writer &kv(microfmt::string_view, T) = delete;
 
-  object_writer &kv(microfmt::string_view k, bool val) & noexcept {
+  object_writer &kv(microfmt::string_view k, bool val) & noexcept RELOCO_LIFETIMEBOUND {
     key(k);
     out_.write(val ? "true" : "false");
     return *this;
   }
 
-  object_writer &kv(microfmt::string_view k, std::nullptr_t) & noexcept {
+  object_writer &kv(microfmt::string_view k, std::nullptr_t) & noexcept RELOCO_LIFETIMEBOUND {
     key(k);
     out_.write("null");
     return *this;
@@ -167,7 +167,7 @@ public:
 
   template <typename T,
             typename std::enable_if<std::is_integral<T>::value && !std::is_same<T, bool>::value, int>::type = 0>
-  object_writer &kv(microfmt::string_view k, T val) & noexcept {
+  object_writer &kv(microfmt::string_view k, T val) & noexcept RELOCO_LIFETIMEBOUND {
     key(k);
     detail::write_integer(out_, val);
     return *this;
@@ -224,13 +224,13 @@ public:
     other.closed_ = true;
   }
 
-  array_writer &val(microfmt::string_view v) & noexcept {
+  array_writer &val(microfmt::string_view v) & noexcept RELOCO_LIFETIMEBOUND {
     prefix();
     write_escaped_string(out_, v);
     return *this;
   }
 
-  array_writer &val(const char *v) & noexcept {
+  array_writer &val(const char *v) & noexcept RELOCO_LIFETIMEBOUND {
     prefix();
     if (v == nullptr) {
       out_.write("null");
@@ -253,13 +253,13 @@ public:
                 int>::type = 0>
   array_writer &val(T) = delete;
 
-  array_writer &val(bool v) & noexcept {
+  array_writer &val(bool v) & noexcept RELOCO_LIFETIMEBOUND {
     prefix();
     out_.write(v ? "true" : "false");
     return *this;
   }
 
-  array_writer &val(std::nullptr_t) & noexcept {
+  array_writer &val(std::nullptr_t) & noexcept RELOCO_LIFETIMEBOUND {
     prefix();
     out_.write("null");
     return *this;
@@ -267,7 +267,7 @@ public:
 
   template <typename T,
             typename std::enable_if<std::is_integral<T>::value && !std::is_same<T, bool>::value, int>::type = 0>
-  array_writer &val(T v) & noexcept {
+  array_writer &val(T v) & noexcept RELOCO_LIFETIMEBOUND {
     prefix();
     detail::write_integer(out_, v);
     return *this;

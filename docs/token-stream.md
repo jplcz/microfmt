@@ -297,19 +297,21 @@ auto product = table.add_level().value();                // add_level() binds ti
 auto between = table.add_level_above(sum).value();       // inserted later, between + and *
 (void)table.add_binary("<+>", between);
 
+const auto views = table.views().value();              // the tables built from the declarations; they borrow table
 microfmt::lexer_rules rules;
-rules.operators = table.spellings();                     // the lexer must emit every spelling as an `op` token
-rules.keywords = table.keywords();                       // word-like operators such as `div` stay keywords
+rules.operators = views.spellings();                     // the lexer must emit every spelling as an `op` token
+rules.keywords = views.keywords();                       // word-like operators such as `div` stay keywords
 microfmt::token_stream ts{text, rules};
-auto value = microfmt::parse_expression<int64_t>(ts, table.grammar(), actions);
+auto value = microfmt::parse_expression<int64_t>(ts, views.grammar(), actions);
 ```
 
 Notes:
 
 * Every declaration returns an `expected<void, string_view>`; the message is static (`duplicate operator`,
   `empty operator`, `bad precedence`, `operator table full`) and a failed declaration leaves the table unchanged.
-* `grammar()`, `spellings()` and `keywords()` are invalidated by the next declaration: declare between parses,
-  never from inside one. After declaring, call `ts.set_rules(rules)` so the lookahead is re-tokenized.
+* `views()` builds `grammar()`, `spellings()` and `keywords()` for the declarations as they are. The views borrow
+  the table, so declare while no views are alive (between parses), then build them again; it fails only when memory
+  runs out. After declaring, call `ts.set_rules(rules)` so the lookahead is re-tokenized.
 * `add_binary("+", uint8_t{10})` creates or reuses a numeric level, for tables that really are fixed.
 * `set_punctuation` changes which single bytes are punctuation; those can never be operator spellings.
 * `examples/operator_table_demo.cpp` shows a late insertion changing how an expression groups, and

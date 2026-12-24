@@ -41,30 +41,29 @@ reloco::expected<void, microfmt::parse_error> setting(microfmt::token_stream &ts
   return {};
 }
 
-// A block rule needs the shared error list, so it is a small function object. Errors inside the
-// body are recorded there and recovery stays inside the block: parse_statements_until stops at the
-// matching '}', so the outer loop never resumes in the middle of the block.
+// A block rule records the errors of its body in the statement loop's error list, which the loop lends it for
+// each statement (parse_statements passes it to a statement that takes it). Recovery stays inside the block:
+// parse_statements_until stops at the matching '}', so the outer loop never resumes in the middle of the block.
 // block := identifier '{' setting* '}'
-struct block_rule {
-  microfmt::error_list<8> &errors;
-
-  reloco::expected<void, microfmt::parse_error> operator()(microfmt::token_stream &ts) const {
-    if (auto name = ts.expect(token_kind::identifier, "expected a block name"); !name) {
-      return reloco::unexpected<microfmt::parse_error>(name.error());
-    }
-    auto open = ts.expect(token_kind::punctuation, "{", "expected '{'");
-    if (!open) {
-      return reloco::unexpected<microfmt::parse_error>(open.error());
-    }
-    (void)microfmt::parse_statements_until(ts, token_kind::punctuation, "}", kStatementEnd, kBraces, errors, setting);
-    if (auto close = ts.expect(token_kind::punctuation, "}", "expected '}'"); !close) {
-      // The missing '}' is only noticed at the end; the note points back at the '{' that needs it.
-      return reloco::unexpected<microfmt::parse_error>(
-          microfmt::with_note(close.error(), "block opened here", open.value()));
-    }
-    return {};
+reloco::expected<void, microfmt::parse_error> block(microfmt::token_stream &ts, microfmt::error_list<8> &errors) {
+  if (auto name = ts.expect(token_kind::identifier, "expected a block name"); !name) {
+    return reloco::unexpected<microfmt::parse_error>(name.error());
   }
-};
+  auto open = ts.expect(token_kind::punctuation, "{", "expected '{'");
+  if (!open) {
+    return reloco::unexpected<microfmt::parse_error>(open.error());
+  }
+  // A closure, not the function itself: the analyzer sees its body, so the errors it returns borrow the source text,
+  // not the stream (a call through a function reference is opaque, as a Rust `fn` pointer needs its signature).
+  (void)microfmt::parse_statements_until(ts, token_kind::punctuation, "}", kStatementEnd, kBraces, errors,
+                                         [](microfmt::token_stream &s) { return setting(s); });
+  if (auto close = ts.expect(token_kind::punctuation, "}", "expected '}'"); !close) {
+    // The missing '}' is only noticed at the end; the note points back at the '{' that needs it.
+    return reloco::unexpected<microfmt::parse_error>(
+        microfmt::with_note(close.error(), "block opened here", open.value()));
+  }
+  return {};
+}
 
 } // namespace
 
@@ -79,12 +78,14 @@ int main() {
 
   // Room for 8 errors; any more are only counted (overflowed() reports that).
   microfmt::error_list<8> errors;
-  const block_rule block{errors};
 
   // statement := setting | block. Setting goes first: when both fail at the same token the
   // earlier alternative's message wins, and "expected '='" is the better hint for `retries 3;`.
-  auto statement = [&block](microfmt::token_stream &s) -> reloco::expected<void, microfmt::parse_error> {
-    return microfmt::parse_choice(s, setting, block);
+  auto statement = [](microfmt::token_stream &s,
+                      microfmt::error_list<8> &list) -> reloco::expected<void, microfmt::parse_error> {
+    return microfmt::parse_choice(
+        s, [](microfmt::token_stream &t) { return setting(t); },
+        [&list](microfmt::token_stream &t) { return block(t, list); });
   };
   const size_t good = microfmt::parse_statements(ts, kStatementEnd, kBraces, errors, statement);
 

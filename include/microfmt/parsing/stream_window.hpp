@@ -137,7 +137,9 @@ public:
   stream_window(const stream_window &) = delete;
   stream_window &operator=(const stream_window &) = delete;
 
-  [[nodiscard]] window_ref ref() & noexcept RELOCO_LIFETIMEBOUND { return window_ref(state_); }
+  /** A shared handle: the state behind it changes only through cells (Rust's `&self`). */
+  [[nodiscard]] window_ref ref() const & noexcept RELOCO_LIFETIMEBOUND { return window_ref(state_); }
+  window_ref ref() const && = delete;
 
 private:
   reloco::array<char, N> buffer_{};

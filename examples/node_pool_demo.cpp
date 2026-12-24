@@ -45,7 +45,7 @@ constexpr reloco::array<microfmt::binary_op, 2> kBinary{
 struct tree_actions {
   pool_type &pool;
 
-  tree_result primary(token_stream &s) const {
+  tree_result primary(token_stream &s) {
     auto number = s.expect(token_kind::integer, "expected a number");
     if (!number) {
       return reloco::unexpected<parse_error>(number.error());
@@ -54,7 +54,7 @@ struct tree_actions {
                      node{microfmt::parse<int64_t>(number.value().text).value(), 0, number.value(), {}, {}});
   }
 
-  tree_result make_binary(const microfmt::binary_op &op, handle l, handle r) const {
+  tree_result make_binary(const microfmt::binary_op &op, handle l, handle r) {
     const microfmt::token at = pool.get(l).at;
     return pool.make(at, node{0, op.text[0], at, l, r});
   }

@@ -55,13 +55,59 @@ struct level {
   friend constexpr bool operator!=(level a, level b) noexcept { return a.id != b.id; }
 };
 
+template <size_t N> class operator_table;
+
+/**
+ * @brief What `operator_table::views()` builds: the tables `parse_expression` and the lexer take, for the
+ * declarations as they were. They own their lists and borrow the table's spellings (Rust: `OperatorViews<'t>`
+ * holding `Vec`s; `views()` is lifetimebound), so the table cannot change while they live; build them again after
+ * declaring more operators.
+ */
+template <size_t N> class RELOCO_OWNER operator_views {
+public:
+  /** The tables for `parse_expression(ts, grammar, actions)`, borrowed from these views. */
+  [[nodiscard]] expression_grammar grammar() const & noexcept RELOCO_LIFETIMEBOUND {
+    expression_grammar g{};
+    g.binary = detail::view_of<binary_op>(binary_);
+    g.prefix = detail::view_of<prefix_op>(prefix_);
+    g.postfix = detail::view_of<postfix_op>(postfix_);
+    g.mixfix = detail::view_of<mixfix_op>(mixfix_);
+    g.ternary = ternary_;
+    return g;
+  }
+  expression_grammar grammar() const && = delete;
+
+  /** Symbol-like spellings (`+`, `<=`, `+++`) for `lexer_rules::operators`. */
+  [[nodiscard]] span<const microfmt::string_view> spellings() const & noexcept RELOCO_LIFETIMEBOUND {
+    return detail::view_of<microfmt::string_view>(spellings_);
+  }
+  span<const microfmt::string_view> spellings() const && = delete;
+
+  /** Word-like spellings (`div`, `and`, `if`) for `lexer_rules::keywords`, sorted as the lexer requires. */
+  [[nodiscard]] sorted_words keywords() const & noexcept RELOCO_LIFETIMEBOUND {
+    return sorted_words::from_sorted(detail::view_of<microfmt::string_view>(keywords_));
+  }
+  sorted_words keywords() const && = delete;
+
+private:
+  friend class operator_table<N>;
+  operator_views() noexcept = default;
+
+  reloco::sso_vector<binary_op, N> binary_;
+  reloco::sso_vector<prefix_op, N> prefix_;
+  reloco::sso_vector<postfix_op, N> postfix_;
+  reloco::sso_vector<mixfix_op, N> mixfix_;
+  reloco::sso_vector<microfmt::string_view, N> spellings_;
+  reloco::sso_vector<microfmt::string_view, N> keywords_;
+  reloco::optional<ternary_op> ternary_{};
+};
+
 /**
  * @brief Fixed-capacity owner of operator declarations, with levels instead of raw precedence numbers.
  *
  * `N` declarations live inside the table; more spill to the heap up to `max_operators`, which bounds hostile
- * input. Every declaration returns a static error message instead of failing silently. The views handed out by
- * `grammar()`, `spellings()` and `keywords()` are rebuilt by each successful declaration and stay valid until
- * the next one: declare operators between `parse_expression` calls, never from inside one.
+ * input. Every declaration returns a static error message instead of failing silently. `views()` builds what the
+ * parser and the lexer take; those views borrow the table, so operators are declared between uses of them.
  */
 template <size_t N> class RELOCO_OWNER operator_table {
   static_assert(N > 0, "operator_table needs room for at least one operator");
@@ -167,14 +213,8 @@ public:
       arena_.truncate(mark);
       return reloco::unexpected<microfmt::string_view>("operator table full");
     }
-    const ternary_slot saved = ternary_;
     ternary_ = ternary_slot{true, *question, *colon, op.precedence};
-    if (!rebuild()) {
-      ternary_ = saved;
-      arena_.truncate(mark);
-      (void)rebuild(false);
-      return reloco::unexpected<microfmt::string_view>("operator table full");
-    }
+    ++generation_;
     return {};
   }
 
@@ -188,32 +228,65 @@ public:
       return reloco::unexpected<microfmt::string_view>("operator table full");
     }
     punctuation_.clear();
-    if (!punctuation_.try_append(reloco::span<const char>(bytes.data(), bytes.size())) || !rebuild()) {
+    if (!punctuation_.try_append(reloco::span<const char>(bytes.data(), bytes.size()))) {
       punctuation_.clear();
       (void)punctuation_.try_append(detail::view_of<char>(saved));
-      (void)rebuild(false);
       return reloco::unexpected<microfmt::string_view>("operator table full");
     }
+    ++generation_;
     return {};
   }
 
   // ---- views -------------------------------------------------------------------------------------------------
 
-  /** The tables for `parse_expression(ts, grammar, actions)`. */
-  [[nodiscard]] const expression_grammar &grammar() const & noexcept RELOCO_LIFETIMEBOUND { return grammar_; }
-  const expression_grammar &grammar() const && = delete;
-
-  /** Symbol-like spellings (`+`, `<=`, `+++`) for `lexer_rules::operators`. */
-  [[nodiscard]] span<const microfmt::string_view> spellings() const & noexcept RELOCO_LIFETIMEBOUND {
-    return detail::view_of<microfmt::string_view>(spellings_);
+  /**
+   * The parser's and the lexer's tables for the current declarations (see `operator_views`). They borrow the table
+   * (Rust's `&self`): declare between uses, and build them again afterwards. Fails only when memory runs out.
+   */
+  [[nodiscard]] result<operator_views<N>> views() const & noexcept RELOCO_LIFETIMEBOUND {
+    operator_views<N> v;
+    for (size_t i = 0; i < entries_.size(); ++i) {
+      const entry &e = entries_[i];
+      const microfmt::string_view text = spelling_of(e);
+      const size_t rank = position_of(level{e.level_id});
+      const auto precedence = static_cast<uint8_t>((kBase + rank * kStep) & 0xFFu);
+      bool ok = true;
+      switch (e.category) {
+      case op_category::binary:
+        ok = v.binary_.try_push_back(binary_op{text, precedence, e.associativity}).has_value();
+        break;
+      case op_category::prefix:
+        ok = v.prefix_.try_push_back(prefix_op{text, precedence}).has_value();
+        break;
+      case op_category::postfix:
+        ok = v.postfix_.try_push_back(postfix_op{text, precedence}).has_value();
+        break;
+      case op_category::mixfix:
+        ok = v.mixfix_.try_push_back(mixfix_op{text, precedence}).has_value();
+        break;
+      }
+      if (ok && is_word(text)) {
+        if (!has_word(text, detail::view_of<microfmt::string_view>(v.keywords_))) {
+          size_t at = 0;
+          while (at < v.keywords_.size() && v.keywords_[at] < text) {
+            ++at;
+          }
+          ok = v.keywords_.try_insert_at(at, text).has_value();
+        }
+      } else if (ok && !(text.size() == 1 && is_punctuation(text[0])) &&
+                 !has_word(text, detail::view_of<microfmt::string_view>(v.spellings_))) {
+        ok = v.spellings_.try_push_back(text).has_value();
+      }
+      if (!ok) {
+        return reloco::unexpected<microfmt::string_view>("out of memory");
+      }
+    }
+    if (ternary_.enabled) {
+      v.ternary_ = ternary_op{text_at(ternary_.question), text_at(ternary_.colon), ternary_.precedence};
+    }
+    return v;
   }
-  span<const microfmt::string_view> spellings() const && = delete;
-
-  /** Word-like spellings (`div`, `and`, `if`) for `lexer_rules::keywords`, sorted as the lexer requires. */
-  [[nodiscard]] sorted_words keywords() const & noexcept RELOCO_LIFETIMEBOUND {
-    return sorted_words::from_sorted(detail::view_of<microfmt::string_view>(keywords_));
-  }
-  sorted_words keywords() const && = delete;
+  result<operator_views<N>> views() const && = delete;
 
   /** Number of declared operators (an operator declared in two categories counts twice). */
   [[nodiscard]] size_t size() const noexcept { return entries_.size(); }
@@ -228,7 +301,7 @@ public:
     levels_.clear();
     order_.clear();
     ternary_ = ternary_slot{};
-    (void)rebuild();
+    ++generation_;
   }
 
 private:
@@ -324,12 +397,7 @@ private:
       levels_.truncate(levels_.size() - 1);
       return reloco::unexpected<microfmt::string_view>("operator table full");
     }
-    if (!rebuild()) {
-      (void)order_.try_erase_at(at);
-      levels_.truncate(levels_.size() - 1);
-      (void)rebuild(false);
-      return reloco::unexpected<microfmt::string_view>("operator table full");
-    }
+    ++generation_;
     return level{id};
   }
 
@@ -399,12 +467,7 @@ private:
       arena_.truncate(mark);
       return reloco::unexpected<microfmt::string_view>("operator table full");
     }
-    if (!rebuild()) {
-      entries_.truncate(entries_.size() - 1);
-      arena_.truncate(mark);
-      (void)rebuild(false);
-      return reloco::unexpected<microfmt::string_view>("operator table full");
-    }
+    ++generation_;
     return {};
   }
 
@@ -427,65 +490,6 @@ private:
     return false;
   }
 
-  // Recomputes every view from the declarations. False when memory ran out (the views are then unusable until a
-  // later rebuild succeeds; callers roll the declaration back and rebuild again).
-  [[nodiscard]] bool rebuild(bool count_generation = true) noexcept {
-    binary_.clear();
-    prefix_.clear();
-    postfix_.clear();
-    mixfix_.clear();
-    spellings_.clear();
-    keywords_.clear();
-    bool ok = true;
-    for (size_t i = 0; i < entries_.size() && ok; ++i) {
-      const entry &e = entries_[i];
-      const microfmt::string_view text = spelling_of(e);
-      const size_t rank = position_of(level{e.level_id});
-      const auto precedence = static_cast<uint8_t>((kBase + rank * kStep) & 0xFFu);
-      switch (e.category) {
-      case op_category::binary:
-        ok = binary_.try_push_back(binary_op{text, precedence, e.associativity}).has_value();
-        break;
-      case op_category::prefix:
-        ok = prefix_.try_push_back(prefix_op{text, precedence}).has_value();
-        break;
-      case op_category::postfix:
-        ok = postfix_.try_push_back(postfix_op{text, precedence}).has_value();
-        break;
-      case op_category::mixfix:
-        ok = mixfix_.try_push_back(mixfix_op{text, precedence}).has_value();
-        break;
-      }
-      if (!ok) {
-        break;
-      }
-      if (is_word(text)) {
-        if (!has_word(text, detail::view_of<microfmt::string_view>(keywords_))) {
-          size_t at = 0;
-          while (at < keywords_.size() && keywords_[at] < text) {
-            ++at;
-          }
-          ok = keywords_.try_insert_at(at, text).has_value();
-        }
-      } else if (!(text.size() == 1 && is_punctuation(text[0])) &&
-                 !has_word(text, detail::view_of<microfmt::string_view>(spellings_))) {
-        ok = spellings_.try_push_back(text).has_value();
-      }
-    }
-    grammar_.binary = detail::view_of<binary_op>(binary_);
-    grammar_.prefix = detail::view_of<prefix_op>(prefix_);
-    grammar_.postfix = detail::view_of<postfix_op>(postfix_);
-    grammar_.mixfix = detail::view_of<mixfix_op>(mixfix_);
-    if (ternary_.enabled) {
-      grammar_.ternary = ternary_op{text_at(ternary_.question), text_at(ternary_.colon), ternary_.precedence};
-    } else {
-      grammar_.ternary = reloco::optional<ternary_op>{};
-    }
-    if (ok && count_generation) {
-      ++generation_;
-    }
-    return ok;
-  }
 
   size_t max_operators_;
   reloco::sso_vector<entry, N> entries_;
@@ -494,14 +498,6 @@ private:
   reloco::sso_vector<uint16_t, 16> order_; // level ids, loosest first
   reloco::sso_vector<char, 16> punctuation_;
   ternary_slot ternary_{};
-
-  reloco::sso_vector<binary_op, N> binary_;
-  reloco::sso_vector<prefix_op, N> prefix_;
-  reloco::sso_vector<postfix_op, N> postfix_;
-  reloco::sso_vector<mixfix_op, N> mixfix_;
-  reloco::sso_vector<microfmt::string_view, N> spellings_;
-  reloco::sso_vector<microfmt::string_view, N> keywords_;
-  expression_grammar grammar_{};
   uint32_t generation_{0};
 };
 

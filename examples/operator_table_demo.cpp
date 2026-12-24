@@ -40,11 +40,15 @@ struct evaluator {
 
 int64_t evaluate(const table_type &table, microfmt::string_view text) {
   // The lexer must emit every declared spelling as an `op` token; the table knows them all.
+  const auto views = table.views();
+  if (!views) {
+    return -1;
+  }
   microfmt::lexer_rules rules;
-  rules.operators = table.spellings();
+  rules.operators = views->spellings();
   microfmt::token_stream ts{text, rules};
   const evaluator actions;
-  auto result = microfmt::parse_expression<int64_t>(ts, table.grammar(), actions);
+  auto result = microfmt::parse_expression<int64_t>(ts, views->grammar(), actions);
   return result ? result.value() : -1;
 }
 
