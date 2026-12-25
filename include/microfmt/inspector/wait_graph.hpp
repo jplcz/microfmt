@@ -108,17 +108,21 @@ template <typename Thread> struct wait_graph_traits;
 template <typename T>
 RELOCO_UNSAFE("link is null or points at an object that stays alive and unchanged while the graph is read")
 [[nodiscard]] constexpr reloco::optional_ref<const T> wait_link(value_ptr<const T> link RELOCO_LIFETIMEBOUND) noexcept {
-  if (!link) {
-    return {};
+  RELOCO_UNSAFE("link is null or points at an object that stays alive and unchanged while the graph is read") {
+    if (!link) {
+      return {};
+    }
+    return reloco::optional_ref<const T>(link.unsafe_deref());
   }
-  return reloco::optional_ref<const T>(link.unsafe_deref());
 }
 
 /** @brief The same for a plain pointer field. */
 template <typename T>
 RELOCO_UNSAFE("link is null or points at an object that stays alive and unchanged while the graph is read")
 [[nodiscard]] constexpr reloco::optional_ref<const T> wait_link(T *link) noexcept {
-  return wait_link(value_ptr<const T>(link));
+  RELOCO_UNSAFE("link is null or points at an object that stays alive and unchanged while the graph is read") {
+    return wait_link(value_ptr<const T>(link));
+  }
 }
 
 // ---- Ready-made hooks, for kernels that keep no such data ---------------------------------------------------

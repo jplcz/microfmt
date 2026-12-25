@@ -34,13 +34,15 @@ enum log_priority {
 // Host stub mirroring the C variadic dlog API, and as unsafe: tag and fmt are NUL-terminated, the arguments match fmt.
 RELOCO_UNSAFE("tag and fmt are NUL-terminated strings and the arguments match fmt")
 inline int dlog_print(log_priority prio, const char *tag, const char *fmt, ...) noexcept {
-  std::fprintf(stdout, "[%d] %s: ", static_cast<int>(prio), tag);
-  va_list args = {};
-  va_start(args, fmt);
-  const int result = std::vfprintf(stdout, fmt, args);
-  va_end(args);
-  std::fprintf(stdout, "\n");
-  return result;
+  RELOCO_UNSAFE("tag and fmt are NUL-terminated strings and the arguments match fmt") {
+    std::fprintf(stdout, "[%d] %s: ", static_cast<int>(prio), tag);
+    va_list args = {};
+    va_start(args, fmt);
+    const int result = std::vfprintf(stdout, fmt, args);
+    va_end(args);
+    std::fprintf(stdout, "\n");
+    return result;
+  }
 }
 #endif
 

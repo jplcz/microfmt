@@ -203,17 +203,19 @@ constexpr void record_stack_pointer(stack_usage_report &report, const stack_regi
 /** @brief Checks @p canary in the caller's own address space. Unsafe: its `size` bytes at `address` are readable. */
 RELOCO_UNSAFE("canary.address is readable for canary.size bytes")
 RELOCO_NO_SANITIZE_ADDRESS inline canary_state check_local_canary(const stack_canary &canary) noexcept {
-  if (canary.size == 0 || canary.size > canary.value.size()) {
-    return canary_state::not_checked;
-  }
-  canary_state state = canary_state::intact;
-  const auto *seen = reinterpret_cast<const std::byte *>(canary.address);
-  for (size_t i = 0; i < canary.size; ++i) {
-    if (seen[i] != canary.value[i]) {
-      state = canary_state::corrupted;
+  RELOCO_UNSAFE("canary.address is readable for canary.size bytes") {
+    if (canary.size == 0 || canary.size > canary.value.size()) {
+      return canary_state::not_checked;
     }
+    canary_state state = canary_state::intact;
+    const auto *seen = reinterpret_cast<const std::byte *>(canary.address);
+    for (size_t i = 0; i < canary.size; ++i) {
+      if (seen[i] != canary.value[i]) {
+        state = canary_state::corrupted;
+      }
+    }
+    return state;
   }
-  return state;
 }
 
 } // namespace detail
@@ -350,28 +352,30 @@ paint_stack(const address_space_ref &space, const stack_region &region, const st
 RELOCO_UNSAFE("region, and the canary when set, are readable memory of this address space")
 [[nodiscard]] RELOCO_NO_SANITIZE_ADDRESS inline stack_usage_report
 measure_local_stack(const stack_region &region, const stack_check_options &options) noexcept {
-  stack_usage_report report;
-  report.size = region.size;
-  if (region.size == 0 || !detail::valid_pattern(options.pattern)) {
+  RELOCO_UNSAFE("region, and the canary when set, are readable memory of this address space") {
+    stack_usage_report report;
+    report.size = region.size;
+    if (region.size == 0 || !detail::valid_pattern(options.pattern)) {
+      return report;
+    }
+    report.scanned = true;
+    const bool down = region.growth == stack_growth::down;
+    size_t unused = 0;
+    const auto *bytes = reinterpret_cast<const std::byte *>(region.base);
+    while (unused < region.size) {
+      const size_t at = down ? unused : region.size - 1 - unused;
+      if (bytes[at] != options.pattern.bytes[static_cast<size_t>((region.base + at) % options.pattern.length)]) {
+        break;
+      }
+      ++unused;
+    }
+    report.unused = unused;
+    report.high_water = region.size - unused;
+    report.guard_intact = unused >= options.guard_bytes;
+    report.canary = detail::check_local_canary(options.canary);
+    detail::record_stack_pointer(report, region, options.sp);
     return report;
   }
-  report.scanned = true;
-  const bool down = region.growth == stack_growth::down;
-  size_t unused = 0;
-  const auto *bytes = reinterpret_cast<const std::byte *>(region.base);
-  while (unused < region.size) {
-    const size_t at = down ? unused : region.size - 1 - unused;
-    if (bytes[at] != options.pattern.bytes[static_cast<size_t>((region.base + at) % options.pattern.length)]) {
-      break;
-    }
-    ++unused;
-  }
-  report.unused = unused;
-  report.high_water = region.size - unused;
-  report.guard_intact = unused >= options.guard_bytes;
-  report.canary = detail::check_local_canary(options.canary);
-  detail::record_stack_pointer(report, region, options.sp);
-  return report;
 }
 
 /**
@@ -383,23 +387,25 @@ measure_local_stack(const stack_region &region, const stack_check_options &optio
 RELOCO_UNSAFE("region, and the canary when set, are readable memory of this address space")
 [[nodiscard]] RELOCO_NO_SANITIZE_ADDRESS inline stack_usage_report
 quick_local_stack_check(const stack_region &region, const stack_check_options &options) noexcept {
-  stack_usage_report report;
-  report.size = region.size;
-  const size_t guard = options.guard_bytes < region.size ? options.guard_bytes : region.size;
-  if (guard != 0 && detail::valid_pattern(options.pattern)) {
-    const bool down = region.growth == stack_growth::down;
-    const auto *bytes = reinterpret_cast<const std::byte *>(region.base);
-    for (size_t i = 0; i < guard; ++i) {
-      const size_t at = down ? i : region.size - 1 - i;
-      if (bytes[at] != options.pattern.bytes[static_cast<size_t>((region.base + at) % options.pattern.length)]) {
-        report.guard_intact = false;
-        break;
+  RELOCO_UNSAFE("region, and the canary when set, are readable memory of this address space") {
+    stack_usage_report report;
+    report.size = region.size;
+    const size_t guard = options.guard_bytes < region.size ? options.guard_bytes : region.size;
+    if (guard != 0 && detail::valid_pattern(options.pattern)) {
+      const bool down = region.growth == stack_growth::down;
+      const auto *bytes = reinterpret_cast<const std::byte *>(region.base);
+      for (size_t i = 0; i < guard; ++i) {
+        const size_t at = down ? i : region.size - 1 - i;
+        if (bytes[at] != options.pattern.bytes[static_cast<size_t>((region.base + at) % options.pattern.length)]) {
+          report.guard_intact = false;
+          break;
+        }
       }
     }
+    report.canary = detail::check_local_canary(options.canary);
+    detail::record_stack_pointer(report, region, options.sp);
+    return report;
   }
-  report.canary = detail::check_local_canary(options.canary);
-  detail::record_stack_pointer(report, region, options.sp);
-  return report;
 }
 
 /**
@@ -412,23 +418,25 @@ RELOCO_UNSAFE("region is writable memory of this address space that nothing else
 [[nodiscard]] RELOCO_NO_SANITIZE_ADDRESS inline bool paint_local_stack(const stack_region &region,
                                                                        const stack_fill_pattern &pattern,
                                                                        uintptr_t sp = 0, size_t margin = 0) noexcept {
-  if (!detail::valid_pattern(pattern) || (sp != 0 && (sp < region.base || sp > region.end()))) {
-    return false;
-  }
-  uintptr_t first = region.base;
-  uintptr_t last = region.end();
-  if (sp != 0) {
-    if (region.growth == stack_growth::down) {
-      last = sp - region.base > margin ? sp - margin : region.base;
-    } else {
-      first = region.end() - sp > margin ? sp + margin : region.end();
+  RELOCO_UNSAFE("region is writable memory of this address space that nothing else uses") {
+    if (!detail::valid_pattern(pattern) || (sp != 0 && (sp < region.base || sp > region.end()))) {
+      return false;
     }
+    uintptr_t first = region.base;
+    uintptr_t last = region.end();
+    if (sp != 0) {
+      if (region.growth == stack_growth::down) {
+        last = sp - region.base > margin ? sp - margin : region.base;
+      } else {
+        first = region.end() - sp > margin ? sp + margin : region.end();
+      }
+    }
+    auto *bytes = reinterpret_cast<std::byte *>(first);
+    for (uintptr_t at = first; at < last; ++at) {
+      bytes[at - first] = pattern.bytes[static_cast<size_t>(at % pattern.length)];
+    }
+    return true;
   }
-  auto *bytes = reinterpret_cast<std::byte *>(first);
-  for (uintptr_t at = first; at < last; ++at) {
-    bytes[at - first] = pattern.bytes[static_cast<size_t>(at % pattern.length)];
-  }
-  return true;
 }
 
 /** @brief Records @p report in @p thread's `stack_size` and `stack_usage` (the high-water mark), clamped to 32 bits. */

@@ -254,7 +254,9 @@ inline int dl_enumerate_one(const dl_phdr_info &info, dl_enumerate_state &state)
  */
 RELOCO_UNSAFE("only dl_iterate_phdr calls it, with a live info and the dl_enumerate_state it was given")
 inline int dl_enumerate_callback(dl_phdr_info *info, size_t, void *data) noexcept {
-  return dl_enumerate_one(*info, *static_cast<dl_enumerate_state *>(data));
+  RELOCO_UNSAFE("only dl_iterate_phdr calls it, with a live info and the dl_enumerate_state it was given") {
+    return dl_enumerate_one(*info, *static_cast<dl_enumerate_state *>(data));
+  }
 }
 
 /**
@@ -317,7 +319,9 @@ inline int dl_find_size_one(const dl_phdr_info &info, dl_find_size_state &state)
  */
 RELOCO_UNSAFE("only dl_iterate_phdr calls it, with a live info and the dl_find_size_state it was given")
 inline int dl_find_size_callback(dl_phdr_info *info, size_t, void *data) noexcept {
-  return dl_find_size_one(*info, *static_cast<dl_find_size_state *>(data));
+  RELOCO_UNSAFE("only dl_iterate_phdr calls it, with a live info and the dl_find_size_state it was given") {
+    return dl_find_size_one(*info, *static_cast<dl_find_size_state *>(data));
+  }
 }
 
 /**

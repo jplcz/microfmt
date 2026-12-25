@@ -87,10 +87,12 @@ template <typename T>
 RELOCO_UNSAFE("first..last lie in one array whose elements outlive the view")
 [[nodiscard]] constexpr raw_range_view<T> raw_range(const T *first RELOCO_LIFETIMEBOUND,
                                                     const T *last RELOCO_LIFETIMEBOUND) noexcept {
-  if (first == nullptr || last == nullptr || last < first) {
-    return raw_range_view<T>{};
+  RELOCO_UNSAFE("first..last lie in one array whose elements outlive the view") {
+    if (first == nullptr || last == nullptr || last < first) {
+      return raw_range_view<T>{};
+    }
+    return raw_range_view<T>{span<const T>(first, static_cast<size_t>(last - first))};
   }
-  return raw_range_view<T>{span<const T>(first, static_cast<size_t>(last - first))};
 }
 
 /** Create a value range from a pointer and element count (empty when @p first is null). Unsafe: prefer

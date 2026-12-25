@@ -80,77 +80,87 @@ RELOCO_UNSAFE("arg_ptrs[i] points at a live value of the type arg_fns[i] formats
 MICROFMT_API void vformat_to(const sink &out, const microfmt::string_view fmt, const span<const void *const> arg_ptrs,
                              const span<const format_fn_t> arg_fns,
                              const span<const microfmt::string_view> arg_names) noexcept {
-  size_t arg_idx = 0;
-  size_t i = 0;
+  RELOCO_UNSAFE("arg_ptrs[i] points at a live value of the type arg_fns[i] formats, for every i below both sizes") {
+    RELOCO_UNSAFE("arg_ptrs[i] points at a live value of the type arg_fns[i] formats, for every i below both sizes") {
+      RELOCO_UNSAFE("arg_ptrs[i] points at a live value of the type arg_fns[i] formats, for every i below both sizes") {
+        RELOCO_UNSAFE(
+            "arg_ptrs[i] points at a live value of the type arg_fns[i] formats, for every i below both sizes") {
+          size_t arg_idx = 0;
+          size_t i = 0;
 
-  while (i < fmt.size()) {
-    const char *unsafe_fmt = fmt.unsafe_data();
-    // UNSAFE: Bounds check in while loop
-    const char c = unsafe_fmt[i];
+          while (i < fmt.size()) {
+            const char *unsafe_fmt = fmt.unsafe_data();
+            // UNSAFE: Bounds check in while loop
+            const char c = unsafe_fmt[i];
 
-    if (c == '{') {
-      // UNSAFE: Bounds check inside this if
-      if (i + 1 < fmt.size() && unsafe_fmt[i + 1] == '{') {
-        out.put('{');
-        i += 2;
-        continue;
-      }
-
-      size_t close_pos = i + 1;
-
-      // UNSAFE: Bounds check inside while loop
-      while (close_pos < fmt.size() && unsafe_fmt[close_pos] != '}') {
-        ++close_pos;
-      }
-
-      // UNSAFE: Bounds check inside this if
-      if (close_pos < fmt.size() && unsafe_fmt[close_pos] == '}') {
-        const microfmt::string_view replacement = fmt.substr(i + 1, close_pos - (i + 1));
-        const size_t colon_pos = replacement.find(':');
-        const microfmt::string_view index =
-            colon_pos == microfmt::string_view::npos ? replacement : replacement.substr(0, colon_pos);
-        const microfmt::string_view spec =
-            colon_pos == microfmt::string_view::npos ? microfmt::string_view{} : replacement.substr(colon_pos + 1);
-
-        size_t selected_arg = arg_idx;
-        if (!detail::parse_positional_index(index, selected_arg)) {
-          if (detail::is_identifier(index)) {
-            // a name that is not in the table selects nothing and prints {MISSING}
-            selected_arg = static_cast<size_t>(-1);
-            for (size_t n = 0; n < arg_names.size(); ++n) {
-              if (arg_names.unsafe_at(n) == index) {
-                selected_arg = n;
-                break;
+            if (c == '{') {
+              // UNSAFE: Bounds check inside this if
+              if (i + 1 < fmt.size() && unsafe_fmt[i + 1] == '{') {
+                out.put('{');
+                i += 2;
+                continue;
               }
+
+              size_t close_pos = i + 1;
+
+              // UNSAFE: Bounds check inside while loop
+              while (close_pos < fmt.size() && unsafe_fmt[close_pos] != '}') {
+                ++close_pos;
+              }
+
+              // UNSAFE: Bounds check inside this if
+              if (close_pos < fmt.size() && unsafe_fmt[close_pos] == '}') {
+                const microfmt::string_view replacement = fmt.substr(i + 1, close_pos - (i + 1));
+                const size_t colon_pos = replacement.find(':');
+                const microfmt::string_view index =
+                    colon_pos == microfmt::string_view::npos ? replacement : replacement.substr(0, colon_pos);
+                const microfmt::string_view spec = colon_pos == microfmt::string_view::npos
+                                                       ? microfmt::string_view{}
+                                                       : replacement.substr(colon_pos + 1);
+
+                size_t selected_arg = arg_idx;
+                if (!detail::parse_positional_index(index, selected_arg)) {
+                  if (detail::is_identifier(index)) {
+                    // a name that is not in the table selects nothing and prints {MISSING}
+                    selected_arg = static_cast<size_t>(-1);
+                    for (size_t n = 0; n < arg_names.size(); ++n) {
+                      if (arg_names.unsafe_at(n) == index) {
+                        selected_arg = n;
+                        break;
+                      }
+                    }
+                  } else {
+                    ++arg_idx;
+                  }
+                }
+
+                if (selected_arg < arg_ptrs.size() && selected_arg < arg_fns.size()) {
+                  // UNSAFE: Explicit validation in if above
+                  const void *ptr = arg_ptrs.unsafe_at(selected_arg);
+                  // UNSAFE: Explicit validation in if above
+                  const format_fn_t fn = arg_fns.unsafe_at(selected_arg);
+                  if (fn != nullptr && ptr != nullptr) {
+                    fn(ptr, spec, out);
+                  }
+                } else {
+                  out.write("{MISSING}");
+                }
+                i = close_pos + 1;
+                continue;
+              }
+              // UNSAFE: Bounds check inside this if
+            } else if (c == '}' && i + 1 < fmt.size() && unsafe_fmt[i + 1] == '}') {
+              out.put('}');
+              i += 2;
+              continue;
             }
-          } else {
-            ++arg_idx;
-          }
-        }
 
-        if (selected_arg < arg_ptrs.size() && selected_arg < arg_fns.size()) {
-          // UNSAFE: Explicit validation in if above
-          const void *ptr = arg_ptrs.unsafe_at(selected_arg);
-          // UNSAFE: Explicit validation in if above
-          const format_fn_t fn = arg_fns.unsafe_at(selected_arg);
-          if (fn != nullptr && ptr != nullptr) {
-            fn(ptr, spec, out);
+            out.put(c);
+            ++i;
           }
-        } else {
-          out.write("{MISSING}");
         }
-        i = close_pos + 1;
-        continue;
       }
-      // UNSAFE: Bounds check inside this if
-    } else if (c == '}' && i + 1 < fmt.size() && unsafe_fmt[i + 1] == '}') {
-      out.put('}');
-      i += 2;
-      continue;
     }
-
-    out.put(c);
-    ++i;
   }
 }
 

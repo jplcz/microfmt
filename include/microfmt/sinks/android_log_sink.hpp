@@ -36,13 +36,15 @@ enum android_LogPriority {
 // Mirrors the platform's C varargs API, and is as unsafe: tag and fmt are NUL-terminated and the arguments match fmt.
 RELOCO_UNSAFE("tag and fmt are NUL-terminated strings and the arguments match fmt")
 inline int __android_log_print(int prio, const char *tag, const char *fmt, ...) {
-  va_list args = {};
-  va_start(args, fmt);
-  std::fprintf(stdout, "[%d] %s: ", prio, tag);
-  std::vfprintf(stdout, fmt, args);
-  std::fprintf(stdout, "\n");
-  va_end(args);
-  return 0;
+  RELOCO_UNSAFE("tag and fmt are NUL-terminated strings and the arguments match fmt") {
+    va_list args = {};
+    va_start(args, fmt);
+    std::fprintf(stdout, "[%d] %s: ", prio, tag);
+    std::vfprintf(stdout, fmt, args);
+    std::fprintf(stdout, "\n");
+    va_end(args);
+    return 0;
+  }
 }
 #endif
 

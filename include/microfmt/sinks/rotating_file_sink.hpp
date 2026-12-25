@@ -54,10 +54,12 @@ namespace microfmt {
 struct rotating_posix_system : reloco::posix_fd_system {
   RELOCO_UNSAFE("callers pass NUL-terminated paths")
   static reloco::result<void> rename(const char *from, const char *to) noexcept {
-    if (std::rename(from, to) != 0) {
-      return reloco::unexpected(reloco::from_errno(errno));
+    RELOCO_UNSAFE("callers pass NUL-terminated paths") {
+      if (std::rename(from, to) != 0) {
+        return reloco::unexpected(reloco::from_errno(errno));
+      }
+      return {};
     }
-    return {};
   }
 
   static reloco::result<std::size_t> file_size(int fd) noexcept {
