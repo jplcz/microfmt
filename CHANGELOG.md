@@ -74,6 +74,8 @@ Writers and records:
 ### Changed
 
 - `scratch_allocator` allocations borrow it shared and live together (like bumpalo).
+- `cpu_watchdog_state` operations are `const` (shared between CPUs), and `check_lockups`/`check_cpu_lockup` take
+  `const` states.
 - `once_flag`, `every_n_counter`, `rate_limiter` and `ansi::style::colors_enabled` are atomic.
 - `memory_buffer<N>` is built on `reloco::sso_vector`; GDB/LLDB printers follow the new layouts.
 - Views hold `optional_ref`/`reloco::array` instead of pointers and C arrays (`reg_grid_view`, `reg_view`,

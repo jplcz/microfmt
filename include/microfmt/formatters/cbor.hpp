@@ -155,7 +155,7 @@ public:
 
   template <typename T,
             typename std::enable_if<std::is_integral<T>::value && !std::is_same<T, bool>::value, int>::type = 0>
-  map_writer &kv(microfmt::string_view k, T val) & noexcept {
+  map_writer &kv(microfmt::string_view k, T val) & noexcept RELOCO_LIFETIMEBOUND {
     key(k);
     if constexpr (std::is_signed_v<T>) {
       if (val < 0) {
@@ -172,7 +172,7 @@ public:
   // Key-Value primitives (Compact Integer Key)
   template <typename T,
             typename std::enable_if<std::is_integral<T>::value && !std::is_same<T, bool>::value, int>::type = 0>
-  map_writer &kv(uint32_t k, T val) & noexcept {
+  map_writer &kv(uint32_t k, T val) & noexcept RELOCO_LIFETIMEBOUND {
     key(k);
     if constexpr (std::is_signed_v<T>) {
       if (val < 0) {

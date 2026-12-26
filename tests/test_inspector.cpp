@@ -389,7 +389,8 @@ template <> struct microfmt::address_space_traits<writable_space_tag> {
 template <> struct microfmt::symbol_resolver_traits<scanner_symbol_tag> {
   using context_type = scanner_symbol_context;
 
-  static bool resolve(const context_type &context, uintptr_t address, microfmt::span<char> scratch,
+  static bool resolve(const context_type &context, uintptr_t address,
+                      microfmt::span<char> scratch RELOCO_LIFETIME_CAPTURE_BY(symbol),
                       microfmt::raw_resolved_symbol &symbol) noexcept {
     bump(context.calls);
     if (data_address(scratch) != context.expected_scratch || scratch.size() != context.expected_scratch_size)
@@ -495,7 +496,9 @@ RELOCO_FROM_BYTES(remote_ref_object);
 namespace {
 
 RELOCO_UNSAFE("reads any host address it is given") microfmt::address_space_ref local_space() {
-  return microfmt::address_space_ref(microfmt::local_space_tag{});
+  RELOCO_UNSAFE("the caller promises the addresses") {
+    return microfmt::address_space_ref(microfmt::local_space_tag{});
+  }
 }
 
 TEST(AddressSpaceRef, ReturnsTypedReadErrorsAndValues) {
@@ -690,7 +693,7 @@ TEST(AddressTranslatorRef, ForwardsStateAndPropagatesFailures) {
   microfmt::address_translator<stateful_translator_tag> owner{
       translator_context{.virtual_base = 0x4000, .physical_base = 0x100000, .size = 0x2000, .space_id = 7}};
   auto translator = owner.ref();
-  auto &context = owner.context();
+  const auto &context = std::as_const(owner).context();
   EXPECT_TRUE(translator);
 
   microfmt::translation_attributes attributes;
@@ -771,7 +774,7 @@ TEST(MemoryClassifierRef, ForwardsStateAndClassifiesConfiguredRegions) {
         .executable = false}}};
   microfmt::memory_classifier<stateful_classifier_tag> owner{classifier_context{regions}};
   auto classifier = owner.ref();
-  auto &context = owner.context();
+  const auto &context = std::as_const(owner).context();
   EXPECT_TRUE(classifier);
 
   microfmt::memory_region_info info;
@@ -822,14 +825,15 @@ TEST(MemoryScanner, ScansRawAddressesAndSuppressesUnsafeRegions) {
   const microfmt::array<uintptr_t, 3> addresses{{data_address, code_address, 0}};
   microfmt::buffer_sink<1024> output;
   microfmt::array<char, 32> symbol_scratch{};
-  auto scanner_context = reloco::unique_ptr<microfmt::memory_scanner_context>::try_create().value();
-  space_context.expected_read_buffer = address_of(scanner_context->dump_line_buffer);
   microfmt::symbol_resolver<scanner_symbol_tag> symbol_owner{
       scanner_symbol_context{.data_address = data_address,
                              .code_address = code_address,
                              .expected_scratch = address_of(symbol_scratch),
                              .expected_scratch_size = 32,
-                             .expected_raw_symbol = address_of(scanner_context->raw_symbol)}};
+                             .expected_raw_symbol = 0}}; // set below: what scans borrows this
+  auto scanner_context = reloco::unique_ptr<microfmt::memory_scanner_context>::try_create().value();
+  space_context.expected_read_buffer = address_of(scanner_context->dump_line_buffer);
+  symbol_owner.context().expected_raw_symbol = address_of(scanner_context->raw_symbol);
   const auto resolver = symbol_owner.ref();
   scanner_context->options.dump_bytes = 96;
   scanner_context->options.symbol_resolver = resolver;
@@ -1592,14 +1596,18 @@ TEST(InspectorSmartPointers, FormatsViewsAndPointerLayoutWrappers) {
     control_block control{3, 1};
     shared.control_block = address_of(control);
     uintptr_t intrusive_storage = address_of(value);
-    alignas(std::max_align_t) microfmt::array<std::byte, 64> scratch{{}};
+    alignas(std::max_align_t) microfmt::array<std::byte, 64> scratch{
+        {}}; // a view keeps its scratch, so each has its own
+    alignas(std::max_align_t) microfmt::array<std::byte, 64> shared_scratch{{}};
+    alignas(std::max_align_t) microfmt::array<std::byte, 64> intrusive_scratch{{}};
     const auto space = local_space();
 
     microfmt::remote_unique_ptr_view<int> unique(address_of(unique_storage), space, scratch);
     microfmt::remote_shared_ptr_view<int> shared_view(
-        address_of(shared), space, scratch, offsetof(shared_storage, pointer), offsetof(shared_storage, control_block),
-        offsetof(control_block, use_count), offsetof(control_block, weak_count));
-    microfmt::remote_intrusive_ptr_view<int> intrusive(address_of(intrusive_storage), space, scratch, 0, 0);
+        address_of(shared), space, shared_scratch, offsetof(shared_storage, pointer),
+        offsetof(shared_storage, control_block), offsetof(control_block, use_count),
+        offsetof(control_block, weak_count));
+    microfmt::remote_intrusive_ptr_view<int> intrusive(address_of(intrusive_storage), space, intrusive_scratch, 0, 0);
     {
       const auto result11 = microfmt::format<64>("{}", shared_view);
       {
@@ -1694,37 +1702,37 @@ TEST(InspectorFrameUnwinder, StepsFrameRecordsAndRejectsInvalidRecords) {
     register_state.value = address_of(frames[0]);
     microfmt::array<std::byte, sizeof(uintptr_t)> register_scratch{{}};
     // A register context borrows the state, so it is made again after each change to the state.
-    auto register_context = [&register_state, &register_scratch] {
+    auto register_context = [&register_scratch](fake_register_state &state) {
       return microfmt::register_context_ref(
-          microfmt::read_only_register_context_tag<fake_register_state, read_fake_register>{}, register_state,
-          local_space(), register_scratch);
+          microfmt::read_only_register_context_tag<fake_register_state, read_fake_register>{}, state, local_space(),
+          register_scratch);
     };
     uintptr_t next_fp = 0;
     uintptr_t next_pc = 0;
 
-    EXPECT_TRUE(
-        microfmt::frame_unwinder_traits<tag>::step(const_owner.context(), register_context(), 0, next_fp, next_pc));
+    EXPECT_TRUE(microfmt::frame_unwinder_traits<tag>::step(const_owner.context(), register_context(register_state), 0,
+                                                           next_fp, next_pc));
     EXPECT_EQ(next_fp, address_of(frames[1]));
     EXPECT_EQ(next_pc, 0x100u);
 
     auto unwinder = owner.ref();
-    EXPECT_TRUE(unwinder.step(register_context(), 0, next_fp, next_pc));
+    EXPECT_TRUE(unwinder.step(register_context(register_state), 0, next_fp, next_pc));
     EXPECT_FALSE(microfmt::frame_unwinder_traits<tag>::step(const_owner.context(), microfmt::register_context_ref{}, 0,
                                                             next_fp, next_pc));
 
     register_state.value = address_of(frames[0]) + 1;
-    EXPECT_FALSE(
-        microfmt::frame_unwinder_traits<tag>::step(const_owner.context(), register_context(), 0, next_fp, next_pc));
+    EXPECT_FALSE(microfmt::frame_unwinder_traits<tag>::step(const_owner.context(), register_context(register_state), 0,
+                                                            next_fp, next_pc));
 
     frame_record non_advancing{0, 0x100};
     non_advancing.saved_fp = address_of(non_advancing);
     register_state.value = address_of(non_advancing);
-    EXPECT_FALSE(
-        microfmt::frame_unwinder_traits<tag>::step(const_owner.context(), register_context(), 0, next_fp, next_pc));
+    EXPECT_FALSE(microfmt::frame_unwinder_traits<tag>::step(const_owner.context(), register_context(register_state), 0,
+                                                            next_fp, next_pc));
     frame_record no_return_address{address_of(frames[1]), 0};
     register_state.value = address_of(no_return_address);
-    EXPECT_FALSE(
-        microfmt::frame_unwinder_traits<tag>::step(const_owner.context(), register_context(), 0, next_fp, next_pc));
+    EXPECT_FALSE(microfmt::frame_unwinder_traits<tag>::step(const_owner.context(), register_context(register_state), 0,
+                                                            next_fp, next_pc));
   }
 }
 

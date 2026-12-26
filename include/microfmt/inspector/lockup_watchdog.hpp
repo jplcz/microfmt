@@ -67,8 +67,9 @@ enum class lockup_kind : uint8_t {
 };
 
 /**
- * @brief One CPU's progress stamps. Each CPU writes only its own; any CPU or interrupt may read them. Not
- * copyable. On SMP, give each one its own cache line (it is written on every tick and context switch).
+ * @brief One CPU's progress stamps. Each CPU writes only its own; any CPU or interrupt may read them. Shared, so
+ * every operation is `const` (Rust: `&self` over atomics). Not copyable. On SMP, give each one its own cache line (it
+ * is written on every tick and context switch).
  */
 class MICROFMT_API_CLASS cpu_watchdog_state {
 public:
@@ -81,28 +82,28 @@ public:
   cpu_watchdog_state &operator=(const cpu_watchdog_state &) = delete;
 
   /** @brief Starts watching this CPU, as if it had just made progress (CPU online, leaving tickless idle). */
-  void arm(uint32_t now) noexcept {
+  void arm(uint32_t now) const noexcept {
     tick_stamp_.store(now, std::memory_order_relaxed);
     sched_stamp_.store(now, std::memory_order_relaxed);
     flags_.store(armed_flag, std::memory_order_release);
   }
   /** @brief Stops watching this CPU (CPU offline, entering tickless idle, a debugger halt). */
-  void disarm() noexcept { flags_.store(0, std::memory_order_release); }
+  void disarm() const noexcept { flags_.store(0, std::memory_order_release); }
 
   /** @brief From the timer interrupt: interrupts are on. @p pc is the interrupted program counter (0: unknown). */
-  void on_tick(uint32_t now, uintptr_t pc = 0) noexcept {
+  void on_tick(uint32_t now, uintptr_t pc = 0) const noexcept {
     tick_stamp_.store(now, std::memory_order_relaxed);
     sample_pc_.store(pc, std::memory_order_relaxed);
     clear(hard_reported_flag);
   }
   /** @brief On a context switch to @p thread (any handle: a pointer, an id): the scheduler runs. */
-  void on_switch(uint32_t now, uintptr_t thread) noexcept {
+  void on_switch(uint32_t now, uintptr_t thread) const noexcept {
     sched_stamp_.store(now, std::memory_order_relaxed);
     thread_.store(thread, std::memory_order_relaxed);
     clear(soft_reported_flag);
   }
   /** @brief Around work that is long by design: counts as both kinds of progress. */
-  void touch(uint32_t now) noexcept {
+  void touch(uint32_t now) const noexcept {
     tick_stamp_.store(now, std::memory_order_relaxed);
     sched_stamp_.store(now, std::memory_order_relaxed);
     clear(soft_reported_flag | hard_reported_flag);
@@ -115,7 +116,7 @@ public:
   [[nodiscard]] uintptr_t sample_pc() const noexcept { return sample_pc_.load(std::memory_order_relaxed); }
 
   /** @brief Marks @p flag reported; true if it was not already (and the CPU is still armed). */
-  [[nodiscard]] bool latch(uint32_t flag) noexcept {
+  [[nodiscard]] bool latch(uint32_t flag) const noexcept {
     uint32_t seen = flags_.load(std::memory_order_relaxed);
     while ((seen & armed_flag) != 0 && (seen & flag) == 0) {
       if (flags_.compare_exchange_weak(seen, seen | flag, std::memory_order_relaxed)) {
@@ -126,18 +127,18 @@ public:
   }
 
 private:
-  void clear(uint32_t flags) noexcept {
+  void clear(uint32_t flags) const noexcept {
     // A plain load first: the common case (nothing reported) costs no read-modify-write on every tick.
     if ((flags_.load(std::memory_order_relaxed) & flags) != 0) {
       flags_.fetch_and(~flags, std::memory_order_relaxed);
     }
   }
 
-  std::atomic<uint32_t> tick_stamp_{0};
-  std::atomic<uint32_t> sched_stamp_{0};
-  std::atomic<uint32_t> flags_{0};
-  std::atomic<uintptr_t> thread_{0};
-  std::atomic<uintptr_t> sample_pc_{0};
+  mutable std::atomic<uint32_t> tick_stamp_{0};
+  mutable std::atomic<uint32_t> sched_stamp_{0};
+  mutable std::atomic<uint32_t> flags_{0};
+  mutable std::atomic<uintptr_t> thread_{0};
+  mutable std::atomic<uintptr_t> sample_pc_{0};
 };
 
 /** @brief Thresholds for `check_cpu_lockup`, in the stamps' ticks (0 turns that check off; keep both below 2^31). */
@@ -175,7 +176,7 @@ namespace detail {
  * interrupts schedules nothing either). With `report_once`, a lockup already reported returns `none` until the
  * CPU makes progress again. A disarmed CPU is never locked up.
  */
-[[nodiscard]] inline lockup_report check_cpu_lockup(cpu_watchdog_state &state, uint32_t cpu, uint32_t now,
+[[nodiscard]] inline lockup_report check_cpu_lockup(const cpu_watchdog_state &state, uint32_t cpu, uint32_t now,
                                                     const lockup_check_options &options) noexcept {
   lockup_report report;
   report.cpu = cpu;
@@ -209,7 +210,7 @@ namespace detail {
  * @return How many were written; more locked-up CPUs than @p out holds are left for the next check (with
  * `report_once`, they are not marked reported).
  */
-[[nodiscard]] inline size_t check_lockups(span<cpu_watchdog_state> cpus, uint32_t now,
+[[nodiscard]] inline size_t check_lockups(span<const cpu_watchdog_state> cpus, uint32_t now,
                                           const lockup_check_options &options, span<lockup_report> out) noexcept {
   size_t found = 0;
   for (size_t i = 0; i < cpus.size() && found < out.size(); ++i) {

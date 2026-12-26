@@ -680,13 +680,13 @@ TEST(RelocoFormattersTest, FormatsOnceAndLazyCell) {
   ASSERT_TRUE(cell.try_set(7));
   EXPECT_EQ(microfmt::format_as<std::string>("{}", cell), "7");
 
-  int calls = 0;
+  const reloco::cell<int> calls{0};
   reloco::lazy_cell lazy([&calls] {
-    ++calls;
+    calls.set(calls.get() + 1);
     return 5;
   });
   EXPECT_EQ(microfmt::format_as<std::string>("{}", lazy), "(uninit)");
-  EXPECT_EQ(calls, 0);
+  EXPECT_EQ(calls.get(), 0);
   EXPECT_EQ(*lazy, 5);
   EXPECT_EQ(microfmt::format_as<std::string>("{}", lazy), "5");
 }

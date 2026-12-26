@@ -74,29 +74,29 @@ TEST(PrintfTest, Floats) {
 
 TEST(PrintfTest, ErrorsAreReportedNotUndefined) {
   std::string out;
-  auto sink_to = [&](microfmt::string_view fmt, auto... args) {
-    out.clear();
-    auto it = std::back_inserter(out);
+  auto sink_to = [](std::string &to, microfmt::string_view fmt, auto... args) {
+    to.clear();
+    auto it = std::back_inserter(to);
     microfmt::iterator_sink<decltype(it)> s(it);
     return microfmt::printf_to(s.as_sink(), fmt, args...);
   };
 
-  auto r = sink_to("ab %d", "text");
+  auto r = sink_to(out, "ab %d", "text");
   EXPECT_EQ(r.error, microfmt::printf_errc::type_mismatch);
   EXPECT_EQ(r.offset, 3U);
   EXPECT_EQ(out, "ab ");
 
-  EXPECT_EQ(sink_to("%d %d", 1).error, microfmt::printf_errc::too_few_args);
-  r = sink_to("%d", 1, 2);
+  EXPECT_EQ(sink_to(out, "%d %d", 1).error, microfmt::printf_errc::too_few_args);
+  r = sink_to(out, "%d", 1, 2);
   EXPECT_EQ(r.error, microfmt::printf_errc::too_many_args);
   EXPECT_EQ(out, "1");
-  EXPECT_EQ(sink_to("%n", 1).error, microfmt::printf_errc::unsupported);
-  EXPECT_EQ(sink_to("%y", 1).error, microfmt::printf_errc::bad_spec);
-  EXPECT_EQ(sink_to("100%").error, microfmt::printf_errc::bad_spec);
-  EXPECT_EQ(sink_to("%d %1$d", 1).error, microfmt::printf_errc::bad_spec);
-  EXPECT_EQ(sink_to("%s", 1).error, microfmt::printf_errc::type_mismatch);
-  EXPECT_EQ(sink_to("%f", 1).error, microfmt::printf_errc::type_mismatch);
-  EXPECT_EQ(sink_to("%d", 1.5).error, microfmt::printf_errc::type_mismatch);
+  EXPECT_EQ(sink_to(out, "%n", 1).error, microfmt::printf_errc::unsupported);
+  EXPECT_EQ(sink_to(out, "%y", 1).error, microfmt::printf_errc::bad_spec);
+  EXPECT_EQ(sink_to(out, "100%").error, microfmt::printf_errc::bad_spec);
+  EXPECT_EQ(sink_to(out, "%d %1$d", 1).error, microfmt::printf_errc::bad_spec);
+  EXPECT_EQ(sink_to(out, "%s", 1).error, microfmt::printf_errc::type_mismatch);
+  EXPECT_EQ(sink_to(out, "%f", 1).error, microfmt::printf_errc::type_mismatch);
+  EXPECT_EQ(sink_to(out, "%d", 1.5).error, microfmt::printf_errc::type_mismatch);
 }
 
 TEST(PrintfTest, SnprintfTruncatesAndReportsFullLength) {

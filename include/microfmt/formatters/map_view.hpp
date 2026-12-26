@@ -137,8 +137,10 @@ template <typename Iterator, typename Sentinel, typename KeyFn = default_key_fn,
 RELOCO_UNSAFE("first..last is a valid range whose elements outlive the view")
 [[nodiscard]] constexpr auto map_view(Iterator first, Sentinel last, KeyFn &&kfn = KeyFn{},
                                       ValFn &&vfn = ValFn{}) noexcept {
-  return map_range_view<std::decay_t<KeyFn>, std::decay_t<ValFn>, detail::iterator_range<Iterator, Sentinel>>{
-      detail::iterator_range<Iterator, Sentinel>(first, last), std::forward<KeyFn>(kfn), std::forward<ValFn>(vfn)};
+  RELOCO_UNSAFE("the caller promises the range") {
+    return map_range_view<std::decay_t<KeyFn>, std::decay_t<ValFn>, detail::iterator_range<Iterator, Sentinel>>{
+        detail::iterator_range<Iterator, Sentinel>(first, last), std::forward<KeyFn>(kfn), std::forward<ValFn>(vfn)};
+  }
 }
 
 /** Formatter for @ref map_range_view.

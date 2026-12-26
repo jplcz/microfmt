@@ -75,7 +75,7 @@ TEST(MiniLang, SemanticErrorsAreReportedAtTheRightToken) {
     interpreter interp{program, lists};
     (void)interp.run();
     const auto errors = interp.errors().errors();
-    return errors.empty() ? string_view{} : errors[0].message;
+    return errors.empty() ? std::string() : microfmt::format_as<std::string>("{}", errors[0].message);
   };
   EXPECT_EQ(first_error("print(1 / 0);"), "division by zero");
   EXPECT_EQ(first_error("print(foo(1));"), "unknown function");
@@ -85,7 +85,7 @@ TEST(MiniLang, SemanticErrorsAreReportedAtTheRightToken) {
   EXPECT_EQ(first_error("7;"), "expected a statement: let, print or a block");
   EXPECT_EQ(first_error("let ;"), "expected a variable name");
   EXPECT_EQ(first_error("let x 5;"), "expected ';'");
-  EXPECT_EQ(first_error("print(1);"), string_view{});
+  EXPECT_EQ(first_error("print(1);"), "");
 }
 
 TEST(MiniLang, ResourceLimitsReportErrorsInsteadOfOverflowing) {

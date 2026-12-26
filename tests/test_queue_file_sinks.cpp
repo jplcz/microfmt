@@ -26,17 +26,23 @@ struct fake_fs {
 
 fake_fs &fs() {
   static fake_fs state;
-  RELOCO_UNSAFE("test code: tests run on one thread, one at a time") { return state; }
+  RELOCO_UNSAFE("test code: tests run on one thread, one at a time") {
+    fake_fs *const at = &state;
+    return *at;
+  }
 }
 
 // The system the rotating sink opens, writes, renames and measures files through.
 struct fake_system {
   RELOCO_UNSAFE("callers pass a NUL-terminated path")
   static reloco::result<int> open(const char *path, const reloco::fd_open_options &) noexcept {
-    fs().files[path];
-    const int fd = fs().next_fd++;
-    fs().open_fds[fd] = path;
-    return fd;
+    RELOCO_UNSAFE("the caller promises the path") {
+      const std::string name(path);
+      fs().files[name];
+      const int fd = fs().next_fd++;
+      fs().open_fds[fd] = name;
+      return fd;
+    }
   }
   static reloco::result<std::size_t> read(int, reloco::span<std::byte>) noexcept { return std::size_t{0}; }
   static reloco::result<std::size_t> write(int fd, reloco::span<const std::byte> bytes) noexcept {
@@ -52,14 +58,16 @@ struct fake_system {
   }
   RELOCO_UNSAFE("callers pass NUL-terminated paths")
   static reloco::result<void> rename(const char *from, const char *to) noexcept {
-    const auto it = fs().files.find(from);
-    if (it == fs().files.end()) {
-      return reloco::unexpected(reloco::error::not_found);
+    RELOCO_UNSAFE("the caller promises the paths") {
+      const auto it = fs().files.find(from);
+      if (it == fs().files.end()) {
+        return reloco::unexpected(reloco::error::not_found);
+      }
+      const std::string content = it->second;
+      fs().files.erase(it);
+      fs().files[to] = content;
+      return {};
     }
-    const std::string content = it->second;
-    fs().files.erase(it);
-    fs().files[to] = content;
-    return {};
   }
   static reloco::result<std::size_t> file_size(int fd) noexcept { return fs().files[fs().open_fds[fd]].size(); }
 };

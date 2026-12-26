@@ -100,7 +100,7 @@ TEST(CStringSpanSinkTest, ResetBehavior) {
   EXPECT_STREQ(sink.c_str(), "");
 
   // Should be able to write again from the beginning
-  s.write("new");
+  sink.as_sink().write("new");
   EXPECT_EQ(sink.size(), 3);
   EXPECT_STREQ(sink.c_str(), "new");
 }

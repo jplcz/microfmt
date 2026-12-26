@@ -46,7 +46,9 @@ template <> struct microfmt::address_space_traits<bounded_space_tag> {
 namespace {
 
 RELOCO_UNSAFE("reads any host address it is given") microfmt::address_space_ref local_space() {
-  return microfmt::address_space_ref(microfmt::local_space_tag{});
+  RELOCO_UNSAFE("the caller promises the addresses") {
+    return microfmt::address_space_ref(microfmt::local_space_tag{});
+  }
 }
 
 // Address column uses lowercase hex, zero-padded to (at least) 8 digits, same

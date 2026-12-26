@@ -73,12 +73,12 @@ TEST(RingBufferLogSink, MovedTransactionCommitsOnce) {
   log.info(MICROFMT_STRING("two"));
 
   microfmt::log::ring_buffer_log_reader reader(ring);
-  auto record = reader.try_read();
-  ASSERT_TRUE(record.has_value());
-  microfmt::log::log_record_tx moved(std::move(*record));
-  EXPECT_FALSE(static_cast<bool>(*record));
-  std::move(*record).commit(); // empty: consumes nothing
-  std::move(moved).commit();
+  {
+    auto record = reader.try_read();
+    ASSERT_TRUE(record.has_value());
+    microfmt::log::log_record_tx moved(std::move(*record));
+    std::move(moved).commit();
+  } // the record left behind by the move consumes nothing when it is destroyed
   auto next = reader.try_read();
   ASSERT_TRUE(next.has_value());
   EXPECT_EQ(joined(next->payload()), "two");

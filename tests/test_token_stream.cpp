@@ -11,6 +11,7 @@
 #include <microfmt/parsing/number_parse.hpp>
 #include <microfmt/parsing/string_pool.hpp>
 #include <microfmt/parsing/token_stream.hpp>
+#include <reloco/cell.hpp>
 
 using microfmt::assoc;
 using microfmt::binary_op;
@@ -152,8 +153,8 @@ TEST(TokenStream, DepthGuardCountsAndReleases) {
   size_t depth = 0;
   {
     depth_guard a{depth, 2};
-    depth_guard b{a.depth(), 2};
     EXPECT_TRUE(a);
+    depth_guard b{a.depth(), 2};
     EXPECT_TRUE(b);
     depth_guard c{b.depth(), 2};
     EXPECT_FALSE(c.ok());
@@ -817,23 +818,23 @@ namespace {
 // re-parse the inner A, which is exponential without memoization.
 struct nested_grammar {
   using result = reloco::expected<int, parse_error>;
+  using memo_type = microfmt::memo_table<int, 64>; // lent to each rule, as it runs under it
 
   bool use_memo{false};
   size_t body_runs{0};
-  microfmt::memo_table<int, 64> memo{};
 
-  result group(token_stream &ts) {
+  result group(token_stream &ts, memo_type &memo) {
     if (use_memo) {
-      return microfmt::memoize(ts, memo, 1, [this](token_stream &s) { return body(s); });
+      return microfmt::memoize(ts, memo, 1, [this](token_stream &s, memo_type &m) { return body(s, m); });
     }
-    return body(ts);
+    return body(ts, memo);
   }
 
-  result wrapped(token_stream &ts, string_view suffix) {
+  result wrapped(token_stream &ts, memo_type &memo, string_view suffix) {
     if (auto open = ts.expect(token_kind::punctuation, "(", "expected '('"); !open) {
       return reloco::unexpected<parse_error>(open.error());
     }
-    auto inner = group(ts);
+    auto inner = group(ts, memo);
     if (!inner) {
       return inner;
     }
@@ -846,11 +847,11 @@ struct nested_grammar {
     return inner.value() + 1;
   }
 
-  result body(token_stream &ts) {
+  result body(token_stream &ts, memo_type &memo) {
     ++body_runs;
     return microfmt::parse_choice(
-        ts, [this](token_stream &s) -> result { return wrapped(s, "!"); },
-        [this](token_stream &s) -> result { return wrapped(s, "?"); },
+        ts, [this, &memo](token_stream &s) -> result { return wrapped(s, memo, "!"); },
+        [this, &memo](token_stream &s) -> result { return wrapped(s, memo, "?"); },
         [](token_stream &s) -> result {
           if (auto x = s.expect(token_kind::identifier, "x", "expected 'x'"); !x) {
             return reloco::unexpected<parse_error>(x.error());
@@ -862,11 +863,12 @@ struct nested_grammar {
 
 constexpr microfmt::array<string_view, 2> kSuffixOps{{"!", "?"}};
 
-nested_grammar::result run_nested(nested_grammar &g, string_view input RELOCO_LIFETIMEBOUND) {
+nested_grammar::result run_nested(nested_grammar &g, nested_grammar::memo_type &memo,
+                                  string_view input RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY(memo)) {
   lexer_rules rules;
   rules.operators = kSuffixOps;
   token_stream ts{input, rules};
-  auto result = g.group(ts);
+  auto result = g.group(ts, memo);
   if (result && !ts.at_end()) {
     return reloco::unexpected<parse_error>(ts.error_here("trailing input"));
   }
@@ -878,36 +880,39 @@ nested_grammar::result run_nested(nested_grammar &g, string_view input RELOCO_LI
 TEST(Packrat, GivesTheSameResultButDoesLinearInsteadOfExponentialWork) {
   constexpr string_view input = "((((((((((((x)?)?)?)?)?)?)?)?)?)?)?)?"; // depth 12, only the "?" alternative matches
   nested_grammar plain;
-  auto expected = run_nested(plain, input);
+  nested_grammar::memo_type unused;
+  auto expected = run_nested(plain, unused, input);
   ASSERT_TRUE(expected.has_value());
   EXPECT_EQ(expected.value(), 12);
 
   nested_grammar cached;
+  nested_grammar::memo_type memo;
   cached.use_memo = true;
-  auto got = run_nested(cached, input);
+  auto got = run_nested(cached, memo, input);
   ASSERT_TRUE(got.has_value());
   EXPECT_EQ(got.value(), 12);
 
   EXPECT_GT(plain.body_runs, 4000u); // roughly 2^12
   EXPECT_LT(cached.body_runs, 40u);  // one run per nesting level plus the leaf
-  EXPECT_GT(cached.memo.hits(), 0u);
-  EXPECT_EQ(cached.memo.misses(), cached.body_runs);
+  EXPECT_GT(memo.hits(), 0u);
+  EXPECT_EQ(memo.misses(), cached.body_runs);
 }
 
 TEST(Packrat, ErrorsAreCachedAndTheStreamIsRestoredAfterAHit) {
   nested_grammar g;
+  nested_grammar::memo_type memo;
   g.use_memo = true;
   lexer_rules rules;
   rules.operators = kSuffixOps;
   token_stream ts{"(x) y", rules};
 
-  auto first = g.group(ts); // "(x)" has no suffix, so the whole rule fails at "y"
+  auto first = g.group(ts, memo); // "(x)" has no suffix, so the whole rule fails at "y"
   ASSERT_FALSE(first.has_value());
   const size_t runs = g.body_runs;
   const size_t offset_after_first = ts.peek().offset;
 
   token_stream again{"(x) y", rules};
-  auto second = g.group(again); // a fresh stream: same position 0, so the cached outcome is replayed
+  auto second = g.group(again, memo); // a fresh stream: same position 0, so the cached outcome is replayed
   ASSERT_FALSE(second.has_value());
   EXPECT_EQ(second.error().message, first.error().message);
   EXPECT_EQ(g.body_runs, runs); // nothing re-ran
@@ -918,9 +923,9 @@ TEST(Packrat, ErrorsAreCachedAndTheStreamIsRestoredAfterAHit) {
 TEST(Packrat, CollisionsOnlyCostSpeedAndClearForgetsEverything) {
   microfmt::memo_table<int, 1> tiny; // every key collides
   token_stream ts{"x y", lexer_rules{}};
-  size_t runs = 0;
+  const reloco::cell<size_t> runs{0};
   auto rule = [&runs](token_stream &s) -> reloco::expected<int, parse_error> {
-    ++runs;
+    runs.set(runs.get() + 1);
     (void)s.next();
     return 7;
   };
@@ -928,18 +933,18 @@ TEST(Packrat, CollisionsOnlyCostSpeedAndClearForgetsEverything) {
   EXPECT_EQ(microfmt::memoize(ts, tiny, 2, rule).value(), 7); // different rule and offset: evicts the first
   token_stream back{"x y", lexer_rules{}};
   EXPECT_EQ(microfmt::memoize(back, tiny, 1, rule).value(), 7); // evicted, so it runs again
-  EXPECT_EQ(runs, 3u);
+  EXPECT_EQ(runs.get(), 3u);
   EXPECT_EQ(tiny.hits(), 0u);
 
   token_stream hit{"x y", lexer_rules{}};
   EXPECT_EQ(microfmt::memoize(hit, tiny, 1, rule).value(), 7);
   EXPECT_EQ(tiny.hits(), 1u);
-  EXPECT_EQ(runs, 3u);
+  EXPECT_EQ(runs.get(), 3u);
   tiny.clear();
   EXPECT_EQ(tiny.hits(), 0u);
   token_stream after{"x y", lexer_rules{}};
   EXPECT_EQ(microfmt::memoize(after, tiny, 1, rule).value(), 7);
-  EXPECT_EQ(runs, 4u);
+  EXPECT_EQ(runs.get(), 4u);
 }
 
 TEST(Packrat, TwoRulesShareATableThroughDifferentIds) {
@@ -1246,8 +1251,10 @@ TEST(StringPool, EmptyTextIsValidOnAFreshPool) {
   ASSERT_TRUE(interned);
   EXPECT_TRUE(pool.view(interned.value()).empty());
   microfmt::string_pool<4> built;
-  auto builder = built.begin();
-  const auto id = builder.finish(microfmt::token{});
+  const auto id = [&built] {
+    auto builder = built.begin();
+    return builder.finish(microfmt::token{});
+  }();
   ASSERT_TRUE(id);
   EXPECT_TRUE(built.view(id.value()).empty());
 }
@@ -1378,12 +1385,14 @@ TEST(StringPool, BuilderDecodesTextPieceByPiece) {
     auto id = b.finish(at);
     ASSERT_TRUE(id);
     EXPECT_EQ(id.value(), plain.value()); // an equal string is shared, the copy is dropped
-    EXPECT_EQ(pool.size(), 1u);
-    EXPECT_EQ(pool.bytes(), 3u);
   }
-  auto b = pool.begin();
-  b.append("new");
-  auto fresh = b.finish(at);
+  EXPECT_EQ(pool.size(), 1u);
+  EXPECT_EQ(pool.bytes(), 3u);
+  auto fresh = [&pool, &at] {
+    auto b = pool.begin();
+    b.append("new");
+    return b.finish(at);
+  }();
   ASSERT_TRUE(fresh);
   EXPECT_EQ(pool.view(fresh.value()), "new");
   EXPECT_EQ(pool.size(), 2u);
@@ -1533,7 +1542,8 @@ namespace {
 constexpr microfmt::array<microfmt::token_sync, 1> kStatementEnd{{{token_kind::punctuation, ";"}}};
 
 // statement := identifier ';'
-reloco::expected<void, parse_error> name_statement(token_stream &ts) {
+// A lambda, not a function: its type names it, so what a call of it borrows is known where it is passed (as a Rust fn).
+constexpr auto name_statement = [](token_stream &ts) -> reloco::expected<void, parse_error> {
   if (auto name = ts.expect(token_kind::identifier, "expected a name"); !name) {
     return reloco::unexpected<parse_error>(name.error());
   }
@@ -1541,7 +1551,7 @@ reloco::expected<void, parse_error> name_statement(token_stream &ts) {
     return reloco::unexpected<parse_error>(semi.error());
   }
   return {};
-}
+};
 
 } // namespace
 
@@ -1799,33 +1809,34 @@ TEST(ExpectOneOf, MatchesAnyKindOrReportsTheGivenMessage) {
 
 namespace {
 
-// block := identifier '{' (name_statement | block)* '}', collecting body errors into `errors`.
-struct block_parser {
-  microfmt::error_list<8> &errors;
+using block_errors = microfmt::error_list<8>;
 
-  reloco::expected<void, parse_error> operator()(token_stream &ts) {
-    if (auto name = ts.expect(token_kind::identifier, "expected a name"); !name) {
-      return reloco::unexpected<parse_error>(name.error());
-    }
-    if (auto open = ts.expect(token_kind::punctuation, "{", "expected '{'"); !open) {
-      return reloco::unexpected<parse_error>(open.error());
-    }
-    auto body = [this](token_stream &s) -> reloco::expected<void, parse_error> {
-      return microfmt::parse_choice(s, name_statement, *this);
-    };
-    (void)microfmt::parse_statements_until(ts, token_kind::punctuation, "}", kStatementEnd, kBraces, errors, body);
-    if (auto close = ts.expect(token_kind::punctuation, "}", "expected '}'"); !close) {
-      return reloco::unexpected<parse_error>(close.error());
-    }
-    return {};
+// block := identifier '{' (name_statement | block)* '}', collecting body errors into `errors`, which each rule is lent.
+reloco::expected<void, parse_error> parse_block(token_stream &ts, block_errors &errors) {
+  if (auto name = ts.expect(token_kind::identifier, "expected a name"); !name) {
+    return reloco::unexpected<parse_error>(name.error());
   }
-};
+  if (auto open = ts.expect(token_kind::punctuation, "{", "expected '{'"); !open) {
+    return reloco::unexpected<parse_error>(open.error());
+  }
+  auto body = [](token_stream &s, block_errors &e) {
+    return microfmt::parse_choice(
+        s, e, [](token_stream &t, block_errors &) { return name_statement(t); },
+        [](token_stream &t, block_errors &f) { return parse_block(t, f); });
+  };
+  (void)microfmt::parse_statements_until(ts, token_kind::punctuation, "}", kStatementEnd, kBraces, errors, body);
+  if (auto close = ts.expect(token_kind::punctuation, "}", "expected '}'"); !close) {
+    return reloco::unexpected<parse_error>(close.error());
+  }
+  return {};
+}
 
-size_t parse_blocks(string_view source, microfmt::error_list<8> &errors) {
+size_t parse_blocks(string_view source RELOCO_LIFETIME_CAPTURE_BY(errors), block_errors &errors) {
   token_stream ts{source, lexer_rules{}};
-  block_parser block{errors};
-  auto top = [&block](token_stream &s) -> reloco::expected<void, parse_error> {
-    return microfmt::parse_choice(s, name_statement, block);
+  auto top = [](token_stream &s, block_errors &e) {
+    return microfmt::parse_choice(
+        s, e, [](token_stream &t, block_errors &) { return name_statement(t); },
+        [](token_stream &t, block_errors &f) { return parse_block(t, f); });
   };
   return microfmt::parse_statements(ts, kStatementEnd, kBraces, errors, top);
 }

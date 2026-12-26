@@ -22,8 +22,8 @@ TEST(MarkdownDetailsGuard, AMovedGuardClosesOnlyFromItsNewOwner) {
   microfmt::md::writer w(out.as_sink());
   {
     microfmt::md::details_guard first(w, "x");
-    const microfmt::md::details_guard second(std::move(first));
-    w.write("b");
+    microfmt::md::details_guard second(std::move(first));
+    second.out().write("b");
   }
   EXPECT_EQ(out.view(), "<details>\n<summary>x</summary>\n\nb\n</details>\n\n");
 }

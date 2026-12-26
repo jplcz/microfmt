@@ -37,7 +37,8 @@
 #define MICROFMT_DETAIL_ABI_CHECK(setting) static_assert(true, "require a semicolon")
 #elif defined(MICROFMT_SHARED) && defined(MICROFMT_SHARED_BUILD)
 #define MICROFMT_DETAIL_ABI_CHECK(setting)                                                                             \
-  extern "C" MICROFMT_API void RELOCO_DETAIL_ABI_CAT(microfmt_abi_, setting)() noexcept {}                             \
+  extern "C" RELOCO_UNSAFE_ATTR("only microfmt_compile.hpp defines it, once") MICROFMT_API void RELOCO_DETAIL_ABI_CAT( \
+      microfmt_abi_, setting)() noexcept {}                                                                            \
   static_assert(true, "require a semicolon")
 #elif defined(MICROFMT_SHARED) && defined(_MSC_VER) && !defined(__clang__)
 #define MICROFMT_DETAIL_ABI_CHECK(setting)                                                                             \

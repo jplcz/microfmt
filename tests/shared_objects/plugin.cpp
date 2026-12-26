@@ -18,9 +18,10 @@
 #include <cstring>
 
 #if defined(_WIN32)
-#define MF_SO_PLUGIN_EXPORT extern "C" __declspec(dllexport)
+#define MF_SO_PLUGIN_EXPORT extern "C" RELOCO_UNSAFE_ATTR("one plugin defines it, once") __declspec(dllexport)
 #else
-#define MF_SO_PLUGIN_EXPORT extern "C" __attribute__((visibility("default")))
+#define MF_SO_PLUGIN_EXPORT                                                                                            \
+  extern "C" RELOCO_UNSAFE_ATTR("one plugin defines it, once") __attribute__((visibility("default")))
 #endif
 
 #define MF_SO_CAT_(a, b) a##b

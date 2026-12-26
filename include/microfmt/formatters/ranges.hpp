@@ -59,9 +59,11 @@ RELOCO_UNSAFE("first..last is a valid range whose elements outlive the result")
 [[nodiscard]] constexpr auto join_source(It first, Sentinel last) noexcept {
   if constexpr (std::is_pointer_v<It> && std::is_same_v<It, Sentinel>) {
     using Elem = std::remove_cv_t<std::remove_pointer_t<It>>;
-    return span<const Elem>(first, static_cast<std::size_t>(last - first));
+    RELOCO_UNSAFE("the caller promises the range") {
+      return span<const Elem>(first, static_cast<std::size_t>(last - first));
+    }
   } else {
-    return iterator_range<It, Sentinel>(first, last);
+    RELOCO_UNSAFE("the caller promises the range") { return iterator_range<It, Sentinel>(first, last); }
   }
 }
 
@@ -163,7 +165,9 @@ RELOCO_UNSAFE("first..last is a valid range whose elements outlive the view")
 [[nodiscard]] constexpr auto join(It first, Sentinel last,
                                   microfmt::string_view delimiter RELOCO_LIFETIMEBOUND = ", ") noexcept {
   using source = decltype(detail::join_source(first, last));
-  return join_view<source>{detail::join_source(first, last), delimiter};
+  RELOCO_UNSAFE("the caller promises the range") {
+    return join_view<source>{detail::join_source(first, last), delimiter};
+  }
 }
 
 #if RELOCO_CXX20

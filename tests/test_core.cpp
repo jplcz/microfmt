@@ -281,10 +281,11 @@ namespace {
 template <typename T> std::string to_chars_text(T value, int base) {
   microfmt::array<char, 80> buffer{};
   RELOCO_UNSAFE("to_chars writes within [data, data + size) and returns the end it reached") {
-    const auto written = std::to_chars(buffer.data(), buffer.data() + buffer.size(), value, base);
+    char *const first = buffer.data();
+    const auto written = std::to_chars(first, first + buffer.size(), value, base);
     if (written.ec != std::errc())
       return {};
-    return std::string(buffer.data(), written.ptr);
+    return std::string(first, written.ptr);
   }
 }
 
