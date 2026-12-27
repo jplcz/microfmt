@@ -1512,7 +1512,7 @@ template <size_t MaxPieces = 32> struct compiled_format {
 };
 
 template <size_t MaxPieces = 32>
-constexpr compiled_format<MaxPieces> compile_format_string(microfmt::string_view str) noexcept {
+constexpr compiled_format<MaxPieces> compile_format_string(microfmt::string_view str RELOCO_LIFETIMEBOUND) noexcept {
   compiled_format<MaxPieces> result{};
   size_t arg_idx = 0;
   size_t lit_start = 0;
