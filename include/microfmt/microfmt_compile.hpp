@@ -53,6 +53,7 @@
 // unaffected either way, since they only include what they actually use.
 #include "capture/packet_summary.hpp"
 #include "capture/pcapng.hpp"
+#include "detail/protocol_text.hpp"
 #include "formatters/ansi.hpp"
 #include "formatters/base_views.hpp"
 #include "formatters/bitfield.hpp"
@@ -61,7 +62,10 @@
 #include "formatters/hexdump.hpp"
 #include "formatters/pointer.hpp"
 #include "formatters/redact.hpp"
+#include "formatters/reloco_coap.hpp"
 #include "formatters/reloco_http.hpp"
+#include "formatters/reloco_modbus.hpp"
+#include "formatters/reloco_mqtt.hpp"
 #include "formatters/reloco_net.hpp"
 #include "formatters/semver.hpp"
 #include "formatters/styled.hpp"

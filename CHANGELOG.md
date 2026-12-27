@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `formatters/reloco_coap.hpp`, `formatters/reloco_modbus.hpp`, `formatters/reloco_mqtt.hpp`: messages of reloco's CoAP,
+  Modbus and MQTT in a line.
+
 ## v0.9.0
 
 Needs reloco 0.11.0 or newer.

@@ -716,6 +716,7 @@ if(JPLCZ_MICROFMT_BUILD_TESTS)
         tests/test_sink_provider.cpp
         tests/test_table_diff.cpp
         tests/test_reloco_net_formatters.cpp
+        tests/test_reloco_protocol_formatters.cpp
         tests/test_i18n.cpp
         tests/test_log_filter_syslog.cpp
         tests/test_io_log_sink.cpp

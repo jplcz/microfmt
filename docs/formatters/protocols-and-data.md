@@ -147,7 +147,11 @@ w.begin_object().key("up").value(true).end_object();
 |---|---|---|
 | `reloco_net.hpp` | IP and socket addresses, `io_events`, `url_view`, `civil_time` | `[fe80::1%2]:80` |
 | `reloco_http.hpp` | HTTP versions, headers, request and response heads | `GET /x HTTP/1.1 {host: a}` |
+| `reloco_coap.hpp` | CoAP messages, codes and types | `CON GET /sensors/1 id=7 token=1001`; `{:p}` shows the payload |
+| `reloco_modbus.hpp` | Modbus requests (`modbus_request(bytes)`) and answers (`modbus_answer(bytes)`), functions and exceptions | `read_holding_registers 100 count=2`; `{:x}` for hexadecimal |
+| `reloco_mqtt.hpp` | MQTT events and connection options | `message home/door qos=1 4 bytes`; `{:p}` shows the data |
 | `reloco_histogram.hpp` | `reloco::histogram` | `n=3 min=1 p50=2 ... max=9`; `{:d}` for times, `{:b}` for bars |
 
 Secrets are hidden unless you ask for them: passwords in URLs, and headers such as `Authorization` and `Cookie`. The head
-of each file lists the specs. Errors of TLS and I/O print like other `reloco::error`s (`reloco.hpp`).
+of each file lists the specs. A password of MQTT is never shown. What came over the network cannot forge lines of a log:
+control characters print as `.`. Errors of TLS and I/O print like other `reloco::error`s (`reloco.hpp`).

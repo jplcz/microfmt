@@ -773,6 +773,9 @@ format_to(out, "{} {}", rok, rer);   // plain {} on reloco::result without this 
 | `reloco::url_view` | plain value (`reloco_net.hpp`); a password prints as `***` | `r` as it is, `o` origin only |
 | `reloco::civil_time` | plain value (`reloco_net.hpp`) | `h` HTTP date |
 | HTTP heads and headers | plain value (`reloco_http.hpp`); secrets print as `***` | `h` with headers, `H` with secrets; header: `r` |
+| CoAP message, code, type | plain value (`reloco_coap.hpp`) | message: `p` payload |
+| Modbus request, answer | `modbus_request(bytes)`, `modbus_answer(bytes)` (`reloco_modbus.hpp`) | `x` hexadecimal |
+| MQTT event, connect options | plain value (`reloco_mqtt.hpp`); the password prints as `***` | event: `p` data |
 | `reloco::histogram` | plain value (`reloco_histogram.hpp`) | `d` durations, `b[N]` bars |
 | misc reloco | `ordering`, `type_id`, `error`, `call_location(_ref)`, `masked_pointer`, `variant` | none |
 | debug dump with diagnostics | `as_debug(any/rc/weak_rc/flat_hash_*/result)` | none |

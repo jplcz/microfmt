@@ -19,7 +19,7 @@ using microfmt::token_kind;
 
 namespace {
 
-reloco::vector<token> lex_all(string_view text, const lexer_rules &rules) {
+reloco::vector<token> lex_all(string_view text RELOCO_LIFETIMEBOUND, const lexer_rules &rules) {
   lexer lx{text, rules};
   reloco::vector<token> tokens;
   for (token t = lx.next(); t.kind != token_kind::end; t = lx.next()) {

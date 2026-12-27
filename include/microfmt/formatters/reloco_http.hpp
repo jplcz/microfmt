@@ -19,6 +19,7 @@
  * message cannot forge lines of a log.
  */
 
+#include "../detail/protocol_text.hpp"
 #include "../microfmt.hpp"
 
 #include <reloco/http.hpp>
@@ -29,7 +30,7 @@ namespace microfmt {
 
 namespace detail::http {
 
-MICROFMT_API void write_safe(microfmt::string_view text, const sink &out) noexcept;
+using protocol::write_safe;
 
 inline constexpr reloco::array<microfmt::string_view, 5> secret_names{
     {"authorization", "proxy-authorization", "cookie", "set-cookie", "x-api-key"}};
