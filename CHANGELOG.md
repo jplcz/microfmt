@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v0.9.0
+
 Needs reloco 0.11.0 or newer.
 
 ### Added
