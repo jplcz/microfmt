@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-Needs reloco 0.10.1 or newer.
+Needs reloco 0.11.0 or newer.
 
 ### Added
 
@@ -29,6 +29,15 @@ Formatting:
 - `formatters/table.hpp`, `text_diff.hpp`, `text_width.hpp`: tables, differences, widths in terminal columns.
 - `formatters/reloco_net.hpp`, `reloco_http.hpp`, `reloco_histogram.hpp`: newer reloco types.
 - `i18n/messages.hpp`: translated messages with plural forms, from tables or gettext `.mo` files.
+
+Build:
+
+- `JPLCZ_MICROFMT_INSTALL_TOOLS` installs `microfmt-decode`.
+
+### Changed
+
+- CMake fetches the reloco release this version was tested with, not `master`. `JPLCZ_MICROFMT_RELOCO_GIT_TAG`, now
+  also read from the environment, selects another.
 
 ### Fixed
 

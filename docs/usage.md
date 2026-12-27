@@ -51,7 +51,7 @@ forward `__VA_ARGS__` correctly.
 
 `jplcz_microfmt` depends on `jplcz_reloco` (see the top-level
 `CMakeLists.txt`). By default it fetches its own copy via `FetchContent`
-(pinned to `JPLCZ_MICROFMT_RELOCO_GIT_TAG`, `master` unless overridden),
+(pinned to `JPLCZ_MICROFMT_RELOCO_GIT_TAG`, the release it was tested with unless overridden),
 or uses a local checkout if `JPLCZ_MICROFMT_RELOCO_SOURCE_DIR`
 (cache variable or environment variable of the same name) is set.
 

@@ -5,6 +5,9 @@
 cmake_minimum_required(VERSION 3.20)
 project(jplcz_microfmt VERSION 0.8.0 LANGUAGES CXX)
 
+# The oldest release that works; also in conanfile.py and packaging/vcpkg.
+set(JPLCZ_MICROFMT_RELOCO_VERSION 0.11.0)
+
 if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
     set(JPLCZ_MICROFMT_IS_TOP_LEVEL ON)
 else()
@@ -58,6 +61,8 @@ exported under more than one export set/namespace, so jplcz_microfmt \
 must not also export itself (or jplcz_reloco) on its own in that \
 situation; the caller remains responsible for installing/exporting those \
 targets (and their CMake packages) itself." OFF)
+option(JPLCZ_MICROFMT_INSTALL_TOOLS
+    "Install the host tools too. Off by default: they make the package architecture-dependent" OFF)
 option(JPLCZ_MICROFMT_BUILD_MANPAGES
     "Generate man(7) pages from the Markdown docs using pandoc, when available"
     OFF)
@@ -191,7 +196,13 @@ if(NOT TARGET jplcz_reloco::reloco)
     endif()
     set(JPLCZ_MICROFMT_RELOCO_GIT_REPOSITORY "https://github.com/jplcz/reloco.git" CACHE STRING
         "Git repository to fetch jplcz_reloco from when JPLCZ_MICROFMT_RELOCO_SOURCE_DIR is unset")
-    set(JPLCZ_MICROFMT_RELOCO_GIT_TAG "master" CACHE STRING
+    # The release this version was tested with; the environment variable of the same name overrides it (CI follows
+    # jplcz_reloco's master).
+    set(_jplcz_microfmt_reloco_tag "v${JPLCZ_MICROFMT_RELOCO_VERSION}")
+    if(DEFINED ENV{JPLCZ_MICROFMT_RELOCO_GIT_TAG})
+        set(_jplcz_microfmt_reloco_tag "$ENV{JPLCZ_MICROFMT_RELOCO_GIT_TAG}")
+    endif()
+    set(JPLCZ_MICROFMT_RELOCO_GIT_TAG "${_jplcz_microfmt_reloco_tag}" CACHE STRING
         "Git tag or commit to fetch jplcz_reloco from when JPLCZ_MICROFMT_RELOCO_SOURCE_DIR is unset")
 
     include(FetchContent)
@@ -1228,6 +1239,10 @@ if(JPLCZ_MICROFMT_INSTALL)
         )
     endif()
 
+    if(JPLCZ_MICROFMT_BUILD_TOOLS AND JPLCZ_MICROFMT_INSTALL_TOOLS AND NOT JPLCZ_MICROFMT_INSTALL_HEADERS_ONLY)
+        install(TARGETS microfmt-decode RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}" COMPONENT Tools)
+    endif()
+
     install(
         DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/include/"
         DESTINATION "${JPLCZ_MICROFMT_INSTALL_INCLUDEDIR}"
@@ -1417,12 +1432,16 @@ if(JPLCZ_MICROFMT_IS_TOP_LEVEL AND JPLCZ_MICROFMT_INSTALL)
     set(CPACK_DEBIAN_PACKAGE_MAINTAINER "${CPACK_PACKAGE_CONTACT}")
     set(CPACK_DEBIAN_PACKAGE_SECTION "libdevel")
     set(CPACK_DEBIAN_PACKAGE_HOMEPAGE "${CPACK_PACKAGE_HOMEPAGE_URL}")
-    set(CPACK_DEBIAN_PACKAGE_ARCHITECTURE "all")
+    if(NOT JPLCZ_MICROFMT_INSTALL_TOOLS)
+        set(CPACK_DEBIAN_PACKAGE_ARCHITECTURE "all")
+    endif()
     set(CPACK_DEBIAN_FILE_NAME "DEB-DEFAULT")
 
     set(CPACK_RPM_PACKAGE_LICENSE "BSD-2-Clause")
     set(CPACK_RPM_PACKAGE_URL "${CPACK_PACKAGE_HOMEPAGE_URL}")
-    set(CPACK_RPM_PACKAGE_ARCHITECTURE "noarch")
+    if(NOT JPLCZ_MICROFMT_INSTALL_TOOLS)
+        set(CPACK_RPM_PACKAGE_ARCHITECTURE "noarch")
+    endif()
     set(CPACK_RPM_FILE_NAME "RPM-DEFAULT")
     set(CPACK_RPM_PACKAGE_DESCRIPTION "${CPACK_PACKAGE_DESCRIPTION_SUMMARY}")
 

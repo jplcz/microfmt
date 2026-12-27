@@ -26,7 +26,7 @@ jobs:
   release:
     name: Create GitHub release
     runs-on: ubuntu-26.04
-    timeout-minutes: 5
+    timeout-minutes: 30
 
     steps:
       - uses: actions/checkout@v7
@@ -49,6 +49,14 @@ jobs:
         env:
           TAG: ${{ steps.resolve.outputs.tag }}
         run: python3 scripts/changelog-section.py "$TAG" > "$RUNNER_TEMP/release-notes.md"
+
+      # The dependencies at the releases CMake pins, which a user of the tag
+      # gets: fails if one is not released yet, or too old.
+      - name: Build with the released dependencies
+        run: |
+          cmake -S . -B "$RUNNER_TEMP/build" -DCMAKE_BUILD_TYPE=Release \
+            -DJPLCZ_MICROFMT_BUILD_TESTS=OFF -DJPLCZ_MICROFMT_BUILD_BENCHMARKS=OFF
+          cmake --build "$RUNNER_TEMP/build" --parallel "$(nproc)"
 
       - name: Ensure tag exists
         run: |

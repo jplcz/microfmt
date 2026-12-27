@@ -59,7 +59,7 @@ public:
                   "allocation overlaps it until reset(), which takes the allocator exclusively") {
       T *first = ::new (static_cast<void *>(raw.data())) T();
       for (size_t i = 1; i < count; ++i) {
-        ::new (static_cast<void *>(raw.data() + i * sizeof(T))) T();
+        ::new (static_cast<void *>(first + i)) T();
       }
       return span<T>(first, count);
     }

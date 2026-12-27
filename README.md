@@ -435,7 +435,8 @@ the question:
    at their own fork, mirror, or pinned tag/commit instead of upstream.
 4. **The official repository, by default.** If neither of the above was set,
    `JPLCZ_MICROFMT_RELOCO_GIT_REPOSITORY`/`_GIT_TAG` default to
-   `https://github.com/jplcz/reloco.git`/`master`, so a plain
+   `https://github.com/jplcz/reloco.git` and the reloco release this version
+   was tested with, so a plain
    `FetchContent_MakeAvailable(jplcz_microfmt)` with no extra configuration
    still works out of the box.
 

@@ -29,6 +29,10 @@ concurrency:
   group: fuzz-${{ github.ref }}
   cancel-in-progress: true
 
+# Tested against the dependencies' master; releases use the versions CMake pins.
+env:
+  JPLCZ_MICROFMT_RELOCO_GIT_TAG: master
+
 jobs:
   changes:
     name: Detect fuzzing changes
