@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v0.8.0
+
 microfmt follows reloco's Rust-style memory safety (checked by reloco-tidy): raw pointers stay in `RELOCO_UNSAFE`
 code behind safe wrappers. Needs reloco 0.10.0 or newer.
 
