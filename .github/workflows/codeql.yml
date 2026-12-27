@@ -93,3 +93,18 @@ jobs:
         uses: github/codeql-action/analyze@v4
         with:
           category: /language:c-cpp
+          output: sarif-results
+          upload: failure-only
+
+      # Fetched dependencies are analyzed in their own repositories; paths-ignore has no effect on compiled languages.
+      - name: Drop results in fetched dependencies
+        run: |
+          jq '.runs[].results |= map(select(
+                (.locations[0].physicalLocation.artifactLocation.uri // "") | test("(^|/)_deps/") | not))' \
+            sarif-results/cpp.sarif > cpp.sarif
+
+      - name: Upload the results
+        uses: github/codeql-action/upload-sarif@v4
+        with:
+          sarif_file: cpp.sarif
+          category: /language:c-cpp
