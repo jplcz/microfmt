@@ -23,6 +23,9 @@ option(JPLCZ_MICROFMT_BUILD_TESTS
     "Build test suite" ${JPLCZ_MICROFMT_DEVELOPMENT_DEFAULT})
 option(JPLCZ_MICROFMT_BUILD_EXAMPLES
     "Build example apps" ${JPLCZ_MICROFMT_DEVELOPMENT_DEFAULT})
+option(JPLCZ_MICROFMT_BUILD_TOOLS
+    "Build the host tools (microfmt-decode, for logs sent by microfmt/log/deferred.hpp)"
+    ${JPLCZ_MICROFMT_DEVELOPMENT_DEFAULT})
 option(JPLCZ_MICROFMT_BUILD_BENCHMARKS
     "Build benchmark apps" ${JPLCZ_MICROFMT_DEVELOPMENT_DEFAULT})
 option(JPLCZ_MICROFMT_BUILD_FUZZERS
@@ -572,6 +575,13 @@ if(JPLCZ_MICROFMT_CHECK_NO_STD_TYPES)
     )
 endif()
 
+if(JPLCZ_MICROFMT_BUILD_TOOLS)
+    add_executable(microfmt-decode tools/microfmt-decode/microfmt_decode.cpp)
+    target_link_libraries(microfmt-decode PRIVATE jplcz_microfmt)
+    target_compile_definitions(microfmt-decode PRIVATE $<$<PLATFORM_ID:Windows>:NOMINMAX>)
+    jplcz_microfmt_enable_warnings(microfmt-decode)
+endif()
+
 if(JPLCZ_MICROFMT_BUILD_TESTS)
     get_property(_jplcz_microfmt_targets_before DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
     include(FetchContent)
@@ -688,7 +698,15 @@ if(JPLCZ_MICROFMT_BUILD_TESTS)
         tests/test_sbuf_sink.cpp
         tests/test_c_string_span_sink.cpp
         tests/test_memory_buffer.cpp
-        tests/test_sink_provider.cpp)
+        tests/test_sink_provider.cpp
+        tests/test_table_diff.cpp
+        tests/test_reloco_net_formatters.cpp
+        tests/test_i18n.cpp
+        tests/test_log_filter_syslog.cpp
+        tests/test_io_log_sink.cpp
+        tests/test_deferred_log.cpp
+        tests/test_trace_capture.cpp
+        tests/test_panic_source.cpp)
     target_link_libraries(jplcz_microfmt_tests PRIVATE jplcz_microfmt GTest::gtest_main
         nlohmann_json::nlohmann_json)
     target_compile_features(jplcz_microfmt_tests PRIVATE cxx_std_20)

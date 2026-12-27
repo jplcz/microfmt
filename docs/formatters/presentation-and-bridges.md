@@ -106,3 +106,38 @@ format("{:12}", bar_chart(labels.as_span(), counts.as_span()));
 - **Bar charts:** labels are padded by characters, not bytes. Negative values
   draw no bar, and the shorter of the two spans sets the number of lines.
 - **Memory:** nothing is buffered; each chart is written as it is computed.
+
+## Tables (`table.hpp`)
+
+Columns as wide as their content, in terminal columns, so that wide characters, combining marks and colors line up:
+
+```cpp
+constexpr reloco::array<table_column, 2> columns{{{"task"}, {"prio", text_align::right}}};
+format("{}", table(columns, rows.as_span()));      // rows of tuples, or give a function that prints a cell
+// +------+------+
+// | task | prio |
+// +------+------+
+// | idle |    0 |
+// +------+------+
+```
+
+- **Specs:** `u` for Unicode borders, `m` for Markdown, `p` for no borders; add `n` to leave out the titles.
+- **Cutting:** `table_column::max_width` cuts longer cells.
+- **Memory:** nothing is stored. Each cell is formatted twice, so it must give the same text both times.
+
+`text_width.hpp` has the measuring by itself: `text_width("日本")` is 4.
+
+## Differences (`text_diff.hpp`)
+
+```cpp
+reloco::array<std::uint32_t, 2048> work{};
+const auto d = text_diff::compute(expected, actual, work.as_span());   // result<text_diff>
+format("{}", *d);                                 // as diff -u
+format("{:s60}", *d);                             // side by side
+format("{}", inline_diff("retry=3", "retry=5"));  // retry=[-3-]{+5+}
+format("{}", value_diff(want, got, chars));       // any two values that can be printed
+```
+
+- **Specs:** a number sets the lines of context, or with `s` the width of a side; `c` adds colors.
+- **Memory:** the search works in `work`. If it is too small, the changed region is shown as a whole and `minimal()` is
+  false.

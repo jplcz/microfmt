@@ -435,6 +435,10 @@ ansi::style::colors_enabled=false; red("plain") → "plain"; reset → ""
 | UTF-16/UTF-32 text | `as_wide_string(...)`, reloco/std `u16`/`u32` views | `?` |
 | `4.70 kΩ`, `4.70e3` (floating) | `si(v, unit)`, `eng(v)` | `.N`, `a` (si) |
 | escaped C literal | `escaped(...)` | none |
+| table | `table(columns, rows.as_span()[, print_cell])` (`table.hpp`) | `u` Unicode, `m` Markdown, `p` plain, `n` no titles |
+| difference of texts | `text_diff::compute(a, b, work)` → `{}` of `*d` (`text_diff.hpp`) | `N` context lines, `c` colors, `sN` side by side |
+| difference in a line / of values | `inline_diff(a, b)`, `value_diff(a, b, work)` | none |
+| width on a terminal | `text_width(sv)`, `width_sink` (`text_width.hpp`) | - |
 | hash value | `as_hash(v)` | integer spec (`x`, `016X`…) |
 | errno text | `format_errno(e)` / `current_errno()` | none |
 | error_code / category | `error.hpp` | none |

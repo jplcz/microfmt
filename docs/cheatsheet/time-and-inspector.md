@@ -514,6 +514,11 @@ Output (colour codes stripped; timestamp varies):
 | Demangle | `as_demangled` | none |
 | Trap / backtrace | `remote_trap_view`, `remote_backtrace_view`, `hybrid_backtrace_view` | `#` verbose |
 | Registers | `register_context_view<Abi>` | none |
+| Source line of an address | `source_locator::open(elf)`, `frames(address, work)` (`source_locator.hpp`) | `source_frame`: `d` with directory |
+| Panic report | `panic::print_report(out, progress, cause, parts...)` (`panic_report.hpp`) | - |
 | Metadata / states | `concrete_metadata_map`, `task_state`, `thread_state` | none |
 | Markdown | `md::writer`, `md::bold/italic/strike/code/link/image` | none |
 | Logging | `basic_logger::info(fmt, ...)`, `MICROFMT_LOG_*` | normal format specs |
+| Log fields and scopes | `log::scope(logger, "name", log::field("id", 7))` (`log/scope.hpp`) | none |
+| Deferred log record | `log::deferred_record` (`log/deferred_decoder.hpp`) | `l` with time, level and place |
+| Packet in a line | `capture::ethernet_summary`, `ip_summary`, `usb_setup_summary` | none |

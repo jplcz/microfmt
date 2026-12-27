@@ -390,6 +390,10 @@ public:
       break;
     }
 
+    if (msg.scope.has_value()) {
+      microfmt::format_to(out, "{}: ", msg.scope.value());
+    }
+
     // Message payload + newline
     microfmt::format_to(out, "{}\n", msg.payload);
 

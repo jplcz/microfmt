@@ -153,6 +153,18 @@ template <typename T> inline reloco::array<char, 16> build_printf_float_format(c
   return dest;
 }
 
+/** @brief Prints a text too long for the buffer on the stack, as with an extreme precision. */
+template <typename Print>
+MICROFMT_NOINLINE void print_long_float(const Print &print_float, size_t length, const sink &out) noexcept {
+  reloco::vector<char> heap;
+  if (!heap.try_resize(length + 1)) {
+    return;
+  }
+  const reloco::span<char> text(heap);
+  (void)print_float(text);
+  out.write(microfmt::string_view::from_bytes(text.first(length)));
+}
+
 /**
  * @brief Formats a floating-point value via `snprintf` into the given sink.
  *
@@ -192,14 +204,7 @@ inline void format_float_via_printf(T val, const parsed_float_spec &spec, const 
     out.write(microfmt::string_view::from_bytes(buf.as_span().first(length)));
     return;
   }
-  // Stack buffer overflow fallback (rare for extreme precision)
-  reloco::vector<char> heap;
-  if (!heap.try_resize(length + 1)) {
-    return;
-  }
-  const reloco::span<char> text(heap);
-  (void)print_float(text);
-  out.write(microfmt::string_view::from_bytes(text.first(length)));
+  print_long_float(print_float, length, out);
 }
 
 } // namespace detail

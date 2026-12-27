@@ -16,7 +16,7 @@
 namespace microfmt::log::detail {
 
 /**
- * @brief Renders @p msg as `[logger] payload` (plus a trailing newline when
+ * @brief Renders @p msg as `[logger] scopes: payload` (plus a trailing newline when
  * @p newline is true) into a fixed-capacity buffer, truncating on overflow.
  *
  * Keeping the record in one buffer lets datagram transports emit it as a
@@ -27,6 +27,9 @@ void format_record_line(buffer_sink<Capacity> &buffer, const log_msg &msg, bool 
   const auto out = buffer.as_sink();
   if (!msg.logger_name.empty()) {
     microfmt::format_to(out, "[{}] ", msg.logger_name);
+  }
+  if (msg.scope.has_value()) {
+    microfmt::format_to(out, "{}: ", msg.scope.value());
   }
   microfmt::format_to(out, "{}", msg.payload);
   if (newline) {

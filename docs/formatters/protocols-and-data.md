@@ -140,3 +140,14 @@ microfmt::sink_data_target target(uart.as_sink());
 reloco::json_writer w(target);
 w.begin_object().key("up").value(true).end_object();
 ```
+
+## Network, HTTP and measurements of reloco
+
+| Header | Types | Example |
+|---|---|---|
+| `reloco_net.hpp` | IP and socket addresses, `io_events`, `url_view`, `civil_time` | `[fe80::1%2]:80` |
+| `reloco_http.hpp` | HTTP versions, headers, request and response heads | `GET /x HTTP/1.1 {host: a}` |
+| `reloco_histogram.hpp` | `reloco::histogram` | `n=3 min=1 p50=2 ... max=9`; `{:d}` for times, `{:b}` for bars |
+
+Secrets are hidden unless you ask for them: passwords in URLs, and headers such as `Authorization` and `Cookie`. The head
+of each file lists the specs. Errors of TLS and I/O print like other `reloco::error`s (`reloco.hpp`).

@@ -769,5 +769,10 @@ format_to(out, "{} {}", rok, rer);   // plain {} on reloco::result without this 
 | `fixed_point` | `reloco::fixed_point<Rep,Bits>` | `{:.Nf}`/`e` (no width) |
 | wide ints | `fixed_int<N>`, `fixed_uint<N>`, `__int128` (strict std) | `[#][0][width][x\|X]` |
 | time | `reloco::duration` / `instant` | `m/3 u/6 n/9 r/R` / none |
+| IP / socket address, `io_events` | plain value (`reloco_net.hpp`) | none |
+| `reloco::url_view` | plain value (`reloco_net.hpp`); a password prints as `***` | `r` as it is, `o` origin only |
+| `reloco::civil_time` | plain value (`reloco_net.hpp`) | `h` HTTP date |
+| HTTP heads and headers | plain value (`reloco_http.hpp`); secrets print as `***` | `h` with headers, `H` with secrets; header: `r` |
+| `reloco::histogram` | plain value (`reloco_histogram.hpp`) | `d` durations, `b[N]` bars |
 | misc reloco | `ordering`, `type_id`, `error`, `call_location(_ref)`, `masked_pointer`, `variant` | none |
 | debug dump with diagnostics | `as_debug(any/rc/weak_rc/flat_hash_*/result)` | none |

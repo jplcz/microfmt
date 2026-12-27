@@ -7,6 +7,7 @@
 /** @file log_msg.hpp @brief Structured log-record types and severity levels. */
 
 #include "../microfmt.hpp"
+#include "fields.hpp"
 #include <cstdint>
 #include <reloco/call_location.hpp>
 #include <reloco/type_id.hpp>
@@ -74,6 +75,8 @@ struct MICROFMT_API_CLASS RELOCO_POINTER log_msg {
   /** Where the record was logged (`file`/`line`). Empty when `RELOCO_ENABLE_CALL_LOCATION` is 0, or for records
    * logged without a location. Same two-word layout in every language mode and build setting. */
   reloco::call_location_ref loc{};
+  /** The scope it was logged in (`log/scope.hpp`), for the time of the call. */
+  reloco::optional_ref<const scope_node> scope{};
 };
 
 } // namespace microfmt::log

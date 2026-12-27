@@ -4,7 +4,23 @@
 
 #include <cstdint>
 #include <cstdio>
+#include <microfmt/capture/packet_summary.hpp>
+#include <microfmt/formatters/reloco_histogram.hpp>
+#include <microfmt/formatters/reloco_http.hpp>
+#include <microfmt/formatters/reloco_net.hpp>
+#include <microfmt/formatters/table.hpp>
+#include <microfmt/formatters/text_diff.hpp>
+#include <microfmt/i18n/messages.hpp>
+#include <microfmt/inspector/panic_report.hpp>
+#include <microfmt/inspector/source_locator.hpp>
+#include <microfmt/log/deferred.hpp>
+#include <microfmt/log/deferred_decoder.hpp>
+#include <microfmt/log/encoders.hpp>
+#include <microfmt/log/filter.hpp>
+#include <microfmt/log/otlp.hpp>
+#include <microfmt/log/scope.hpp>
 #include <microfmt/microfmt.hpp>
+#include <microfmt/trace/chrome_trace.hpp>
 #include <string_view>
 
 namespace {
@@ -189,6 +205,98 @@ MF_PROBE void probe_libc_snprintf_10_mixed_system_state(uint8_t id, int16_t temp
                   id, temp, voltage, sensor_name, status_cstr, calibrated ? "true" : "false",
                   static_cast<unsigned long long>(uptime), dma_buffer, rev_letter, checksum);
   }
+}
+
+// ============================================================================
+// Larger features: their buffers belong to the caller or to an object, not to the stack
+// ============================================================================
+
+using probe_histogram = reloco::histogram<3, 32>;
+
+MF_PROBE void probe_microfmt_histogram(const probe_histogram &h) {
+  volatile_sink vs;
+  microfmt::format_to(vs.as_sink(), "{} {:db}\n", h, h);
+}
+
+MF_PROBE void probe_microfmt_table(reloco::span<const reloco::string_view> names) {
+  volatile_sink vs;
+  static constexpr reloco::array<microfmt::table_column, 2> columns{{{"n"}, {"name"}}};
+  const auto view = microfmt::table(
+      columns, names, [](const reloco::string_view &row, std::size_t c, const microfmt::sink &out) noexcept {
+        if (c == 0) {
+          microfmt::format_to(out, "{}", row.size());
+        } else {
+          out.write(row);
+        }
+      });
+  microfmt::format_to(vs.as_sink(), "{:u}", view);
+}
+
+MF_PROBE void probe_microfmt_text_diff(const microfmt::text_diff &diff) {
+  volatile_sink vs;
+  microfmt::format_to(vs.as_sink(), "{} {:s30}", diff, diff);
+}
+
+MF_PROBE void probe_microfmt_packet(reloco::span<const std::byte> bytes) {
+  volatile_sink vs;
+  microfmt::format_to(vs.as_sink(), "{} {}", microfmt::capture::ethernet_summary(bytes),
+                      microfmt::capture::usb_setup_summary(bytes));
+}
+
+MF_PROBE std::size_t probe_microfmt_encoders(reloco::span<char> out, const microfmt::log::log_msg &msg,
+                                             microfmt::log::wall_clock clock) {
+  const microfmt::log::syslog5424_encoder syslog{};
+  return microfmt::log::line_encoder{clock}(out, msg).size() + microfmt::log::json_encoder{}(out, msg).size() +
+         microfmt::log::cbor_encoder{}(out, msg).size() + syslog(out, msg).size() +
+         microfmt::log::encode_otlp_record(out, msg, clock).size();
+}
+
+MF_PROBE bool probe_microfmt_filter(const microfmt::log::level_filter<> &filter, const char *text) {
+  return filter.set(text).has_value() && filter.enabled(text, microfmt::log::level::info);
+}
+
+MF_PROBE void probe_microfmt_trace(microfmt::trace::chrome_trace<> &trace, reloco::instant at, const char *name) {
+  trace.begin(at, {1, 2}, name, microfmt::log::field("a", 1), microfmt::log::field("b", reloco::string_view(name)));
+  trace.end(at, {1, 2});
+}
+
+MF_PROBE void probe_microfmt_source_frames(const microfmt::source_locator &debug, std::uint64_t address,
+                                           reloco::span<microfmt::source_frame> work) {
+  volatile_sink vs;
+  for (const microfmt::source_frame &f : debug.frames(address, work)) {
+    microfmt::format_to(vs.as_sink(), "{:d}", f);
+  }
+}
+
+MF_PROBE void probe_microfmt_translate(const microfmt::i18n::mo_file &catalog, unsigned n) {
+  volatile_sink vs;
+  microfmt::i18n::translate_plural_to(vs.as_sink(), catalog, n, MICROFMT_PLURAL("{} file", "{} files"), n);
+}
+
+// Runs when little stack may be left.
+MF_PROBE bool probe_microfmt_panic(const microfmt::sink &out, const microfmt::panic::progress &state, const char *why,
+                                   const microfmt::panic::backtrace_section &trace,
+                                   const microfmt::panic::stack_section &stack,
+                                   const microfmt::panic::log_section &log) {
+  return microfmt::panic::print_report(out, state, {why}, trace, stack, log);
+}
+
+struct probe_output {
+  void write(microfmt::string_view s) const noexcept {
+    volatile_sink vs;
+    vs.as_sink().write(s);
+  }
+};
+MF_PROBE void probe_microfmt_deferred(const microfmt::log::deferred_logger<probe_output> &log, int a, double b,
+                                      const char *c) {
+  MICROFMT_DEFER_INFO(log, "{} {} {}", a, b, c);
+}
+MF_PROBE bool probe_microfmt_deferred_decode(const microfmt::log::deferred_messages &messages,
+                                             const microfmt::log::deferred_frame &frame,
+                                             microfmt::log::deferred_record &record) {
+  volatile_sink vs;
+  microfmt::format_to(vs.as_sink(), "{:l}", record);
+  return messages.read(frame, record).has_value();
 }
 
 } // extern "C"

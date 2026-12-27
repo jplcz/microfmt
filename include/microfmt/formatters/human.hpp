@@ -62,6 +62,28 @@ template <> struct formatter<human_duration_view> {
     }
   }
 
+  // In functions of their own, so that the frame of format stays small.
+  MICROFMT_NOINLINE static void print_value(uint64_t whole, uint64_t tenths, microfmt::string_view unit,
+                                            const sink &out) noexcept {
+    microfmt::format_to(out, "{}", whole);
+    if (tenths != 0) {
+      out.put('.');
+      out.put(static_cast<char>('0' + tenths));
+    }
+    out.put(' ');
+    out.write(unit);
+  }
+  MICROFMT_NOINLINE static void print_part(uint64_t value, bool first, char unit, const sink &out) noexcept {
+    if (!first) {
+      out.put(' ');
+      if (value < 10) {
+        out.put('0');
+      }
+    }
+    microfmt::format_to(out, "{}", value);
+    out.put(unit);
+  }
+
   void format(const human_duration_view &v, const sink &out) const noexcept {
     const uint64_t secs = v.value.as_secs();
     if (secs < 60) {
@@ -74,16 +96,11 @@ template <> struct formatter<human_duration_view> {
         uint64_t size;
         microfmt::string_view name;
       };
-      const reloco::array<unit, 4> units{unit{1'000'000'000U, "s"}, unit{1'000'000U, "ms"}, unit{1'000U, "us"},
-                                         unit{1U, "ns"}};
+      static constexpr reloco::array<unit, 4> units{unit{1'000'000'000U, "s"}, unit{1'000'000U, "ms"},
+                                                    unit{1'000U, "us"}, unit{1U, "ns"}};
       for (const unit &u : units) {
         if (ns >= u.size || u.size == 1) {
-          const uint64_t tenths = (ns % u.size) * 10U / u.size;
-          if (tenths != 0) {
-            microfmt::format_to(out, "{}.{} {}", ns / u.size, tenths, u.name);
-          } else {
-            microfmt::format_to(out, "{} {}", ns / u.size, u.name);
-          }
+          print_value(ns / u.size, (ns % u.size) * 10U / u.size, u.name, out);
           return;
         }
       }
@@ -96,11 +113,7 @@ template <> struct formatter<human_duration_view> {
       ++first; // stops at minutes at the latest: secs >= 60
     }
     for (std::size_t i = first; i < parts.size() && i < first + max_units; ++i) {
-      if (i == first) {
-        microfmt::format_to(out, "{}{}", parts[i], names.substr(i, 1));
-      } else {
-        microfmt::format_to(out, " {:02}{}", parts[i], names.substr(i, 1));
-      }
+      print_part(parts[i], i == first, names[i], out);
     }
   }
 };

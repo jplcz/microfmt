@@ -2,6 +2,34 @@
 
 ## Unreleased
 
+Needs reloco 0.10.1 or newer.
+
+### Added
+
+Logging:
+
+- `log/deferred.hpp`: records sent as a number and raw arguments; `microfmt-decode` or `log/deferred_decoder.hpp` make
+  the text on the host, from the ELF file.
+- `log/filter.hpp`: levels per module (`warn,net=debug`), changeable at run time.
+- `log/scope.hpp`: nested scopes with fields, printed by all sinks.
+- `log/syslog5424.hpp`: RFC 5424 records with structured data, for UDP, TCP and TLS.
+- `sinks/io_log_sink.hpp`: sends records through a `reloco::io` reactor without blocking; counts dropped ones.
+- `sinks/otlp_http_sink.hpp`: sends records to an OpenTelemetry collector.
+
+Diagnostics:
+
+- `inspector/panic_report.hpp`: registers, backtrace, stack, waiting threads and last log lines by one call that survives
+  faults of its own.
+- `inspector/source_locator.hpp`: functions, inlined ones too, and lines from DWARF 2 to 5.
+- `trace/chrome_trace.hpp`: trace files for Perfetto.
+- `capture/pcapng.hpp`, `capture/packet_summary.hpp`: files for Wireshark, and packets in a line.
+
+Formatting:
+
+- `formatters/table.hpp`, `text_diff.hpp`, `text_width.hpp`: tables, differences, widths in terminal columns.
+- `formatters/reloco_net.hpp`, `reloco_http.hpp`, `reloco_histogram.hpp`: newer reloco types.
+- `i18n/messages.hpp`: translated messages with plural forms, from tables or gettext `.mo` files.
+
 ## v0.8.0
 
 microfmt follows reloco's Rust-style memory safety (checked by reloco-tidy): raw pointers stay in `RELOCO_UNSAFE`

@@ -37,6 +37,9 @@ Start with the guide that matches what you are building:
 | [Extending microfmt](docs/extending.md) | Copy-paste templates for custom formatters, sinks, and inspector providers |
 | [Forked log pipeline](docs/log-fanout.md) | One shared write point, per-pin storage and readers, FIFO-ordered writers |
 | [Log sink templates](docs/log-sinks-guide.md) | Ready-to-copy sinks: ring buffer, console, filter, batch |
+| [Filtering, context and export of logs](docs/log-export.md) | Levels per module, scopes with fields, syslog, OpenTelemetry, asynchronous sinks, deferred binary logging |
+| [Traces and packet captures](docs/trace-and-capture.md) | Trace files for Perfetto, pcapng files, packets in a line |
+| [Translated messages](docs/translation.md) | gettext files, plural forms, arguments checked at compile time |
 | [Lifetime safety](docs/lifetime-safety.md) | Borrowed values and pointers, lifetime annotations, and compiler diagnostics |
 | [Bare-metal hardware sinks](docs/bare-metal.md) | PL011 UART and ARM semihosting `microfmt::sink` adapters |
 | [GDB pretty printers](docs/gdb-pretty-printers.md) | Formatting microfmt sinks, buffers, and the logger in GDB: source, auto-load, or embed |

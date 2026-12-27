@@ -486,6 +486,9 @@ MICROFMT_LOGGER_INFO(logger, MICROFMT_STRING("sensor={} online"), 7);
 Define `MICROFMT_DEFAULT_LOGGER` before including `macros.hpp` to enable
 `MICROFMT_LOG_INFO(...)` and the related default-logger macros.
 
+Levels per module, scopes with fields, syslog, OpenTelemetry and deferred binary logging have a
+[guide of their own](log-export.md).
+
 ### Compiling log calls out entirely
 
 Run-time filtering (`logger.set_level(...)`) still leaves every format string,

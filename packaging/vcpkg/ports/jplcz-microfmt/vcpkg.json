@@ -7,7 +7,7 @@
   "dependencies": [
     {
       "name": "jplcz-reloco",
-      "version>=": "0.10.0"
+      "version>=": "0.10.1"
     },
     {
       "name": "vcpkg-cmake",

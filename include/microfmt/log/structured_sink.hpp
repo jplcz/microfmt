@@ -19,6 +19,7 @@
  * | `msg_bytes` | instead of `msg`, when the message is not valid UTF-8: its bytes (CBOR bytes; in JSON, base64url) |
  * | `truncated` | `true` when the message was cut to fit the record buffer |
  * | `file`, `line` | the call site, when known |
+ * | `scopes` | with `log/scope.hpp`, an array from the outermost: `[{"scope":"conn","id":7},{"scope":"request"}]` |
  * | `pid`, `tid`, `cpu`, `flags` | with an `extended_log_sink`: the `log_meta` (`cpu` when known, `flags` when set) |
  *
  * @code
@@ -33,6 +34,7 @@
  * a record that does not fit even without its message is dropped.
  */
 
+#include "../detail/utf8_text.hpp"
 #include "../microfmt.hpp"
 #include "extended_msg.hpp"
 #include "extended_sink.hpp"
@@ -49,6 +51,47 @@
 namespace microfmt::log {
 
 namespace detail {
+
+/** @brief The value of a field as it prints, cut to 80 bytes; as bytes if it is not UTF-8. */
+template <typename W> MICROFMT_NOINLINE void write_field_text(W &w, const field_ref &f) noexcept {
+  buffer_sink<80> text;
+  f.print(text.as_sink());
+  const microfmt::string_view s = microfmt::detail::without_cut_character(text.view());
+  if (s.is_valid_utf8()) {
+    w.value(s);
+  } else {
+    w.value(s.as_bytes());
+  }
+}
+
+/** @brief The value of a field; one that is neither a number nor a `bool` as text. */
+template <typename W> MICROFMT_NOINLINE void write_field_value(W &w, const field_ref &f) noexcept {
+  switch (f.type()) {
+  case field_ref::kind::boolean:
+    w.value(f.as_bool());
+    break;
+  case field_ref::kind::signed_integer:
+    w.value(f.as_signed());
+    break;
+  case field_ref::kind::unsigned_integer:
+    w.value(f.as_unsigned());
+    break;
+  default:
+    write_field_text(w, f);
+    break;
+  }
+}
+
+template <typename W> void write_scope(W &w, const scope_node &s) noexcept {
+  w.begin_object();
+  w.key("scope").value(s.name());
+  const auto one = [&w](const field_ref &f) noexcept {
+    w.key(f.name());
+    write_field_value(w, f);
+  };
+  s.visit(one);
+  w.end_object();
+}
 
 template <typename W>
 void write_log_record(W &w, const log_msg &msg, reloco::optional_ref<const log_meta> meta,
@@ -71,6 +114,14 @@ void write_log_record(W &w, const log_msg &msg, reloco::optional_ref<const log_m
     const reloco::call_location loc = msg.loc.value();
     w.key("file").value(microfmt::string_view(loc.file));
     w.key("line").value(loc.line);
+  }
+  if (msg.scope.has_value()) {
+    w.key("scopes").begin_array();
+    const std::size_t depth = msg.scope.value().depth();
+    for (std::size_t i = 0; i < depth; ++i) {
+      write_scope(w, msg.scope.value().at(i));
+    }
+    w.end_array();
   }
   if (meta.has_value()) {
     const log_meta &m = meta.value();
@@ -114,44 +165,56 @@ template <bool Json>
   }
 }
 
-/** @brief Writes @p msg as one JSON line (`Json`) or one CBOR item to @p target, in a single `write`. */
-template <bool Json, std::size_t Capacity>
-void emit_log_record(const sink &target, const log_msg &msg, reloco::optional_ref<const log_meta> meta) noexcept {
-  reloco::array<std::byte, Capacity> buf{};
+/** @brief Writes @p msg as one JSON line (`Json`) or one CBOR item into @p buffer and returns it, its message cut if it
+ * must be; nothing if it does not fit even without the message. */
+template <bool Json>
+[[nodiscard]] microfmt::string_view encode_log_record(span<char> buffer RELOCO_LIFETIMEBOUND, const log_msg &msg,
+                                                      reloco::optional_ref<const log_meta> meta) noexcept {
+  const span<std::byte> buf = buffer.as_writable_bytes();
   const microfmt::string_view payload = msg.payload;
+  const auto fitted = [&buffer](std::size_t n) noexcept {
+    return microfmt::string_view(span<const char>(buffer.first(n)));
+  };
   {
-    reloco::buffer_sink out(buf.as_span());
+    reloco::buffer_sink out(buf);
     const reloco::result<void> r = build_log_record<Json>(out, msg, meta, payload, false);
     if (r) {
-      target.write(out.text());
-      return;
+      return fitted(out.text().size());
     }
     if (r.error() != reloco::error::capacity_exceeded) {
-      return;
+      return {};
     }
   }
   // Too long: find the longest message prefix that fits, between `fits` (fits) and `fails` (does not).
   std::size_t fits = 0;
   std::size_t fails = payload.size();
   {
-    reloco::buffer_sink out(buf.as_span());
+    reloco::buffer_sink out(buf);
     if (!build_log_record<Json>(out, msg, meta, microfmt::string_view(), true)) {
-      return; // does not fit even without the message
+      return {}; // does not fit even without the message
     }
   }
   while (fails - fits > 1) {
     const std::size_t mid = fits + (fails - fits) / 2;
-    reloco::buffer_sink out(buf.as_span());
+    reloco::buffer_sink out(buf);
     if (build_log_record<Json>(out, msg, meta, utf8_prefix(payload, mid), true)) {
       fits = mid;
     } else {
       fails = mid;
     }
   }
-  reloco::buffer_sink out(buf.as_span());
-  if (build_log_record<Json>(out, msg, meta, utf8_prefix(payload, fits), true)) {
-    target.write(out.text());
+  reloco::buffer_sink out(buf);
+  if (!build_log_record<Json>(out, msg, meta, utf8_prefix(payload, fits), true)) {
+    return {};
   }
+  return fitted(out.text().size());
+}
+
+/** @brief Writes @p msg as one JSON line (`Json`) or one CBOR item to @p target, in a single `write`. */
+template <bool Json, std::size_t Capacity>
+void emit_log_record(const sink &target, const log_msg &msg, reloco::optional_ref<const log_meta> meta) noexcept {
+  reloco::array<char, Capacity> buf{};
+  target.write(encode_log_record<Json>(buf.as_span(), msg, meta));
 }
 
 } // namespace detail

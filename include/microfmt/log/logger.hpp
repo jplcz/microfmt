@@ -176,6 +176,13 @@ public:
     }
   }
 
+  /** @brief Logs a record that belongs to @p scope (what `log::scope` calls). */
+  template <typename Format, typename... Args>
+  void log_in(const scope_node &scope, reloco::call_location_ref loc, level lvl, Format fmt_str,
+              const Args &...args) const noexcept {
+    log_scoped(reloco::optional_ref<const scope_node>(scope), loc, lvl, fmt_str, args...);
+  }
+
   /** @brief Logs with an explicit call location (what the `MICROFMT_LOGGER_*` macros pass). */
   template <typename... Args>
   void log_loc(reloco::call_location_ref loc, level lvl, microfmt::string_view fmt_str,
@@ -215,6 +222,12 @@ private:
 
   template <typename Format, typename... Args>
   void log_impl(reloco::call_location_ref loc, level lvl, Format fmt_str, const Args &...args) const noexcept {
+    log_scoped({}, loc, lvl, fmt_str, args...);
+  }
+
+  template <typename Format, typename... Args>
+  void log_scoped(reloco::optional_ref<const scope_node> scope, reloco::call_location_ref loc, level lvl,
+                  Format fmt_str, const Args &...args) const noexcept {
     if (!should_log(lvl) || sink_count_ == 0) {
       return;
     }
@@ -230,6 +243,7 @@ private:
     msg.time = microfmt::instant::now();
     msg.payload = buf.view();
     msg.loc = loc;
+    msg.scope = scope;
 
     dispatch(msg);
   }

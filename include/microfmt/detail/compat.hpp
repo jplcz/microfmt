@@ -220,3 +220,10 @@
 #else
 #define MICROFMT_HAS_DLOG 1
 #endif
+
+/** @brief Keeps the buffers of a function that is seldom called out of its caller's stack frame. */
+#if defined(_MSC_VER) && !defined(__clang__)
+#define MICROFMT_NOINLINE __declspec(noinline)
+#else
+#define MICROFMT_NOINLINE __attribute__((noinline))
+#endif

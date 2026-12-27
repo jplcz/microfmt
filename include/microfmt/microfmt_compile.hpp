@@ -51,6 +51,8 @@
 // (i.e. as soon as any of their entities switch from a plain `inline`
 // definition to MICROFMT_API + a sibling *.ipp file); consumers are
 // unaffected either way, since they only include what they actually use.
+#include "capture/packet_summary.hpp"
+#include "capture/pcapng.hpp"
 #include "formatters/ansi.hpp"
 #include "formatters/bitfield.hpp"
 #include "formatters/error.hpp"
@@ -58,10 +60,23 @@
 #include "formatters/hexdump.hpp"
 #include "formatters/pointer.hpp"
 #include "formatters/redact.hpp"
+#include "formatters/reloco_http.hpp"
+#include "formatters/reloco_net.hpp"
 #include "formatters/semver.hpp"
 #include "formatters/styled.hpp"
+#include "formatters/table.hpp"
+#include "formatters/text_diff.hpp"
+#include "formatters/text_width.hpp"
 #include "formatters/uuid.hpp"
+#include "i18n/messages.hpp"
+#include "inspector/panic_report.hpp"
+#include "inspector/source_locator.hpp"
+#include "log/deferred.hpp"
+#include "log/deferred_decoder.hpp"
+#include "log/fields.hpp"
 #include "log/logger.hpp"
+#include "log/otlp.hpp"
+#include "log/syslog5424.hpp"
 #include "printf.hpp"
 
 // fallible_address_space.hpp's MICROFMT_API recovery-context accessors
