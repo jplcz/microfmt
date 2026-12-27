@@ -81,7 +81,7 @@ inline constexpr reloco::array<level_name, 10> level_names{{{"trace", level::tra
 namespace detail {
 
 /** @brief Whether @p pattern, where `*` is any characters, fits the module @p name or one that contains it. */
-[[nodiscard]] constexpr bool module_matches(microfmt::string_view pattern, microfmt::string_view name) noexcept {
+[[nodiscard]] inline bool module_matches(microfmt::string_view pattern, microfmt::string_view name) noexcept {
   std::size_t p = 0;
   std::size_t n = 0;
   std::size_t star = microfmt::string_view::npos; // after the last `*`, and the name's end of what it stands for
