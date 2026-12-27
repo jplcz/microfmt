@@ -30,6 +30,10 @@ Formatting:
 - `formatters/reloco_net.hpp`, `reloco_http.hpp`, `reloco_histogram.hpp`: newer reloco types.
 - `i18n/messages.hpp`: translated messages with plural forms, from tables or gettext `.mo` files.
 
+### Fixed
+
+- `MICROFMT_SHARED` libraries lacked the code of `base_views.hpp`.
+
 ## v0.8.0
 
 microfmt follows reloco's Rust-style memory safety (checked by reloco-tidy): raw pointers stay in `RELOCO_UNSAFE`

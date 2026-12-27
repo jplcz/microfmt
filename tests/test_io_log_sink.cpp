@@ -186,11 +186,11 @@ TEST(IoLogSinkTest, ManyThreadsLogWhileOthersSend) {
       continue;
     }
     ++lines;
-    int t = -1;
-    int i = -1;
-    RELOCO_UNSAFE("line ends with a zero, and the format takes two ints") {
-      ASSERT_EQ(std::sscanf(line.c_str(), "INFO  %d %d", &t, &i), 2) << line;
-    }
+    ASSERT_EQ(line.substr(0, 6), "INFO  ");
+    const std::size_t space = line.find(' ', 6);
+    ASSERT_NE(space, std::string::npos) << line;
+    const int t = std::stoi(line.substr(6, space - 6));
+    const int i = std::stoi(line.substr(space + 1));
     ASSERT_GT(i, last.at(static_cast<std::size_t>(t)));
     last.at(static_cast<std::size_t>(t)) = i;
   }

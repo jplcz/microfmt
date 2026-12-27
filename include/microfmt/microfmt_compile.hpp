@@ -54,6 +54,7 @@
 #include "capture/packet_summary.hpp"
 #include "capture/pcapng.hpp"
 #include "formatters/ansi.hpp"
+#include "formatters/base_views.hpp"
 #include "formatters/bitfield.hpp"
 #include "formatters/error.hpp"
 #include "formatters/escaped.hpp"

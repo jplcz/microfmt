@@ -563,10 +563,14 @@ if(JPLCZ_MICROFMT_CHECK_NO_STD_TYPES)
         COMMAND "${Python3_EXECUTABLE}"
             "${CMAKE_CURRENT_SOURCE_DIR}/scripts/check-no-std-types.py"
             --include-dir "${CMAKE_CURRENT_SOURCE_DIR}/include"
+        COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/scripts/check-compile-header.py"
+            "${CMAKE_CURRENT_SOURCE_DIR}/include/microfmt/microfmt_compile.hpp"
         COMMAND "${CMAKE_COMMAND}" -E touch
             "${CMAKE_CURRENT_BINARY_DIR}/jplcz_microfmt_check_no_std_types.stamp"
         DEPENDS ${JPLCZ_MICROFMT_PUBLIC_HEADERS}
             "${CMAKE_CURRENT_SOURCE_DIR}/scripts/check-no-std-types.py"
+            "${CMAKE_CURRENT_SOURCE_DIR}/scripts/check-compile-header.py"
         COMMENT "Checking include/ for disallowed std:: usage (scripts/check-no-std-types.py)"
         VERBATIM
     )
