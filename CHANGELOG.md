@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v0.10.0
+
 Needs reloco 0.12.0 or newer.
 
 - `formatters/reloco_coap.hpp`, `formatters/reloco_modbus.hpp`, `formatters/reloco_mqtt.hpp`: messages of reloco's CoAP,
