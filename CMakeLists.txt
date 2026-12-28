@@ -6,7 +6,7 @@ cmake_minimum_required(VERSION 3.20)
 project(jplcz_microfmt VERSION 0.9.0 LANGUAGES CXX)
 
 # The oldest release that works; also in conanfile.py and packaging/vcpkg.
-set(JPLCZ_MICROFMT_RELOCO_VERSION 0.11.0)
+set(JPLCZ_MICROFMT_RELOCO_VERSION 0.12.0)
 
 if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
     set(JPLCZ_MICROFMT_IS_TOP_LEVEL ON)
