@@ -392,7 +392,7 @@ template <typename Traits> void write_object(const sink &out, const object_t<Tra
 
 /** @brief Follows @p thread's wait chain through @p Traits (see the file comment). */
 template <typename Thread, typename Traits = wait_graph_traits<Thread>>
-[[nodiscard]] wait_chain_report<Traits> analyze_wait_chain(const Thread &thread,
+[[nodiscard]] wait_chain_report<Traits> analyze_wait_chain(const Thread &thread RELOCO_LIFETIMEBOUND,
                                                            const wait_analysis_options &options = {}) noexcept {
   static_assert(std::is_same_v<Thread, typename Traits::thread_type>, "Traits::thread_type must be Thread");
   using detail::wait_graph::more_urgent;
