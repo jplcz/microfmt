@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: BSD-2-Clause
 
 cmake_minimum_required(VERSION 3.20)
-project(jplcz_microfmt VERSION 0.9.0 LANGUAGES CXX)
+project(jplcz_microfmt VERSION 0.10.0 LANGUAGES CXX)
 
 # The oldest release that works; also in conanfile.py and packaging/vcpkg.
 set(JPLCZ_MICROFMT_RELOCO_VERSION 0.12.0)
