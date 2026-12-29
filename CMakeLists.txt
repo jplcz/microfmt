@@ -740,7 +740,12 @@ if(JPLCZ_MICROFMT_BUILD_TESTS)
         tests/test_deferred_log.cpp
         tests/test_trace_capture.cpp
         tests/test_ctf_trace.cpp
+        tests/test_function_trace.cpp
         tests/test_panic_source.cpp)
+    if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang" AND NOT MSVC)
+        set_source_files_properties(tests/test_function_trace.cpp PROPERTIES
+            COMPILE_OPTIONS "-finstrument-functions" COMPILE_DEFINITIONS MICROFMT_TEST_INSTRUMENTED)
+    endif()
     target_link_libraries(jplcz_microfmt_tests PRIVATE jplcz_microfmt GTest::gtest_main
         nlohmann_json::nlohmann_json)
     target_compile_features(jplcz_microfmt_tests PRIVATE cxx_std_20)

@@ -10,6 +10,7 @@ Needs reloco 0.14.0 or newer.
 - `sinks/live_area.hpp`: lines at the bottom of a terminal that change in place while other output goes on above them;
   `sinks/progress_line.hpp`: progress bars with speed and time left; `sinks/live_log_sink.hpp`: logs above them.
 - `trace/ctf_trace.hpp`: traces in the Common Trace Format, for Trace Compass and `babeltrace2`.
+- `trace/function_trace.hpp`: records which functions are called and how long they take (`-finstrument-functions`), and shows it as text, in Perfetto, or as CTF.
 
 ## v0.10.0
 

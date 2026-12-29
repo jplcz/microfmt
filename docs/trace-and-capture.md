@@ -51,6 +51,47 @@ $ babeltrace2 trace/
   the trace says that it is one of a Linux kernel by LTTng. That is what the views of Trace Compass for CPUs, tasks and
   interrupts look for.
 
+## Which functions are called (`trace/function_trace.hpp`)
+
+GCC and Clang call a hook at the beginning and end of each function that is compiled with `-finstrument-functions`.
+`function_recorder` keeps the last of these calls in memory, 16 bytes for each beginning and end.
+
+```cpp
+namespace trace = microfmt::trace;
+static const trace::function_recorder<4096> recorder;             // one for each CPU, or thread
+
+MICROFMT_NO_INSTRUMENT static const auto &recorder_here() noexcept {
+  RELOCO_UNSAFE("there is one CPU") { return recorder; }
+}
+MICROFMT_FUNCTION_TRACE_HOOKS(recorder_here)                      // in one file, compiled without the option
+
+recorder_here().start();
+work();
+recorder_here().stop();
+
+static trace::function_calls<> calls;                             // memory for the analysis
+trace::print_function_graph(console, recorder_here(), calls, names);
+```
+
+```text
+     TIME us    DURATION us
+       0.000                 fib(int) {
+       0.440                   fib(int) {
+       0.600          0.180      fib(int);
+       1.000          0.160      fib(int);
+       1.330          0.890    } fib(int)
+       1.480          0.150    fib(int);
+       1.780          1.780  } fib(int)
+```
+
+- `names` writes the name of an address to a sink, such as from a symbol table or `dladdr`. Without it there are
+  addresses, for `addr2line` on the host.
+- `write_function_trace` writes the same to a `chrome_trace`, for Perfetto, or to a `ctf_stream`.
+- A hook takes some 25 ns with a cycle counter (`function_recorder<4096, my_counter>`, and its `frequency` in the
+  options), and some 70 ns with `reloco::instant`. `shortest` in the options leaves out calls that took less, which
+  makes the memory last longer.
+- Clang does not call the hook when an exception leaves a function. Such a call ends with the next one around it.
+
 ## Packet captures (`capture/pcapng.hpp`)
 
 `pcapng_writer` writes a file for Wireshark to any sink.
