@@ -739,6 +739,7 @@ if(JPLCZ_MICROFMT_BUILD_TESTS)
         tests/test_live_area.cpp
         tests/test_deferred_log.cpp
         tests/test_trace_capture.cpp
+        tests/test_ctf_trace.cpp
         tests/test_panic_source.cpp)
     target_link_libraries(jplcz_microfmt_tests PRIVATE jplcz_microfmt GTest::gtest_main
         nlohmann_json::nlohmann_json)

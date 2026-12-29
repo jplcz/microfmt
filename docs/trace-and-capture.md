@@ -24,6 +24,33 @@ trace.finish();
 A track is a process and a thread, or whatever pair of numbers suits you. The file can be read without `finish()`, as
 after a crash.
 
+## Traces for Trace Compass and babeltrace (`trace/ctf_trace.hpp`)
+
+`ctf_stream` writes the Common Trace Format (CTF 1.8): binary, with 12 bytes for an event and those of its arguments,
+and some 20 ns to write one. Use it where the JSON of `chrome_trace` is too large or too slow.
+
+```cpp
+namespace trace = microfmt::trace;
+inline constexpr trace::ctf_event<std::uint32_t, microfmt::string_view> received(1, "net_rx", "bytes", "from");
+
+trace::write_ctf_metadata(metadata_file, {}, received);     // the file `metadata` in the directory of the trace
+static trace::ctf_stream stream(file, cpu);                 // another file there, one for each CPU
+stream.event(now, received, n, "eth0");
+stream.flush();
+```
+
+```console
+$ babeltrace2 trace/
+[23:13:20.000001005] (+?.?????????) net_rx: { cpu_id = 0 }, { bytes = 1514, from = "eth0" }
+```
+
+- A device may keep the metadata out of its image: a program on the host can write it from the same declarations.
+- A stream has no lock, and one packet of memory (4 KiB unless told otherwise). A file that was cut off is good up to
+  its last whole packet.
+- With `ctf_options::kernel` and the events `ctf_sched_switch`, `ctf_sched_wakeup`, `ctf_irq_entry` and `ctf_irq_exit`,
+  the trace says that it is one of a Linux kernel by LTTng. That is what the views of Trace Compass for CPUs, tasks and
+  interrupts look for.
+
 ## Packet captures (`capture/pcapng.hpp`)
 
 `pcapng_writer` writes a file for Wireshark to any sink.

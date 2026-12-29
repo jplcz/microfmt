@@ -9,6 +9,7 @@ Needs reloco 0.14.0 or newer.
 - `sinks/flash_log_sink.hpp`: log records in flash memory that survive a loss of power, also compressed and encrypted.
 - `sinks/live_area.hpp`: lines at the bottom of a terminal that change in place while other output goes on above them;
   `sinks/progress_line.hpp`: progress bars with speed and time left; `sinks/live_log_sink.hpp`: logs above them.
+- `trace/ctf_trace.hpp`: traces in the Common Trace Format, for Trace Compass and `babeltrace2`.
 
 ## v0.10.0
 
