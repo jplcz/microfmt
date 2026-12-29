@@ -20,6 +20,7 @@ and UndefinedBehaviorSanitizer (signed overflow traps, as in every microfmt buil
 | `fuzz_scan` | `scan` and `scan_prefix` with runtime format and text, into integers, floats, words, characters and booleans | `consumed` stays inside the text; `scan` succeeds exactly when `scan_prefix` consumes the whole text; scanned words come from the text |
 | `fuzz_numbers` | `parse<T>` for every integer width in every radix, `float` and `double` | **Differential against `std::from_chars`**: same acceptance and value for integers, same bits for floats (an underflow, which `parse` rounds to zero as Rust does, aside) |
 | `fuzz_lexer` | The lexer under every preset (C, C++, Lua, SQL, TOML, INI, config, JSON), with and without whitespace and comment tokens; `parse_expression` over a small integer grammar | Tokens are the source's bytes at their offsets, move forward, consume input and end within size + 1 tokens; `peek()` matches `next()`; expression errors point into the source; parsing is deterministic |
+| `fuzz_sealed_log` | `log_opener` over files of encrypted batches that were cut, changed, repeated and mixed with other bytes | Only batches as they were written come out, with their numbers; the reader ends at the end of the file |
 
 Each harness starts with control bytes that pick the arguments, the type or the preset; the comment at the top of
 each file describes its input layout. A runtime format may ask for any width (`{:999999999}`): the harnesses count

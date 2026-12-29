@@ -64,6 +64,8 @@ public:
     return b;
   }
 
+  [[nodiscard]] bool empty() const noexcept { return bytes_.empty(); }
+
   /** Text up to the next NUL byte (consumed, not included), or the rest of the input. */
   microfmt::string_view text() noexcept {
     std::size_t n = 0;

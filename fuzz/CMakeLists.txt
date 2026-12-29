@@ -70,5 +70,6 @@ add_jplcz_microfmt_fuzzer(fuzz_printf fuzz_printf.cpp)
 add_jplcz_microfmt_fuzzer(fuzz_scan fuzz_scan.cpp)
 add_jplcz_microfmt_fuzzer(fuzz_numbers fuzz_numbers.cpp)
 add_jplcz_microfmt_fuzzer(fuzz_lexer fuzz_lexer.cpp)
+add_jplcz_microfmt_fuzzer(fuzz_sealed_log fuzz_sealed_log.cpp)
 
 add_custom_target(jplcz_microfmt_fuzzers DEPENDS ${JPLCZ_MICROFMT_FUZZ_TARGETS})

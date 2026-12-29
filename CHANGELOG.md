@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+Needs reloco 0.14.0 or newer.
+
+- `sinks/packed_log_sink.hpp`: compressed log files, which `zcat` or `lz4cat` read. With `log/log_sealing.hpp` they are
+  encrypted for a key that is not on the machine; `microfmt-logopen` or `log_opener` read them.
+- `sinks/flash_log_sink.hpp`: log records in flash memory that survive a loss of power, also compressed and encrypted.
+
 ## v0.10.0
 
 Needs reloco 0.12.0 or newer.

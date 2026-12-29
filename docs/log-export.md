@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: 2026 Jarosław Pelczar
 SPDX-License-Identifier: BSD-2-Clause
 -->
 
-# Filtering, context and export of logs
+# Filtering, context, storage and export of logs
 
 Everything here works with the loggers of [Using microfmt](usage.md#logging), allocates nothing while logging, and keeps
 its buffers inside the sink, not on the stack.
@@ -17,6 +17,9 @@ its buffers inside the sink, not on the stack.
 | RFC 5424 syslog | `log/syslog5424.hpp` |
 | OpenTelemetry | `sinks/otlp_http_sink.hpp` |
 | A few bytes per record, text made on the host | `log/deferred.hpp` |
+| Compressed log files | `sinks/packed_log_sink.hpp` |
+| Log files that only somebody else can read | `log/log_sealing.hpp` |
+| Records in flash memory that survive a reset | `sinks/flash_log_sink.hpp` |
 
 ## Levels per module
 
@@ -80,3 +83,57 @@ $ microfmt-decode firmware.elf < /dev/ttyUSB0
   formatted by the device and sent as text.
 - **Limits:** 254 bytes for a record and 16 arguments. Long strings are cut. Named arguments are not supported.
 - **Lost data:** frames have a checksum and a sequence number, so the host shows how many records are missing.
+
+## Compressed log files
+
+```cpp
+static microfmt::rotating_file_sink<> file("app.log.gz", 1 << 20, 5);
+static log::packed_log_sink out(file);                    // too large for a stack
+log::logger logger("app", out.as_sink());
+```
+
+`zcat`, `zless` and `zgrep` read the files. With `log::lz4_packing` it is `lz4cat`, and faster.
+
+- Records are packed in batches of 32 KiB. A batch is written when it is full, with each record of the level `err` or
+  above, and on `out.flush()`. Call that every few seconds: what is in memory is lost if the machine stops.
+- Every batch can be read without the others. A file that was cut off, or continued after a restart, is no problem.
+- `gzip_packing<12>` and a `Batch` of 4096 bytes need some 32 KiB of memory in all, the defaults 230 KiB.
+- Whoever fills a batch compresses it. If that is too slow, put an `async_queue_sink` in front.
+
+## Encrypted log files
+
+The machine that logs has a public key only. It cannot read its own old logs, and neither can who takes it.
+
+```console
+$ microfmt-logopen --new-key > logs.key                   # keep this file elsewhere
+public key: ee8eacd2553ff641a7e3991c435aac2c9466d413c102795b2e95aa3b17e19807
+```
+
+```cpp
+static log::log_sealer<> sealer(public_key, random);      // 32 new random bytes at every start: they are secret
+static log::packed_log_sink out(file, sealer);            // compresses, then encrypts
+```
+
+```console
+$ microfmt-logopen logs.key app.log.2 app.log.1 app.log
+```
+
+- Changed, missing and repeated batches are noticed, and the rest is still printed. That the end of a log is missing
+  cannot be noticed, nor that somebody else with the public key wrote a log of their own.
+- The format is HPKE (RFC 9180) and is described in `log/log_sealing.hpp`. `log_opener` reads it in a program of yours.
+- **Choose a crypto library** with one of reloco's `RELOCO_CRYPTO_*` macros, and build the tool with
+  `JPLCZ_MICROFMT_TOOLS_USE_OPENSSL`. Without that, reloco's own code does the work, which is **not meant for security**.
+  The library also makes `log_sealer<reloco::aes_256_gcm>` possible.
+
+## In flash memory
+
+```cpp
+static auto flash = reloco::flash_log<my_flash>::open(my_flash(...));     // see reloco's flash_log.hpp
+static log::flash_log_sink keep(*flash, {}, log::level::warn);
+log::logger logger("app", console.as_sink(), keep.as_sink());
+```
+
+A record is in the memory when the call returns. When the memory is full, the newest take the place of the oldest.
+After a restart, `keep.print(position, uart, buffer)` prints what is there, and later what has been added.
+
+To have more records in the memory, compress them: a `packed_log_sink` whose target is a `log::flash_log_writer`.

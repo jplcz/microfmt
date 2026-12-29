@@ -6,7 +6,7 @@ cmake_minimum_required(VERSION 3.20)
 project(jplcz_microfmt VERSION 0.10.0 LANGUAGES CXX)
 
 # The oldest release that works; also in conanfile.py and packaging/vcpkg.
-set(JPLCZ_MICROFMT_RELOCO_VERSION 0.12.0)
+set(JPLCZ_MICROFMT_RELOCO_VERSION 0.14.0)
 
 if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
     set(JPLCZ_MICROFMT_IS_TOP_LEVEL ON)
@@ -27,8 +27,12 @@ option(JPLCZ_MICROFMT_BUILD_TESTS
 option(JPLCZ_MICROFMT_BUILD_EXAMPLES
     "Build example apps" ${JPLCZ_MICROFMT_DEVELOPMENT_DEFAULT})
 option(JPLCZ_MICROFMT_BUILD_TOOLS
-    "Build the host tools (microfmt-decode, for logs sent by microfmt/log/deferred.hpp)"
+    "Build the host tools (microfmt-decode, for logs sent by microfmt/log/deferred.hpp; microfmt-logopen, for \
+logs encrypted by microfmt/log/log_sealing.hpp)"
     ${JPLCZ_MICROFMT_DEVELOPMENT_DEFAULT})
+option(JPLCZ_MICROFMT_TOOLS_USE_OPENSSL
+    "Let microfmt-logopen use OpenSSL. Without it, it has reloco's own cryptography, which is not meant for security"
+    OFF)
 option(JPLCZ_MICROFMT_BUILD_BENCHMARKS
     "Build benchmark apps" ${JPLCZ_MICROFMT_DEVELOPMENT_DEFAULT})
 option(JPLCZ_MICROFMT_BUILD_FUZZERS
@@ -595,6 +599,16 @@ if(JPLCZ_MICROFMT_BUILD_TOOLS)
     target_link_libraries(microfmt-decode PRIVATE jplcz_microfmt)
     target_compile_definitions(microfmt-decode PRIVATE $<$<PLATFORM_ID:Windows>:NOMINMAX>)
     jplcz_microfmt_enable_warnings(microfmt-decode)
+
+    add_executable(microfmt-logopen tools/microfmt-logopen/microfmt_logopen.cpp)
+    target_link_libraries(microfmt-logopen PRIVATE jplcz_microfmt)
+    target_compile_definitions(microfmt-logopen PRIVATE $<$<PLATFORM_ID:Windows>:NOMINMAX>)
+    jplcz_microfmt_enable_warnings(microfmt-logopen)
+    if(JPLCZ_MICROFMT_TOOLS_USE_OPENSSL)
+        find_package(OpenSSL 1.1.1 REQUIRED COMPONENTS Crypto)
+        target_link_libraries(microfmt-logopen PRIVATE OpenSSL::Crypto)
+        target_compile_definitions(microfmt-logopen PRIVATE RELOCO_CRYPTO_OPENSSL)
+    endif()
 endif()
 
 if(JPLCZ_MICROFMT_BUILD_TESTS)
@@ -720,6 +734,8 @@ if(JPLCZ_MICROFMT_BUILD_TESTS)
         tests/test_i18n.cpp
         tests/test_log_filter_syslog.cpp
         tests/test_io_log_sink.cpp
+        tests/test_packed_log_sink.cpp
+        tests/test_flash_log_sink.cpp
         tests/test_deferred_log.cpp
         tests/test_trace_capture.cpp
         tests/test_panic_source.cpp)
@@ -1241,7 +1257,7 @@ if(JPLCZ_MICROFMT_INSTALL)
     endif()
 
     if(JPLCZ_MICROFMT_BUILD_TOOLS AND JPLCZ_MICROFMT_INSTALL_TOOLS AND NOT JPLCZ_MICROFMT_INSTALL_HEADERS_ONLY)
-        install(TARGETS microfmt-decode RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}" COMPONENT Tools)
+        install(TARGETS microfmt-decode microfmt-logopen RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}" COMPONENT Tools)
     endif()
 
     install(
