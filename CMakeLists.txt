@@ -736,6 +736,7 @@ if(JPLCZ_MICROFMT_BUILD_TESTS)
         tests/test_io_log_sink.cpp
         tests/test_packed_log_sink.cpp
         tests/test_flash_log_sink.cpp
+        tests/test_live_area.cpp
         tests/test_deferred_log.cpp
         tests/test_trace_capture.cpp
         tests/test_panic_source.cpp)

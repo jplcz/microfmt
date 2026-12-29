@@ -7,6 +7,8 @@ Needs reloco 0.14.0 or newer.
 - `sinks/packed_log_sink.hpp`: compressed log files, which `zcat` or `lz4cat` read. With `log/log_sealing.hpp` they are
   encrypted for a key that is not on the machine; `microfmt-logopen` or `log_opener` read them.
 - `sinks/flash_log_sink.hpp`: log records in flash memory that survive a loss of power, also compressed and encrypted.
+- `sinks/live_area.hpp`: lines at the bottom of a terminal that change in place while other output goes on above them;
+  `sinks/progress_line.hpp`: progress bars with speed and time left; `sinks/live_log_sink.hpp`: logs above them.
 
 ## v0.10.0
 

@@ -276,6 +276,32 @@ system traits (the `reloco::basic_c_fd` calls plus `rename` and `file_size`) and
 `journald_native_sink`'s send function can be replaced, so both can be tested
 without touching the real file system or journal.
 
+### Progress bars and lines that change in place
+
+```cpp
+microfmt::terminal_target terminal(reloco::c_fd::err());
+microfmt::live_area area(terminal);                         // up to 4 lines; live_area<decltype(terminal), 8> for 8
+microfmt::progress_line copy(area, 0, "copying", size, microfmt::progress_unit::bytes);
+microfmt::log::live_log_sink above(area);                   // logs go on above the bar
+microfmt::log::logger log("app", above.as_sink());
+
+while (read_some(n)) {
+  copy.advance(n);                                          // any thread
+  area.set(1, "file {}", name);                             // a line of your own
+}
+copy.finish();
+```
+
+```text
+WARN  app: file x has no owner
+copying ██████▌░░░░░░░░░░░░░  32%  224.0 MiB/700.0 MiB  56.1 MiB/s  9 s left
+file photos/1204.jpg
+```
+
+Lines are cut at the width of the terminal and drawn 20 times a second at most. Where the output is a file, only what
+is printed appears, and the lines as they are at the end. `progress_state` is the text of the bar alone, for another
+display. On Windows and for serial consoles, write a target with `write(string_view)` and `columns()`.
+
 ## Named arguments
 
 Positional fields (`{0}`, `{1}`) break when a message is reworded, reordered
