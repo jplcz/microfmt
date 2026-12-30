@@ -42,6 +42,7 @@
 
 #include "../inspector/address_space.hpp"
 #include "elf_format.hpp"
+#include <reloco/int_ops.hpp>
 #include <type_traits>
 #include <utility>
 
@@ -111,7 +112,9 @@ template <typename Source>
 struct has_auxv<Source, std::void_t<decltype(std::declval<const Source &>().for_each_auxv(auxv_probe{}))>>
     : std::true_type {};
 
-constexpr std::uint64_t align4(std::uint64_t value) noexcept { return (value + 3U) & ~std::uint64_t{3}; }
+constexpr std::uint64_t align4(std::uint64_t value) noexcept {
+  return reloco::next_multiple_of<std::uint64_t>(value, 4);
+}
 
 /** @brief Stand-in visitors used only to test whether a source offers the optional process hooks. */
 struct process_info_probe {

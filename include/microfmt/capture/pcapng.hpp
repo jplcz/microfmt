@@ -24,6 +24,7 @@
 #include <cstdint>
 #include <reloco/array.hpp>
 #include <reloco/duration.hpp>
+#include <reloco/int_ops.hpp>
 
 namespace microfmt::capture {
 
@@ -79,7 +80,7 @@ public:
                            std::size_t original = 0, direction way = direction::unknown) noexcept;
 
 private:
-  static constexpr std::size_t padded(std::size_t n) noexcept { return (n + 3U) / 4U * 4U; }
+  static constexpr std::size_t padded(std::size_t n) noexcept { return reloco::next_multiple_of<std::size_t>(n, 4); }
   static constexpr std::size_t option_size(std::size_t n) noexcept { return 4 + padded(n); }
   static constexpr std::uint32_t block_size(std::size_t body) noexcept { return static_cast<std::uint32_t>(12 + body); }
   static microfmt::string_view cut(microfmt::string_view s RELOCO_LIFETIMEBOUND) noexcept { return s.substr(0, 255); }

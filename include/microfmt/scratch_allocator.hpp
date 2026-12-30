@@ -55,6 +55,7 @@ public:
       return {};
     }
     const span<std::byte> raw = m_buf.subspan(*at).first_chunks(count, sizeof(T));
+    RELOCO_ASSERT(raw.data() != nullptr, "scratch_allocator: reserve() found room in no buffer");
     RELOCO_UNSAFE("raw is count * sizeof(T) bytes of m_buf aligned for T, which reserve hands out once: no other "
                   "allocation overlaps it until reset(), which takes the allocator exclusively") {
       T *first = ::new (static_cast<void *>(raw.data())) T();

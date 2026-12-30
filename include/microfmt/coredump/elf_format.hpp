@@ -21,6 +21,7 @@
 #include "../microfmt.hpp"
 #include <cstddef>
 #include <cstdint>
+#include <reloco/int_ops.hpp>
 #include <type_traits>
 
 namespace microfmt::coredump {
@@ -98,10 +99,10 @@ constexpr std::uint32_t hwdebug_state_size(std::uint32_t slots, std::uint32_t sl
 constexpr std::uint32_t sve_regset_size(std::uint32_t vl_bytes) noexcept {
   if (vl_bytes == 0)
     return 0;
-  const std::uint32_t zregs = 32U * vl_bytes;
-  const std::uint32_t pregs = 17U * (vl_bytes / 8U);
-  const std::uint32_t fpsr = (16U + zregs + pregs + 15U) / 16U * 16U;
-  return (fpsr + 8U - 16U + 15U) / 16U * 16U + 16U;
+  const std::uint64_t zregs = std::uint64_t{32} * vl_bytes;
+  const std::uint64_t pregs = std::uint64_t{17} * (vl_bytes / 8U);
+  const std::uint64_t fpsr = reloco::next_multiple_of<std::uint64_t>(16U + zregs + pregs, 16);
+  return static_cast<std::uint32_t>(reloco::next_multiple_of<std::uint64_t>(fpsr + 8U - 16U, 16) + 16U);
 }
 
 /** @brief Size of the `NT_RISCV_VECTOR` blob: `vstart`, `vl`, `vtype`, `vcsr`, `vlenb` words then `v0`-`v31`. */
@@ -237,7 +238,7 @@ private:
 
 /** @brief Size of a note header plus its name, for a name of @p name_length characters. */
 constexpr std::uint64_t note_overhead(std::size_t name_length) noexcept {
-  return 12U + ((name_length + 1U + 3U) & ~std::size_t{3});
+  return std::uint64_t{12} + reloco::next_multiple_of<std::size_t>(reloco::saturating_sum(name_length, 1U), 4);
 }
 
 /** @brief Writes a note header: sizes, type and the NUL-terminated name padded to 4 bytes. */
