@@ -266,7 +266,7 @@ private:
   }
 
   [[nodiscard]] static std::uint64_t program_header_count(const core_plan &plan) noexcept {
-    return plan.load_segments + (plan.note_bytes != 0 ? 1U : 0U);
+    return std::uint64_t{plan.load_segments} + (plan.note_bytes != 0 ? 1U : 0U);
   }
 
   template <typename F> void for_each_file(F &&visitor) const noexcept {

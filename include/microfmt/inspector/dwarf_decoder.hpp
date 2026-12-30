@@ -15,6 +15,7 @@
 #include "register_context.hpp"
 #include <cstddef>
 #include <cstdint>
+#include <reloco/cell.hpp>
 #include <tuple>
 
 namespace microfmt {
@@ -694,21 +695,26 @@ public:
  * handle.
  */
 template <typename AbiTraits, size_t MaxStateStackDepth = 8> struct dwarf_unwinder_context {
+  using scratch_type = typename dwarf_cfi_decoder<AbiTraits>::template scratch_context<MaxStateStackDepth>;
+
   address_space_ref space;
   elf_image_enumerator_ref enumerator;
-  elf_image_info *img_storage{nullptr};
-  typename dwarf_cfi_decoder<AbiTraits>::template scratch_context<MaxStateStackDepth> *dwarf_scratch{nullptr};
+  /// Storage of a step, which is too large for its stack. The steps share it (Rust's `&RefCell<T>`); a nested step
+  /// finds it borrowed and fails.
+  const reloco::ref_cell<elf_image_info> &img_storage;
+  const reloco::ref_cell<scratch_type> &dwarf_scratch;
 };
 
 template <typename AbiTraits, size_t MaxStateStackDepth = 8> struct dwarf_unwinder_tag {};
 
 template <typename AbiTraits, size_t MaxStateStackDepth = 8> struct dwarf_unwinder_holder {
-  elf_image_info img_storage{};
-  typename dwarf_cfi_decoder<AbiTraits>::template scratch_context<MaxStateStackDepth> dwarf_scratch{};
+  reloco::ref_cell<elf_image_info> img_storage{};
+  reloco::ref_cell<typename dwarf_unwinder_context<AbiTraits, MaxStateStackDepth>::scratch_type> dwarf_scratch{};
   dwarf_unwinder_context<AbiTraits, MaxStateStackDepth> ctx;
 
-  dwarf_unwinder_holder(address_space_ref space, elf_image_enumerator_ref enumerator) noexcept
-      : ctx{space, enumerator, &img_storage, &dwarf_scratch} {}
+  dwarf_unwinder_holder(address_space_ref space RELOCO_LIFETIMEBOUND,
+                        elf_image_enumerator_ref enumerator RELOCO_LIFETIMEBOUND) noexcept
+      : ctx{space, enumerator, img_storage, dwarf_scratch} {}
 
   dwarf_unwinder_holder(const dwarf_unwinder_holder &) = delete;
   dwarf_unwinder_holder &operator=(const dwarf_unwinder_holder &) = delete;
@@ -751,13 +757,17 @@ struct microfmt::frame_unwinder_traits<microfmt::dwarf_unwinder_tag<AbiTraits, M
     if (!reg_ctx)
       return false;
 
-    if (!context.enumerator || !context.img_storage || !context.dwarf_scratch) {
+    if (!context.enumerator)
       return false;
-    }
+
+    auto image = context.img_storage.try_borrow_mut();
+    auto scratch = context.dwarf_scratch.try_borrow_mut();
+    if (!image.has_value() || !scratch.has_value())
+      return false;
 
     uintptr_t fault_pc = AbiTraits::normalize_pc(current_pc);
 
-    microfmt::elf_image_info &img = *context.img_storage;
+    microfmt::elf_image_info &img = **image;
     img = {};
 
     if (!context.enumerator.find_by_pc(fault_pc, img) || !img.has_debug_frame()) {
@@ -775,19 +785,20 @@ struct microfmt::frame_unwinder_traits<microfmt::dwarf_unwinder_tag<AbiTraits, M
       uint32_t len = 0;
       if (!context.space.read_bytes(curr, reloco::bytes_of_mut(len).first(4)))
         break;
-      if (len == 0 || len == 0xFFFFFFFFu)
-        break; // terminator, or a 64-bit entry this decoder does not read
+      const uintptr_t left = img.debug_frame_end - curr;
+      if (len == 0 || len == 0xFFFFFFFFu || left < 4 || len > left - 4)
+        break; // terminator, a 64-bit entry this decoder does not read, or one that would leave the section
 
       uint32_t id = 0;
       if (!context.space.read_bytes(curr + 4, reloco::bytes_of_mut(id).first(4)))
         break;
       const bool isCie = ehFrame ? id == 0 : id == 0xFFFFFFFFu;
       if (!isCie && decoder_type::execute_fde(reg_ctx, curr, img.debug_frame_start, ehFrame, fault_pc, next_fp, next_pc,
-                                              *context.dwarf_scratch)) {
+                                              **scratch)) {
         return true;
       }
 
-      curr += 4 + len;
+      curr += uintptr_t{4} + len;
     }
 
     return false;

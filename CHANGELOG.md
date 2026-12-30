@@ -14,6 +14,15 @@ Needs reloco 0.14.0 or newer.
 - `trace/ctf_trace.hpp`: traces in the Common Trace Format, for Trace Compass and `babeltrace2`.
 - `trace/function_trace.hpp`: records which functions are called and how long they take (`-finstrument-functions`), and shows it as text, in Perfetto, or as CTF.
 
+### Changed
+
+- `dwarf_unwinder_context` refers to its storage as `const ref_cell<..> &`, as `arm_exidx_unwinder_context` does; it
+  held pointers. `dwarf_unwinder_holder` is used as before.
+
+### Fixed
+
+- Unwinding with DWARF stops at an entry with a damaged length, which could make it look at the same entry forever.
+
 ## v0.10.0
 
 Needs reloco 0.12.0 or newer.

@@ -560,7 +560,7 @@ RELOCO_ALWAYS_INLINE inline void format_integer_core(const sink &out, uint64_t v
     }
   } else {
     while (val >= 100) {
-      const auto rem = static_cast<uint32_t>(val % 100);
+      const auto rem = static_cast<size_t>(val % 100);
       val /= 100;
       idx -= 2;
       buf[idx] = digits_lut[rem * 2];
@@ -569,7 +569,7 @@ RELOCO_ALWAYS_INLINE inline void format_integer_core(const sink &out, uint64_t v
     if (val < 10) {
       buf[--idx] = static_cast<char>('0' + val);
     } else {
-      const auto rem = static_cast<uint32_t>(val * 2);
+      const auto rem = static_cast<size_t>(val * 2);
       idx -= 2;
       buf[idx] = digits_lut[rem];
       buf[idx + 1] = digits_lut[rem + 1];

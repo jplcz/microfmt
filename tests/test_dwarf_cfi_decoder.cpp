@@ -255,3 +255,67 @@ TEST(DwarfCfiDecoder, DebugFrameUsesAbsolutePointersAndCieOffset) {
     EXPECT_EQ(ra, 0x56780u);
   }
 }
+
+// The unwinder looks for the entry of a pc from the start of the section to its end, and a damaged length must stop it:
+// 0xFFFFFFFC and the 4 bytes of the length itself are 0 in 32 bits, which led back to the same entry forever.
+TEST(DwarfCfiDecoder, SearchStopsAtALengthThatLeavesTheSection) {
+  RELOCO_UNSAFE("the decoder reads the test's own section and stack through the local address space") {
+    for (const uint32_t length : {0u, 0xFFFFFFFCu, 0xFFFFFFFBu, 0xFFFFFFF0u, 0x80000000u, 0x400u}) {
+      auto section = make_eh_section(kFrameInstructions);
+      patch_u32(section.mem, eh_cie().size(), length);
+
+      microfmt::multi_elf_registry_context<1> images;
+      microfmt::elf_image_info image;
+      image.load_base = section.base;
+      image.image_size = 0x200;
+      image.debug_frame_start = section.base;
+      image.debug_frame_end = section.base + 0x80;
+      ASSERT_TRUE(images.register_image(image));
+
+      const microfmt::address_space_ref space(microfmt::local_space_tag{});
+      const microfmt::dwarf_unwinder_holder<microfmt::aarch64_abi_traits> holder(
+          space, microfmt::elf_image_enumerator_ref(microfmt::multi_elf_registry_tag<1>{}, images));
+
+      microfmt::array<std::byte, sizeof(uintptr_t)> scratch_bytes{};
+      test_registers snapshot{0, 0, 0};
+      const auto registers = microfmt::make_read_only_register_context_ref<read_test_register>(
+          snapshot, space, microfmt::span<std::byte>(scratch_bytes));
+      uintptr_t fp = 0;
+      uintptr_t ra = 0;
+      using unwinder = microfmt::frame_unwinder_traits<microfmt::dwarf_unwinder_tag<microfmt::aarch64_abi_traits>>;
+      EXPECT_FALSE(unwinder::step(holder.ctx, registers, section.func + 0x80, fp, ra)) << length;
+    }
+  }
+}
+
+TEST(DwarfCfiDecoder, StepFindsTheEntryOfThePc) {
+  RELOCO_UNSAFE("the decoder reads the test's own section and stack through the local address space") {
+    const auto section = make_eh_section(kFrameInstructions);
+    std::vector<uint8_t> stack(256, 0);
+    store_u64(stack, 0x40, 0x12340);
+    store_u64(stack, 0x40 + 8, 0x56780);
+
+    microfmt::multi_elf_registry_context<1> images;
+    microfmt::elf_image_info image;
+    image.load_base = section.base;
+    image.image_size = 0x200;
+    image.debug_frame_start = section.base;
+    image.debug_frame_end = UINTPTR_MAX; // the size is not known: the entry of length 0 ends it
+    ASSERT_TRUE(images.register_image(image));
+
+    const microfmt::address_space_ref space(microfmt::local_space_tag{});
+    const microfmt::dwarf_unwinder_holder<microfmt::aarch64_abi_traits> holder(
+        space, microfmt::elf_image_enumerator_ref(microfmt::multi_elf_registry_tag<1>{}, images));
+    microfmt::array<std::byte, sizeof(uintptr_t)> scratch_bytes{};
+    test_registers snapshot{reinterpret_cast<uintptr_t>(stack.data()) + 0x40, 0, 0};
+    const auto registers = microfmt::make_read_only_register_context_ref<read_test_register>(
+        snapshot, space, microfmt::span<std::byte>(scratch_bytes));
+    uintptr_t fp = 0;
+    uintptr_t ra = 0;
+    using unwinder = microfmt::frame_unwinder_traits<microfmt::dwarf_unwinder_tag<microfmt::aarch64_abi_traits>>;
+    ASSERT_TRUE(unwinder::step(holder.ctx, registers, section.func + 4, fp, ra));
+    EXPECT_EQ(fp, 0x12340u);
+    EXPECT_EQ(ra, 0x56780u);
+    EXPECT_FALSE(unwinder::step(holder.ctx, registers, section.func + 0x80, fp, ra)); // no entry covers it
+  }
+}

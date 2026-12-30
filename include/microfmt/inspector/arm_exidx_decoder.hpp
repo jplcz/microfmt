@@ -88,7 +88,7 @@ private:
           uleb |= static_cast<uint32_t>(byte & 0x7FU) << shift;
           shift += 7U;
         } while ((byte & 0x80U) != 0U);
-        io_sp += 0x204U + (uleb << 2U);
+        io_sp += uintptr_t{0x204} + (uintptr_t{uleb} << 2U);
         continue;
       }
 

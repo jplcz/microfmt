@@ -81,8 +81,8 @@ template <> struct microfmt::frame_unwinder_traits<standard_fp_unwinder_tag> {
     uint32_t saved_fp = 0;
     uint32_t return_lr = 0;
     if (!context.read_bytes(current_fp, reloco::bytes_of_mut(saved_fp).first(4)) ||
-        !context.read_bytes(current_fp + 4, reloco::bytes_of_mut(return_lr).first(4)) || saved_fp <= current_fp ||
-        return_lr == 0)
+        !context.read_bytes(uintptr_t{current_fp} + 4, reloco::bytes_of_mut(return_lr).first(4)) ||
+        saved_fp <= current_fp || return_lr == 0)
       return false;
     next_fp = static_cast<uintptr_t>(saved_fp);
     next_pc = static_cast<uintptr_t>(return_lr & ~1U);
@@ -154,7 +154,8 @@ int main() {
                            uint32_t saved_lr = 0;
                            if (!reg_ctx.read(microfmt::dwarf::arm32::r0, context_address) ||
                                !space.read_bytes(context_address, reloco::bytes_of_mut(saved_fp).first(4)) ||
-                               !space.read_bytes(context_address + 4, reloco::bytes_of_mut(saved_lr).first(4)))
+                               !space.read_bytes(uintptr_t{context_address} + 4,
+                                                 reloco::bytes_of_mut(saved_lr).first(4)))
                              return false;
                            if (!reg_ctx.write(microfmt::dwarf::arm32::fp, saved_fp) ||
                                !reg_ctx.write(microfmt::dwarf::arm32::lr, saved_lr))
