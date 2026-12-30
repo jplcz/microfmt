@@ -56,7 +56,7 @@ public:
 
   /** @brief Returns the stimulus register address of ITM port @p port (0-31) for the standard ITM base. */
   [[nodiscard]] static constexpr std::uintptr_t port_address(std::uint32_t port) noexcept {
-    return static_cast<std::uintptr_t>(0xE0000000U) + 4U * port;
+    return static_cast<std::uintptr_t>(0xE0000000U) + std::uintptr_t{4} * port;
   }
 
   /** @brief Returns a type-erased `microfmt::sink` view over this instance. */
