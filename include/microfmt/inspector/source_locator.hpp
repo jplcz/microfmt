@@ -31,6 +31,7 @@
 #include <cstdint>
 #include <reloco/error.hpp>
 #include <reloco/expected.hpp>
+#include <reloco/int_ops.hpp>
 
 namespace microfmt {
 

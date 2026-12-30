@@ -22,6 +22,7 @@
 #include <cstdint>
 #include <iterator>
 #include <memory>
+#include <reloco/int_ops.hpp>
 #include <reloco/span.hpp>
 #include <reloco/static_ref.hpp>
 #include <reloco/value_ptr.hpp>
@@ -295,7 +296,7 @@ struct printf_syntax {
   static constexpr std::size_t max_field = 65535;
 
   [[nodiscard]] static constexpr std::size_t digit_accumulate(std::size_t value, char digit) noexcept {
-    const std::size_t next = value * 10U + static_cast<std::size_t>(digit - '0');
+    const std::size_t next = std::min(value, max_field) * 10U + static_cast<std::size_t>(digit - '0');
     return next > max_field ? max_field : next;
   }
 
@@ -569,7 +570,9 @@ RELOCO_ALWAYS_INLINE inline printf_result snprintf(reloco::span<char> buf, micro
 template <typename... Args>
 RELOCO_ALWAYS_INLINE inline printf_result snprintf(char *buf, std::size_t size, microfmt::string_view fmt,
                                                    const Args &...args) noexcept {
-  return snprintf(reloco::span<char>(buf, size), fmt, args...);
+  RELOCO_UNSAFE("the caller passes size writable characters at buf") {
+    return snprintf(reloco::span<char>(buf, size), fmt, args...);
+  }
 }
 
 /**

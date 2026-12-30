@@ -42,6 +42,7 @@
 #include "sink.hpp"
 #include "wall_clock.hpp"
 
+#include <reloco/int_ops.hpp>
 #include <reloco/optional.hpp>
 #include <reloco/optional_ref.hpp>
 

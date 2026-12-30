@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
 #include <gtest/gtest.h>
+#include <reloco/int_ops.hpp>
 
 #include <microfmt/coredump/arch_aarch64.hpp>
 #include <microfmt/coredump/arch_arm_cortex_a.hpp>
@@ -46,7 +47,8 @@ template <> struct microfmt::address_space_traits<fake_core_tag> {
 
   static bool read_bytes(const context_type &context, uintptr_t address,
                          microfmt::span<std::byte> destination) noexcept {
-    if (address < context.base || address + destination.size() > context.base + context.pages * page)
+    if (address < context.base || reloco::saturating_sum(address - context.base, destination.size()) >
+                                      reloco::saturating_product(context.pages, page))
       return false;
     if (destination.size() > 1 && context.fail_bulk_reads)
       return false;
@@ -797,10 +799,10 @@ parsed_frames parse_frames(const std::vector<char> &stream) {
       return result;
     const size_t type = load_le(stream, pos + 2, 1);
     const size_t length = load_le(stream, pos + 3, 2);
-    if (pos + 5 + length + 2 > stream.size())
+    if (reloco::saturating_sum(pos, 5U, length, 2U) > stream.size())
       return result;
     const microfmt::string_view all{microfmt::span<const char>(stream)};
-    const std::string body(all.substr(pos + 2, 3 + length).to_std());
+    const std::string body(all.substr(pos + 2, std::size_t{static_cast<std::uint16_t>(length)} + 3).to_std());
     if (cd::detail::crc16_update(0xFFFF, body) != load_le(stream, pos + 5 + length, 2))
       return result;
     ++result.frames;

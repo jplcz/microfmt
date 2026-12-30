@@ -1006,7 +1006,7 @@ TEST(FormatArgsTest, TypeErasedLambdaCapture) {
   // Implicit conversion to format_args view
   microfmt::format_args view = args_store;
 
-  auto deferred_formatter = [fmt = "{} + {} = 30", view]() {
+  auto deferred_formatter = [fmt = microfmt::string_view("{} + {} = 30"), view]() {
     return microfmt::vformat_args_as<std::string>(fmt, view);
   };
 

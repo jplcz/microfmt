@@ -208,7 +208,7 @@ public:
       // the byte is masked to 0..255 and stored bit-for-bit
       buffer[i] = static_cast<char>(static_cast<unsigned char>((value >> shift) & 0xFFU));
     }
-    write(string_view(buffer.data(), width));
+    write(string_view(reloco::span<const char>(buffer).first(width)));
   }
 
   void bytes(string_view data) noexcept { write(data); }
@@ -218,7 +218,7 @@ public:
     static constexpr microfmt::array<char, 64> zero_block{};
     while (count > 0) {
       const std::size_t n = count < zero_block.size() ? static_cast<std::size_t>(count) : zero_block.size();
-      write(string_view(zero_block.data(), n));
+      write(string_view(reloco::span<const char>(zero_block).first(n)));
       count -= n;
     }
   }

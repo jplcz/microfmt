@@ -16,9 +16,9 @@ MICROFMT_API reloco::result<text_diff> text_diff::compute(microfmt::string_view 
   }
   const std::size_t n = count_lines(before);
   const std::size_t m = count_lines(after);
-  const std::size_t index = n + m + 2;
+  const std::size_t index = reloco::saturating_sum(n, m, 2U);
   const std::size_t marks = (n + m + 31) / 32;
-  if (work.size() < index + marks) {
+  if (work.size() < reloco::saturating_sum(index, marks)) {
     return reloco::unexpected(reloco::error::capacity_exceeded);
   }
   span<std::uint32_t> old_starts = work.first(n + 1);
@@ -29,7 +29,7 @@ MICROFMT_API reloco::result<text_diff> text_diff::compute(microfmt::string_view 
   for (std::uint32_t &word : changed) {
     word = 0;
   }
-  const bool minimal = search(before, after, old_starts, new_starts, changed, work.subspan(index + marks));
+  const bool minimal = search(before, after, old_starts, new_starts, changed, work.subspan(index).subspan(marks));
   text_diff d(before, after, old_starts, new_starts, changed);
   d.minimal_ = minimal;
   return d;
@@ -205,7 +205,7 @@ struct text_diff_printer {
                                                               std::size_t context) noexcept {
     position end = p;
     std::size_t unchanged = 0;
-    while (!d.at_end(p) && unchanged <= 2 * context) {
+    while (!d.at_end(p) && unchanged <= reloco::saturating_product(2U, context)) {
       unchanged = d.at(p) == change::none ? unchanged + 1 : 0;
       p = d.next(p);
       if (unchanged <= context) {

@@ -72,8 +72,10 @@ template <typename T, size_t N, typename Predicate>
 template <typename T, typename Predicate>
 RELOCO_UNSAFE("ptr is null or points to count readable elements that outlive the view")
 [[nodiscard]] constexpr auto filter(const T *ptr RELOCO_LIFETIMEBOUND, size_t count, Predicate &&pred) noexcept {
-  return filtered_pointer_range_view<T, std::decay_t<Predicate>>{
-      ptr == nullptr ? span<const T>() : span<const T>(ptr, count), std::forward<Predicate>(pred)};
+  RELOCO_UNSAFE("the caller passes count elements at ptr") {
+    return filtered_pointer_range_view<T, std::decay_t<Predicate>>{
+        ptr == nullptr ? span<const T>() : span<const T>(ptr, count), std::forward<Predicate>(pred)};
+  }
 }
 
 /** Formatter for @ref filtered_range_view.

@@ -35,6 +35,7 @@
 
 #include <reloco/error.hpp>
 #include <reloco/expected.hpp>
+#include <reloco/int_ops.hpp>
 
 #include <cstddef>
 #include <cstdint>

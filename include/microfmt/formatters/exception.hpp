@@ -19,7 +19,7 @@ template <typename T> struct formatter<T, std::enable_if_t<std::is_base_of_v<std
   void format(const T &value, const sink &out) const noexcept {
     const char *msg = value.what();
     if (msg != nullptr) {
-      out.write(msg);
+      RELOCO_UNSAFE("what() returns a NUL-terminated text that lives as long as the exception") { out.write(msg); }
     } else {
       out.write("<unknown exception>");
     }
@@ -32,7 +32,7 @@ template <> struct formatter<std::system_error> {
   void format(const std::system_error &value, const sink &out) const noexcept {
     const char *msg = value.what();
     if (msg != nullptr) {
-      out.write(msg);
+      RELOCO_UNSAFE("what() returns a NUL-terminated text that lives as long as the exception") { out.write(msg); }
     }
 
     const auto ec = value.code();

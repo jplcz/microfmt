@@ -35,6 +35,7 @@
 #include <atomic>
 #include <cstdint>
 #include <reloco/instant.hpp>
+#include <reloco/int_ops.hpp>
 
 namespace microfmt::log {
 
@@ -69,7 +70,7 @@ public:
     std::uint32_t seen = count_.load(std::memory_order_relaxed);
     std::uint32_t after = 0;
     do {
-      after = seen + 1 >= n ? 0 : seen + 1;
+      after = reloco::saturating_sum(seen, 1U) >= n ? 0 : seen + 1;
     } while (!count_.compare_exchange_weak(seen, after, std::memory_order_relaxed));
     return seen == 0;
   }
@@ -107,7 +108,7 @@ public:
       return {false, 0};
     }
     const std::uint64_t interval = period_ns / burst;
-    const std::uint64_t tolerance = interval * (burst - 1U);
+    const std::uint64_t tolerance = reloco::saturating_product(interval, burst - 1U);
     // busy_ (acquire/release) orders tat_ns_ between holders; relaxed is enough inside.
     const std::uint64_t tat = tat_ns_.load(std::memory_order_relaxed);
     const std::uint64_t earliest = tat > now_ns ? tat : now_ns;

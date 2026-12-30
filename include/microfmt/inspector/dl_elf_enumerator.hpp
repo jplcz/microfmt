@@ -12,6 +12,8 @@
 #error "microfmt/inspector/dl_elf_enumerator.hpp only supports Linux and BSD systems"
 #endif
 
+#include <reloco/int_ops.hpp>
+
 #include <cstdint>
 #include <dlfcn.h>
 #include <link.h>
@@ -36,7 +38,7 @@ inline span<const ElfW(Phdr)> dl_program_headers(const dl_phdr_info &info RELOCO
  */
 RELOCO_UNSAFE("callers pass null or a NUL-terminated string the dynamic linker owns")
 inline string_view dl_loader_string(const char *name) noexcept {
-  return name != nullptr ? string_view(name) : string_view();
+  RELOCO_UNSAFE("the loader's names are NUL-terminated") { return name != nullptr ? string_view(name) : string_view(); }
 }
 
 /**
@@ -56,7 +58,7 @@ inline bool dl_phdr_image_bounds(const dl_phdr_info &info, uintptr_t &out_base, 
     if (phdr.p_type != PT_LOAD)
       continue;
     const auto start = static_cast<uintptr_t>(phdr.p_vaddr);
-    const auto end = start + static_cast<uintptr_t>(phdr.p_memsz);
+    const auto end = reloco::saturating_sum(start, static_cast<uintptr_t>(phdr.p_memsz));
     if (!have_load || start < min_vaddr)
       min_vaddr = start;
     if (!have_load || end > max_vaddr)

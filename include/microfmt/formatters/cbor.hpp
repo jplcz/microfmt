@@ -114,8 +114,9 @@ public:
     if (val == nullptr) {
       out_.put(static_cast<char>(detail::MT_SIMPLE | 22));
     } else {
-      detail::encode_header(out_, detail::MT_TEXT, microfmt::string_view(val).size());
-      out_.write(val);
+      const microfmt::string_view text = microfmt::detail::text_arg(val);
+      detail::encode_header(out_, detail::MT_TEXT, text.size());
+      out_.write(text);
     }
     return *this;
   }
@@ -236,7 +237,7 @@ public:
     if (v == nullptr) {
       out_.put(static_cast<char>(detail::MT_SIMPLE | 22));
     } else {
-      const microfmt::string_view text(v);
+      const microfmt::string_view text = microfmt::detail::text_arg(v);
       detail::encode_header(out_, detail::MT_TEXT, text.size());
       out_.write(text);
     }

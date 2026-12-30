@@ -21,6 +21,7 @@
 #include "string_pool_ref.hpp"
 #include <reloco/array.hpp>
 #include <reloco/expected.hpp>
+#include <reloco/int_ops.hpp>
 #include <reloco/optional.hpp>
 #include <reloco/optional_ref.hpp>
 #include <string>
@@ -289,15 +290,15 @@ private:
       lexer_.set_source(w.text());
       const lexer::position start = lexer_.state();
       token t = lexer_.next();
-      const size_t end = t.offset + t.text.size();
-      if (w.eof() || end + margin_ <= w.used()) {
+      const size_t end = reloco::saturating_sum(t.offset, t.text.size());
+      if (w.eof() || reloco::saturating_sum(end, margin_) <= w.used()) {
         t.offset += w.base();
         return t;
       }
       if (w.used() >= w.capacity()) {
         return overflow_token(w, t);
       }
-      const size_t want = end + margin_;
+      const size_t want = reloco::saturating_sum(end, margin_);
       w.fill(want < w.capacity() ? want : w.capacity());
       lexer_.restore(start);
     }
@@ -335,7 +336,7 @@ private:
       lexer_.set_source(w.text());
       const lexer::position start = lexer_.state();
       piece = lexer_.take_raw(stop_bytes);
-      const bool reached_end = piece.offset + piece.text.size() >= w.used();
+      const bool reached_end = reloco::saturating_sum(piece.offset, piece.text.size()) >= w.used();
       if (!reached_end || w.eof()) {
         break;
       }
@@ -974,8 +975,8 @@ struct RELOCO_POINTER source_span {
 [[nodiscard]] constexpr source_span span_from(const token_stream &ts, const token &first) noexcept {
   const token last = ts.previous();
   const size_t base = ts.source_base();
-  const size_t last_end = last.offset + last.text.size();
-  const size_t limit = base + ts.source().size();
+  const size_t last_end = reloco::saturating_sum(last.offset, last.text.size());
+  const size_t limit = reloco::saturating_sum(base, ts.source().size());
   if (last.kind == token_kind::end || last.offset < first.offset || first.offset < base || last_end > limit ||
       first.offset > limit) {
     return source_span{{}, first.offset, first.line, first.column};
@@ -1400,7 +1401,7 @@ public:
   }
 
   [[nodiscard]] constexpr span<const stored_error> errors() const & noexcept RELOCO_LIFETIMEBOUND {
-    return span<const stored_error>(items_.data(), stored_);
+    return span<const stored_error>(items_).first(stored_);
   }
   span<const stored_error> errors() const && = delete;
 

@@ -1244,7 +1244,7 @@ template <> struct formatter<reloco::type_id> {
       out.write("<unnamed type>");
       return;
     }
-    out.write(name);
+    RELOCO_UNSAFE("type_id names are NUL-terminated constants") { out.write(name); }
   }
 };
 

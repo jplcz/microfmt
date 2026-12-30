@@ -69,18 +69,18 @@ struct RELOCO_POINTER payload_reader {
     if (file.substr(at + 1, magic_tail.size()) != microfmt::string_view(magic_tail.as_span())) {
       continue;
     }
-    payload_reader r{file.substr(at + 8)};
+    payload_reader r{file.substr(at).substr(8)};
     const std::uint64_t id = r.bytes(4);
-    const std::size_t size = 7 + static_cast<std::size_t>(r.bytes(2));
-    if (size <= file.size() - at - 12 && id_of(file.substr(at + 12, size)) == id) {
+    const std::size_t size = std::size_t{static_cast<std::uint16_t>(r.bytes(2))} + 7;
+    if (size <= file.size() - at - 12 && id_of(file.substr(at).substr(12, size)) == id) {
       return at;
     }
   }
 }
 [[nodiscard]] inline microfmt::string_view entry_at(microfmt::string_view file RELOCO_LIFETIMEBOUND,
                                                     std::size_t at) noexcept {
-  payload_reader r{file.substr(at + 12)};
-  return file.substr(at, entry_fixed + static_cast<std::size_t>(r.bytes(2)));
+  payload_reader r{file.substr(at).substr(12)};
+  return file.substr(at, std::size_t{static_cast<std::uint16_t>(r.bytes(2))} + entry_fixed);
 }
 
 /** @brief The first of @p index whose id is not below @p id. */
@@ -244,7 +244,7 @@ deferred_messages::open(microfmt::span<const std::byte> file RELOCO_LIFETIMEBOUN
   }
   std::size_t count = 0;
   for (std::size_t at = d::find_entry(text, 0); at != microfmt::string_view::npos; at = d::find_entry(text, at + 1)) {
-    d::payload_reader r{text.substr(at + 8)};
+    d::payload_reader r{text.substr(at).substr(8)};
     const auto id = static_cast<std::uint32_t>(r.bytes(4));
     const std::size_t place = d::lower_bound(index.first(count), id);
     if (place < count && index[place].id == id) {

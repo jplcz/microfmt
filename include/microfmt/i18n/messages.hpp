@@ -229,7 +229,7 @@ template <typename... Forms>
                                                   microfmt::string_view many RELOCO_LIFETIMEBOUND,
                                                   const Forms &...forms RELOCO_LIFETIMEBOUND) noexcept {
   static_assert(sizeof...(Forms) >= 1 && sizeof...(Forms) <= max_plural_forms, "i18n: one to six plural forms");
-  return {one, many, {{microfmt::string_view(forms)...}}};
+  return {one, many, {{microfmt::detail::text_arg(forms)...}}};
 }
 
 /** @brief Whether every translation fits its source, for a `static_assert`. */

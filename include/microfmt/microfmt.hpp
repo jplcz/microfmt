@@ -61,6 +61,11 @@ using sink = reloco::sink;
 // ============================================================================
 
 namespace detail {
+/** The text of an argument that may be a literal, a C string or anything that converts to a view. */
+[[nodiscard]] constexpr string_view text_arg(string_view text RELOCO_LIFETIMEBOUND) noexcept { return text; }
+[[nodiscard]] constexpr string_view text_arg(const char *text RELOCO_LIFETIMEBOUND) noexcept {
+  RELOCO_UNSAFE("the caller passes a NUL-terminated string, which the view borrows") { return string_view(text); }
+}
 
 // Copies as much of @p sv as fits into @p buf from @p pos on, and moves @p pos past it.
 inline void append_truncated(span<char> buf, std::size_t &pos, microfmt::string_view sv) noexcept {
@@ -302,7 +307,9 @@ private:
 // Guard against std::terminate in the noexcept callback
 #if defined(__cpp_exceptions) || defined(__EXCEPTIONS) || defined(_CPPUNWIND)
     try {
-      m_it = std::copy(sv.begin(), sv.end(), m_it);
+      RELOCO_UNSAFE("the caller gives an iterator with room for what is printed, as for std::format_to") {
+        m_it = std::copy(sv.begin(), sv.end(), m_it);
+      }
     } catch (...) { // std-interop-ok: swallow any exception thrown by the user-supplied OutputIt to
                     // preserve the noexcept guarantee; the output is truncated from the point of failure.
     }
@@ -591,7 +598,9 @@ RELOCO_ALWAYS_INLINE inline void format_integer_core(const sink &out, uint64_t v
     }
   }
 
-  out.write(microfmt::string_view(&buf[idx], digits_len));
+  RELOCO_UNSAFE("idx is within buf, which is written from there to its end") {
+    out.write(microfmt::string_view(microfmt::span<const char>(buf).subspan(idx)));
+  }
 }
 
 // Dedicated fast path for base-2 formatting. Unlike format_integer_core, this

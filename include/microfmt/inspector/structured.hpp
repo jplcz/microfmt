@@ -110,7 +110,7 @@ template <typename W> void write_property_value(W &w, const property_entry &entr
   const span<char> rest = scratch.subspan(text.size());
   if (value.kind == reloco::data_kind::text) {
     if (const auto n = reloco::json_reader::decode_string(value, rest)) {
-      w.string(microfmt::string_view(rest.data(), *n));
+      w.string(microfmt::string_view(reloco::span<const char>(rest).first(*n)));
       return;
     }
   }

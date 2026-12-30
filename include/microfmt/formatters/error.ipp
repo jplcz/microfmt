@@ -13,7 +13,7 @@ MICROFMT_API void formatter<std::error_category>::format(const std::error_catego
                                                          const sink &out) const noexcept {
   const char *name = category.name();
   if (name != nullptr) {
-    out.write(name);
+    RELOCO_UNSAFE("the names of errors are NUL-terminated constants") { out.write(name); }
   } else {
     out.write("unknown_category");
   }

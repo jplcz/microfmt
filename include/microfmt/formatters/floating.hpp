@@ -14,6 +14,7 @@
 #include <cstdio>
 #endif
 #include <reloco/array.hpp>
+#include <reloco/int_ops.hpp>
 #include <reloco/span.hpp>
 #include <reloco/vector.hpp>
 #include <string_view>
@@ -166,7 +167,8 @@ template <typename T> inline reloco::array<char, 16> build_printf_float_format(c
 template <typename Print>
 MICROFMT_NOINLINE void print_long_float(const Print &print_float, size_t length, const sink &out) noexcept {
   reloco::vector<char> heap;
-  if (!heap.try_resize(length + 1)) {
+  const auto room = reloco::checked_add<size_t>(length, 1U);
+  if (!room || !heap.try_resize(*room)) {
     return;
   }
   const reloco::span<char> text(heap);

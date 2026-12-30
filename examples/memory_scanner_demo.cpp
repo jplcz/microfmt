@@ -42,13 +42,13 @@ template <> struct microfmt::symbol_resolver_traits<scanner_symbol_tag> {
 
   static bool resolve(const context_type &context, uintptr_t address, microfmt::span<char>,
                       microfmt::raw_resolved_symbol &symbol) noexcept {
-    if (address >= context.data_address && address < context.data_address + 80) {
+    if (address >= context.data_address && address - context.data_address < 80) {
       symbol.symbol_name = "demo_buffer";
       symbol.symbol_base = context.data_address;
       symbol.is_exact = address == context.data_address;
       return true;
     }
-    if (address >= context.code_address && address < context.code_address + 8) {
+    if (address >= context.code_address && address - context.code_address < 8) {
       symbol.symbol_name = "demo_handler";
       symbol.symbol_base = context.code_address;
       symbol.is_exact = address == context.code_address;

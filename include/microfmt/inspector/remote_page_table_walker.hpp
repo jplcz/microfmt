@@ -169,7 +169,7 @@ public:
       : storage_(storage, N) {}
 
   [[nodiscard]] constexpr span<const remote_page_table_walk_step> steps() const & noexcept {
-    return span<const remote_page_table_walk_step>(storage_.data(), size_);
+    return span<const remote_page_table_walk_step>(storage_).first(size_);
   }
 
   [[nodiscard]] constexpr span<const remote_page_table_walk_step> steps() const && = delete;

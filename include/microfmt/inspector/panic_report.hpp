@@ -45,6 +45,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <reloco/call_location.hpp>
+#include <reloco/int_ops.hpp>
 
 namespace microfmt::panic {
 
@@ -237,7 +238,7 @@ MICROFMT_NOINLINE void print_part(const sink &out, const progress &p, std::uint3
   const std::uint32_t next = p.next();
   if (index + 1 == next) {
     print_title(out, part.title(), true);
-  } else if (index + 1 > next) {
+  } else if (reloco::saturating_sum(index, 1U) > next) {
     p.begin_part(index);
     print_title(out, part.title(), false);
     part.print(out);

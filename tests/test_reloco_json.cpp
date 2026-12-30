@@ -187,7 +187,7 @@ TEST(StructuredLogSinkTest, LongAndBinaryMessages) {
   ASSERT_FALSE(first.empty());
   EXPECT_LE(first.size(), 128U);
   EXPECT_NE(first.find("\"truncated\":true"), std::string::npos);
-  auto parsed = reloco::json::parse(reloco::string_view(first.data(), first.size() - 1));
+  auto parsed = reloco::json::parse(reloco::string_view(reloco::span<const char>(first).first(first.size() - 1)));
   ASSERT_TRUE(parsed);
   const auto msg = parsed.value()["msg"].get<reloco::string_view>();
   ASSERT_TRUE(msg);

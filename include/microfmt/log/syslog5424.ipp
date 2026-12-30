@@ -125,11 +125,11 @@ MICROFMT_API microfmt::string_view encode_syslog5424(span<char> buffer RELOCO_LI
   };
   bool with_sd = true;
   head(length.as_sink(), with_sd);
-  if (length.count() + 1 > room) { // a long file name must not cost the message
+  if (reloco::saturating_sum(length.count(), 1U) > room) { // a long file name must not cost the message
     with_sd = false;
     length = counting_sink();
     head(length.as_sink(), with_sd);
-    if (length.count() + 1 > room) {
+    if (reloco::saturating_sum(length.count(), 1U) > room) {
       return {};
     }
   }

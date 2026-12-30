@@ -23,7 +23,7 @@
 namespace detail {
 
 MICROFMT_API void const_char_like::format(const char *val, const sink &out) const noexcept {
-  const microfmt::string_view sv = val != nullptr ? microfmt::string_view(val) : microfmt::string_view("(null)", 6);
+  const microfmt::string_view sv = val != nullptr ? text_arg(val) : microfmt::string_view("(null)", 6);
 #ifndef MICROFMT_DISABLE_DEBUG_FLAG
   if (debug) {
     detail::write_debug_quoted(out, sv, '"');

@@ -164,7 +164,7 @@ private:
     event("M", nullptr, on, what, [](auto &) noexcept {}, log::field("name", name));
   }
   void emit(bool ok, std::size_t size) noexcept {
-    if (!ok) {
+    if (!ok || size > buffer_.size() - 2) {
       ++lost_;
       return;
     }

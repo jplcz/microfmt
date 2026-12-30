@@ -18,6 +18,7 @@
 #include "../reloco.hpp"
 #include <cstddef>
 #include <cstdint>
+#include <reloco/int_ops.hpp>
 #include <reloco/optional.hpp>
 #include <string>
 #include <type_traits>
@@ -197,7 +198,7 @@ template <size_t N> class keyword_table {
 
 public:
   template <typename... Words, std::enable_if_t<sizeof...(Words) == N, int> = 0>
-  explicit constexpr keyword_table(Words... words) noexcept : words_{{microfmt::string_view(words)...}} {
+  explicit constexpr keyword_table(Words... words) noexcept : words_{{microfmt::detail::text_arg(words)...}} {
     // Insertion sort: N is small and this stays constexpr and allocation-free.
     for (size_t i = 1; i < N; ++i) {
       const reloco::string_view word = words_[i]; // a copy of the view: it borrows the caller's text, not words_
@@ -700,8 +701,8 @@ private:
     size_t delimiter = 0;
     while (delimiter <= max_delimiter && at(quote_index + 1 + delimiter) != '(') {
       const char ch = at(quote_index + 1 + delimiter);
-      if (quote_index + 1 + delimiter >= source_.size() || ch == ' ' || ch == ')' || ch == '\\' || ch == '\t' ||
-          ch == '\v' || ch == '\f' || ch == '\n' || ch == '\r' || ch == '"') {
+      if (reloco::saturating_sum(quote_index, 1U, delimiter) >= source_.size() || ch == ' ' || ch == ')' ||
+          ch == '\\' || ch == '\t' || ch == '\v' || ch == '\f' || ch == '\n' || ch == '\r' || ch == '"') {
         terminated = false;
         return 1; // malformed opener: only the quote becomes an error token
       }
@@ -714,7 +715,7 @@ private:
     const size_t body = quote_index + 2 + delimiter;
     for (size_t i = body; i < source_.size(); ++i) {
       if (source_[i] == ')' && at(i + 1 + delimiter) == '"' &&
-          source_.substr(i + 1, delimiter) == source_.substr(quote_index + 1, delimiter)) {
+          source_.substr(i + 1, delimiter) == source_.substr(quote_index).substr(1, delimiter)) {
         terminated = true;
         return i + delimiter + 2 - quote_index;
       }
@@ -753,7 +754,7 @@ private:
     }
     size_t total = prefix + length;
     if (rules_.user_defined_suffixes) {
-      while (c.pos + total < source_.size() && is_ident_continue(source_[c.pos + total])) {
+      while (reloco::saturating_sum(c.pos, total) < source_.size() && is_ident_continue(source_[c.pos + total])) {
         ++total;
       }
     }
@@ -788,7 +789,7 @@ private:
     size_t best = 0;
     for (size_t i = 0; i < rules_.number_suffixes.size(); ++i) {
       const microfmt::string_view suffix = rules_.number_suffixes[i];
-      if (suffix.size() <= best || index + suffix.size() > source_.size() ||
+      if (suffix.size() <= best || reloco::saturating_sum(index, suffix.size()) > source_.size() ||
           is_base_ident_continue(at(index + suffix.size()))) {
         continue;
       }
@@ -880,7 +881,7 @@ private:
           i = digit_at + scan_digits(digit_at, is_digit);
         }
       }
-      malformed = digits == 0 && !(fraction && i > start + 3);
+      malformed = digits == 0 && !(fraction && i > reloco::saturating_sum(start, 3U));
     } else if (rules_.hex_binary_prefixes && at(start) == '0' && (second == 'b' || second == 'B')) {
       i += 2;
       const size_t digits = scan_digits(i, is_binary);

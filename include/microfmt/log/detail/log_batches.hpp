@@ -36,7 +36,7 @@ public:
     if (gap + Room > Capacity - Front - Back - at) {
       return outcome::full;
     }
-    const span<char> to = buffers_[s.filling].as_span().subspan(Front + at, gap + Room);
+    const span<char> to = buffers_[s.filling].as_span().subspan(Front).subspan(at, gap + Room);
     const span<char> room = to.subspan(gap);
     const microfmt::string_view record = encode(room);
     if (record.empty()) {
@@ -76,6 +76,7 @@ public:
     }
     s.filling = 1 - taken;
     s.used[s.filling] = 0;
+    RELOCO_ASSERT(size <= buffers_[taken].size(), "log_batches: more is used than there is");
     return buffers_[taken].as_span().first(Front + size + Back);
   }
 

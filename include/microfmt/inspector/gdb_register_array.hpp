@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include <reloco/int_ops.hpp>
+
 #include "../microfmt.hpp"
 #include "../reloco.hpp"
 #include "dwarf_abi.hpp"
@@ -103,7 +105,7 @@ private:
    * preventing it from displaying garbage data.
    */
   static void emit_unavailable(sink target, size_t byte_size) noexcept {
-    for (size_t i = 0; i < byte_size * 2; ++i) {
+    for (size_t i = 0; i < reloco::saturating_product(byte_size, 2U); ++i) {
       target.put('x');
     }
   }

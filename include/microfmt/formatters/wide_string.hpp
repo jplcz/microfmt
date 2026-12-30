@@ -203,7 +203,9 @@ RELOCO_UNSAFE("str is null or a NUL-terminated string that outlives the view")
   while (str[n] != C{}) {
     ++n;
   }
-  return {span<const C>(str, n), false};
+  RELOCO_UNSAFE("n counts the characters of str that were found before its NUL or the limit") {
+    return {span<const C>(str, n), false};
+  }
 }
 
 /** @brief Formats the @p length code units at @p str as UTF-8 (NULs included). Unsafe: prefer a span. */

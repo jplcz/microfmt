@@ -87,7 +87,7 @@ public:
 
     if (total_written <= Capacity) {
       // Linear layout (not yet wrapped)
-      return {microfmt::string_view(buffer_.data(), total_written), {}};
+      return {microfmt::string_view(reloco::span<const char>(buffer_).first(total_written)), {}};
     }
 
     // Wrapped: oldest data starts at (head_ & Mask)
@@ -95,7 +95,10 @@ public:
     const size_t first_len = Capacity - tail;
     const size_t second_len = tail;
 
-    return {microfmt::string_view(buffer_.data() + tail, first_len), microfmt::string_view(buffer_.data(), second_len)};
+    RELOCO_UNSAFE("tail + first_len is Capacity, the size of buffer_") {
+      return {microfmt::string_view(buffer_.data() + tail, first_len),
+              microfmt::string_view(reloco::span<const char>(buffer_).first(second_len))};
+    }
   }
 
   // Flushes full ring buffer content chronologically to an external sink

@@ -251,12 +251,13 @@ MF_PROBE std::size_t probe_microfmt_encoders(reloco::span<char> out, const micro
          microfmt::log::encode_otlp_record(out, msg, clock).size();
 }
 
-MF_PROBE bool probe_microfmt_filter(const microfmt::log::level_filter<> &filter, const char *text) {
+MF_PROBE bool probe_microfmt_filter(const microfmt::log::level_filter<> &filter, reloco::string_view text) {
   return filter.set(text).has_value() && filter.enabled(text, microfmt::log::level::info);
 }
 
-MF_PROBE void probe_microfmt_trace(microfmt::trace::chrome_trace<> &trace, reloco::instant at, const char *name) {
-  trace.begin(at, {1, 2}, name, microfmt::log::field("a", 1), microfmt::log::field("b", reloco::string_view(name)));
+MF_PROBE void probe_microfmt_trace(microfmt::trace::chrome_trace<> &trace, reloco::instant at,
+                                   reloco::string_view name) {
+  trace.begin(at, {1, 2}, name, microfmt::log::field("a", 1), microfmt::log::field("b", name));
   trace.end(at, {1, 2});
 }
 
@@ -274,8 +275,8 @@ MF_PROBE void probe_microfmt_translate(const microfmt::i18n::mo_file &catalog, u
 }
 
 // Runs when little stack may be left.
-MF_PROBE bool probe_microfmt_panic(const microfmt::sink &out, const microfmt::panic::progress &state, const char *why,
-                                   const microfmt::panic::backtrace_section &trace,
+MF_PROBE bool probe_microfmt_panic(const microfmt::sink &out, const microfmt::panic::progress &state,
+                                   reloco::string_view why, const microfmt::panic::backtrace_section &trace,
                                    const microfmt::panic::stack_section &stack,
                                    const microfmt::panic::log_section &log) {
   return microfmt::panic::print_report(out, state, {why}, trace, stack, log);

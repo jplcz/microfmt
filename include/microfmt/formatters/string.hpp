@@ -285,7 +285,9 @@ template <typename CharT, typename Traits, typename Alloc>
  * @return An @ref as_string_view.
  */
 [[nodiscard]] constexpr as_string_view as_string(const char *str RELOCO_LIFETIMEBOUND) noexcept {
-  return as_string_view{str != nullptr ? microfmt::string_view(str) : microfmt::string_view("(null)")};
+  RELOCO_UNSAFE("the caller passes a NUL-terminated string, which the view borrows") {
+    return as_string_view{str != nullptr ? microfmt::string_view(str) : microfmt::string_view("(null)")};
+  }
 }
 
 // ============================================================================

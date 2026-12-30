@@ -69,11 +69,11 @@ public:
       buf[n++] = digit(v >> 4U);
       buf[n++] = digit(v & 0xFU);
       if (n == buf.size()) {
-        out_.write(reloco::string_view(buf.data(), n));
+        out_.write(reloco::string_view(reloco::span<const char>(buf).first(n)));
         n = 0;
       }
     }
-    out_.write(reloco::string_view(buf.data(), n));
+    out_.write(reloco::string_view(reloco::span<const char>(buf).first(n)));
     return {};
   }
 

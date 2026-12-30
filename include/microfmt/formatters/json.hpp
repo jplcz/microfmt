@@ -135,7 +135,9 @@ public:
     if (val == nullptr) {
       out_.write("null");
     } else {
-      write_escaped_string(out_, val);
+      RELOCO_UNSAFE("the caller passes a NUL-terminated string, which the view borrows") {
+        write_escaped_string(out_, val);
+      }
     }
     return *this;
   }
@@ -235,7 +237,9 @@ public:
     if (v == nullptr) {
       out_.write("null");
     } else {
-      write_escaped_string(out_, v);
+      RELOCO_UNSAFE("the caller passes a NUL-terminated string, which the view borrows") {
+        write_escaped_string(out_, v);
+      }
     }
     return *this;
   }

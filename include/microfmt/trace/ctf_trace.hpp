@@ -191,7 +191,7 @@ public:
   template <typename... Names>
   constexpr ctf_event(std::uint32_t id, microfmt::string_view name RELOCO_LIFETIMEBOUND,
                       Names... names RELOCO_LIFETIMEBOUND) noexcept
-      : id_(id), name_(name), names_{{microfmt::string_view(names)...}} {
+      : id_(id), name_(name), names_{{microfmt::detail::text_arg(names)...}} {
     static_assert(sizeof...(Names) == sizeof...(T), "ctf_event: a name for each argument");
   }
   [[nodiscard]] constexpr std::uint32_t id() const noexcept { return id_; }

@@ -41,7 +41,7 @@ template <> struct microfmt::symbol_resolver_traits<mock_kernel_symbol_tag> {
   static bool resolve(const context_type &context, uintptr_t addr, microfmt::span<char> /*scratch*/,
                       microfmt::raw_resolved_symbol &out_raw) noexcept {
     for (const mock_kernel_image_entry &img : context.images) {
-      if (addr >= img.load_base && addr < (img.load_base + img.size)) {
+      if (addr >= img.load_base && addr - img.load_base < img.size) {
         out_raw.image_name = img.name;
         out_raw.image_load_base = img.load_base;
 

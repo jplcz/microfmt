@@ -101,7 +101,7 @@ inline void printf_pad(const sink &out, char ch, std::size_t n) noexcept {
 /** Writes `prefix`, `zeros` zero digits, then `body`, padded with spaces to the field width. */
 inline void printf_emit_field(const sink &out, const printf_spec &spec, microfmt::string_view prefix, std::size_t zeros,
                               microfmt::string_view body) noexcept {
-  const std::size_t total = prefix.size() + zeros + body.size();
+  const std::size_t total = reloco::saturating_sum(prefix.size(), zeros, body.size());
   const std::size_t pad = spec.width > total ? spec.width - total : 0;
   if (!spec.left) {
     printf_pad(out, ' ', pad);
@@ -173,7 +173,7 @@ inline void printf_emit_integer(const sink &out, const printf_spec &spec, const 
     prefix_chars[1] = conv;
     prefix_len = 2;
   }
-  const microfmt::string_view prefix(prefix_chars.data(), prefix_len);
+  const microfmt::string_view prefix(reloco::span<const char>(prefix_chars).first(prefix_len));
 
   std::size_t min_digits = spec.has_prec ? spec.prec : 1;
   if (spec.alt && base == 8 && (body.empty() || body.front() != '0')) {
@@ -228,7 +228,7 @@ inline void printf_emit_float(const sink &out, const printf_spec &spec, const pr
     add_number(spec.prec);
   }
   add(spec.conv);
-  const microfmt::string_view float_spec(text.data(), n);
+  const microfmt::string_view float_spec(reloco::span<const char>(text).first(n));
 
   if (!spec.left) {
     arg.ops().format_float(arg.erased(), float_spec, out);
@@ -238,7 +238,8 @@ inline void printf_emit_float(const sink &out, const printf_spec &spec, const pr
   printf_capture capture;
   const sink capture_sink = sink::to<&printf_capture::write>(capture);
   arg.ops().format_float(arg.erased(), float_spec, capture_sink);
-  printf_emit_field(out, spec, {}, 0, microfmt::string_view(capture.data.data(), capture.size));
+  printf_emit_field(out, spec, {}, 0,
+                    microfmt::string_view(reloco::span<const char>(capture.data).first(capture.size)));
 }
 
 } // namespace detail

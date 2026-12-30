@@ -117,7 +117,9 @@ public:
 
   template <typename Format, typename... Args>
   void log_loc(reloco::call_location_ref loc, level lvl, const Format &fmt, const Args &...args) const noexcept {
-    logger_.log_in(*this, loc, lvl, as_format(fmt), args...);
+    RELOCO_UNSAFE("fmt is a literal, a view or a NUL-terminated string") {
+      logger_.log_in(*this, loc, lvl, as_format(fmt), args...);
+    }
   }
   template <typename Format, typename... Args>
   void log(level lvl, const Format &fmt, const Args &...args) const noexcept {

@@ -60,7 +60,7 @@ template <typename Location> struct formatter<basic_source_loc_view<Location>> {
   }
 
   void format(const basic_source_loc_view<Location> &sv, const sink &out) const noexcept {
-    microfmt::string_view file = sv.loc.file_name();
+    microfmt::string_view file = detail::text_arg(sv.loc.file_name());
 
     if (sv.file_basename_only) {
       // Extract filename after last '/' or '\'
@@ -77,7 +77,7 @@ template <typename Location> struct formatter<basic_source_loc_view<Location>> {
     const bool emit_fn = (sv.show_function && parse_fn && !parse_short);
     if (emit_fn) {
       out.write(" in ");
-      const microfmt::string_view function = sv.loc.function_name();
+      const microfmt::string_view function = detail::text_arg(sv.loc.function_name());
       out.write(function);
       // Most compilers already include the parameter list in function_name().
       if (function.empty() || function.back() != ')') {

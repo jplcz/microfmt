@@ -15,13 +15,14 @@
 
 #include "../microfmt.hpp"
 #include "../reloco.hpp"
-#include <reloco/function_ref.hpp>
 #include "address_space.hpp"
 #include "memory_pattern_scanner.hpp" // For memory_scan_result and linear_memory_scanner_context
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <limits>
+#include <reloco/function_ref.hpp>
+#include <reloco/int_ops.hpp>
 #include <type_traits>
 #include <utility>
 
@@ -436,7 +437,8 @@ template <> struct dependent_value_scanner_traits<linear_dependent_value_scanner
         }
       }
 
-      const size_t advance = ((search_limit) / stride) * stride + stride;
+      const size_t advance =
+          reloco::saturating_sum(reloco::saturating_product((search_limit) / stride, stride), stride);
       if (current_addr > std::numeric_limits<uintptr_t>::max() - advance) {
         return reloco::unexpected(address_space_error::invalid_address);
       }

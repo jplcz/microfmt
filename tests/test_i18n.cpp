@@ -106,7 +106,7 @@ TEST(I18nTest, TableOfMessages) {
 }
 
 TEST(I18nTest, PluralRules) {
-  const auto rule = [](const char *language, std::uint64_t n) { return i18n::plural_rule_for(language)(n); };
+  const auto rule = [](reloco::string_view language, std::uint64_t n) { return i18n::plural_rule_for(language)(n); };
   EXPECT_EQ(rule("en", 0), 1U);
   EXPECT_EQ(rule("fr_FR", 0), 0U);
   EXPECT_EQ(rule("pt-BR", 0), 0U);

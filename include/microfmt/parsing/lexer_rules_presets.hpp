@@ -21,7 +21,7 @@ namespace detail {
 /** A constant word table: a `reloco::array` sized by the count of words, which converts to a span. */
 template <typename... Words>
 [[nodiscard]] constexpr reloco::array<microfmt::string_view, sizeof...(Words)> word_list(const Words &...words RELOCO_LIFETIMEBOUND) noexcept {
-  return {{microfmt::string_view(words)...}};
+  return {{microfmt::detail::text_arg(words)...}};
 }
 
 inline constexpr keyword_table c_keywords{

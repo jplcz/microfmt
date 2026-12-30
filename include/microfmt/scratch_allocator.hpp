@@ -54,7 +54,7 @@ public:
     if (!at) {
       return {};
     }
-    const span<std::byte> raw = m_buf.subspan(*at, count * sizeof(T));
+    const span<std::byte> raw = m_buf.subspan(*at).first_chunks(count, sizeof(T));
     RELOCO_UNSAFE("raw is count * sizeof(T) bytes of m_buf aligned for T, which reserve hands out once: no other "
                   "allocation overlaps it until reset(), which takes the allocator exclusively") {
       T *first = ::new (static_cast<void *>(raw.data())) T();

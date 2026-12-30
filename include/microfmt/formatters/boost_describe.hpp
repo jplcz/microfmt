@@ -41,7 +41,9 @@ template <typename E> struct formatter<E, std::enable_if_t<detail::is_described_
 
     boost::mp11::mp_for_each<Enumerators>([&found, &out, val](auto D) noexcept {
       if (!found && D.value == val) {
-        out.write(D.name);
+        RELOCO_UNSAFE("the names Boost.Describe gives are NUL-terminated constants of the program") {
+          out.write(D.name);
+        }
         found = true;
       }
     });
@@ -78,7 +80,7 @@ template <typename T> struct formatter<T, std::enable_if_t<detail::is_described_
       first = false;
 
       // Output member name
-      out.write(D.name);
+      RELOCO_UNSAFE("the names Boost.Describe gives are NUL-terminated constants of the program") { out.write(D.name); }
       out.write(": ");
 
       // Format member value recursively via microfmt

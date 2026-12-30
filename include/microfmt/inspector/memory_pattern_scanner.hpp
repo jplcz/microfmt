@@ -272,7 +272,7 @@ template <> struct memory_pattern_scanner_traits<linear_memory_scanner_tag> {
       }
 
       // Advance the window, keeping (pattern.size() - 1) overlap to catch cross-chunk matches
-      const size_t advance = to_read - pattern.size() + 1;
+      const size_t advance = to_read - (pattern.size() - 1);
       if (current_addr > std::numeric_limits<uintptr_t>::max() - advance) {
         return reloco::unexpected(address_space_error::invalid_address);
       }

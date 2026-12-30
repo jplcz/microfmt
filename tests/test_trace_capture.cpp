@@ -168,7 +168,7 @@ TEST(PacketSummaryTest, NeverReadsBeyondTheEnd) {
   const auto whole = hex(macs + "0800" + ip4 + tcp);
   for (std::size_t n = 0; n < whole.size(); ++n) {
     std::vector<std::byte> part(n); // of its own, so that ASan sees a read beyond its end
-    reloco::span<std::byte>(part.data(), n).copy_from(view(whole).first(n));
+    reloco::span<std::byte>(part).first(n).copy_from(view(whole).first(n));
     const std::string s = text(capture::ethernet_summary(view(part)));
     if (n < 50) {
       EXPECT_NE(s.find("[cut short]"), std::string::npos) << n << ": " << s;

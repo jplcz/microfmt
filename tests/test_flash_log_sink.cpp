@@ -50,7 +50,7 @@ public:
     return {};
   }
   [[nodiscard]] reloco::result<void> erase(std::size_t n) noexcept {
-    m_.cells.as_span().subspan(n * sector, sector).fill(std::byte{0xFF});
+    m_.cells.as_span().nth_chunk(n, sector).fill(std::byte{0xFF});
     return {};
   }
 

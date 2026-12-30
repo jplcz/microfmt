@@ -38,7 +38,9 @@ struct MICROFMT_API_CLASS RELOCO_POINTER escaped_view {
 RELOCO_UNSAFE("str points to len readable chars that outlive the view")
 [[nodiscard]] constexpr escaped_view escaped(const char *str RELOCO_LIFETIMEBOUND, size_t len, bool quote = true,
                                              bool escape_quotes = true) noexcept {
-  return escaped_view{span<const char>(str, len), quote, escape_quotes};
+  RELOCO_UNSAFE("the caller passes len readable characters at str") {
+    return escaped_view{span<const char>(str, len), quote, escape_quotes};
+  }
 }
 
 // From span of raw bytes (const uint8_t)

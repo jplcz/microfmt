@@ -208,7 +208,7 @@ TEST_F(DeferredLogTest, FilesWithoutMessages) {
                                                  reloco::span<log::deferred_entry>(index.data(), index.size()));
   ASSERT_FALSE(none);
   EXPECT_EQ(none.error(), reloco::error::not_found);
-  const auto small = log::deferred_messages::open(bytes(file), reloco::span<log::deferred_entry>(index.data(), 1));
+  const auto small = log::deferred_messages::open(bytes(file), reloco::span<log::deferred_entry>(index).first(1));
   ASSERT_FALSE(small);
   EXPECT_EQ(small.error(), reloco::error::capacity_exceeded);
 }

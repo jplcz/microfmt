@@ -742,7 +742,7 @@ private:
       }
       if (low == most) {
         base = high;
-      } else if (address >= base + low && address < base + high) {
+      } else if (address >= base && address - base >= low && address - base < high) {
         return true;
       }
     }

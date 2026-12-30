@@ -100,7 +100,9 @@ RELOCO_UNSAFE("first..last lie in one array whose elements outlive the view")
 template <typename T>
 RELOCO_UNSAFE("first is null or points to count readable elements that outlive the view")
 [[nodiscard]] constexpr raw_range_view<T> raw_range(const T *first RELOCO_LIFETIMEBOUND, size_t count) noexcept {
-  return raw_range_view<T>{first == nullptr ? span<const T>() : span<const T>(first, count)};
+  RELOCO_UNSAFE("the caller passes count elements at first") {
+    return raw_range_view<T>{first == nullptr ? span<const T>() : span<const T>(first, count)};
+  }
 }
 
 /** Formatter for @ref raw_ptr_view.

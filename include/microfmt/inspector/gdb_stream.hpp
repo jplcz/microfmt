@@ -202,7 +202,7 @@ public:
    * Valid only when feed() returns status::ready.
    */
   [[nodiscard]] constexpr string_view payload() const noexcept RELOCO_LIFETIMEBOUND {
-    return string_view(m_buf.data(), m_pos);
+    return string_view(reloco::span<const char>(m_buf).first(m_pos));
   }
 
 private:

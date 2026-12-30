@@ -55,7 +55,7 @@ struct connection {
     std::string got(n, '\0');
     std::size_t have = 0;
     while (have < n) {
-      const auto r = in_.value().read(reloco::span<char>(got.data(), n).subspan(have).as_writable_bytes());
+      const auto r = in_.value().read(reloco::span<char>(got).first(n).subspan(have).as_writable_bytes());
       if (!r || *r == 0) {
         break;
       }
@@ -190,7 +190,7 @@ TEST(IoLogSinkTest, ManyThreadsLogWhileOthersSend) {
     const std::size_t space = line.find(' ', 6);
     ASSERT_NE(space, std::string::npos) << line;
     const int t = std::stoi(line.substr(6, space - 6));
-    const int i = std::stoi(line.substr(space + 1));
+    const int i = std::stoi(line.substr(space).substr(1));
     ASSERT_GT(i, last.at(static_cast<std::size_t>(t)));
     last.at(static_cast<std::size_t>(t)) = i;
   }

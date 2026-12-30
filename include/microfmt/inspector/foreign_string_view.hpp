@@ -147,7 +147,7 @@ template <> struct formatter<foreign_string_view> {
         const size_t limit_left = view.max_limit() - total;
         const size_t to_write = (chunk_len > limit_left) ? limit_left : chunk_len;
         const auto scratch = view.scratch();
-        out.write(microfmt::string_view(scratch.data(), to_write));
+        out.write(microfmt::string_view(reloco::span<const char>(scratch).first(to_write)));
         total += to_write;
         cur += to_write;
       }
