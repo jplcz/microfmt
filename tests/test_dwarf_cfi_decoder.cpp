@@ -203,6 +203,64 @@ TEST(DwarfCfiDecoder, EhFrameRejectsUnsupportedOpcodeBeforeTarget) {
   }
 }
 
+// What damaged tables hold, before the location of the pc: each of them fails, and none overflows or runs for ever.
+TEST(DwarfCfiDecoder, DamagedInstructionsAreRefused) {
+  // 2^63 - 1 and more, which times the alignment of -8 does not fit.
+  const bytes largest = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x7F};
+  const bytes all_ones = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x01};
+  const bytes too_wide = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x03};
+  const bytes least = {0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x7F};
+  const bytes register_33_bits = {0x9D, 0x80, 0x80, 0x80, 0x10}; // 29 in its low 32 bits
+  const auto with = [](bytes start, const bytes &number) {
+    append(start, number);
+    return start;
+  };
+  const std::vector<bytes> programs = {
+      with({0x9D}, largest),                                  // offset
+      with({0x9D}, all_ones),                                 //
+      with({0x9D}, too_wide),                                 //
+      with({0x05, 29}, largest),                              // offset_extended
+      with({0x11, 29}, least),                                // offset_extended_sf
+      with({0x12, 31}, least),                                // def_cfa_sf
+      with({0x13}, least),                                    // def_cfa_offset_sf
+      with({0x0E}, all_ones),                                 // def_cfa_offset
+      with({0x0D}, register_33_bits),                         // def_cfa_register
+      with({0x10, 1}, all_ones),                              // expression: its length leads back to its own start
+      with({0x16, 1}, largest),                               // val_expression
+      {0x0B},                                                 // restore_state without a state
+      {0x0A, 0x0A, 0x0A, 0x0A, 0x0A, 0x0A, 0x0A, 0x0A, 0x0A}, // remember_state, once more than there is room for
+  };
+  RELOCO_UNSAFE("the decoder reads the test's own section and stack through the local address space") {
+    std::vector<uint8_t> stack(256, 0);
+    const uintptr_t sp = reinterpret_cast<uintptr_t>(stack.data()) + 0x40;
+    for (size_t i = 0; i < programs.size(); ++i) {
+      bytes insns = {0x0E, 0x10, 0x9D, 0x02, 0x9E, 0x01};
+      uintptr_t fp = 0;
+      uintptr_t ra = 0;
+      const auto sound = make_eh_section(insns);
+      ASSERT_TRUE(run_fde(sound, true, sound.func, test_registers{sp, 0, 0}, fp, ra));
+      append(insns, programs.at(i));
+      const auto damaged = make_eh_section(insns);
+      EXPECT_FALSE(run_fde(damaged, true, damaged.func, test_registers{sp, 0, 0}, fp, ra)) << i;
+    }
+  }
+}
+
+// The length of the augmentation data leads past the entry, or back.
+TEST(DwarfCfiDecoder, AugmentationDataThatLeavesTheEntryIsRefused) {
+  RELOCO_UNSAFE("the decoder reads the test's own section and stack through the local address space") {
+    std::vector<uint8_t> stack(256, 0);
+    const uintptr_t sp = reinterpret_cast<uintptr_t>(stack.data()) + 0x40;
+    for (const size_t at : {size_t{15}, eh_cie().size() + 16}) {
+      auto section = make_eh_section(kFrameInstructions);
+      section.mem.at(at) = 0x7F;
+      uintptr_t fp = 0;
+      uintptr_t ra = 0;
+      EXPECT_FALSE(run_fde(section, true, section.func + 4, test_registers{sp, 0, 0}, fp, ra)) << at;
+    }
+  }
+}
+
 TEST(DwarfCfiDecoder, DebugFrameUsesAbsolutePointersAndCieOffset) {
   RELOCO_UNSAFE("the decoder reads the test's own section and stack through the local address space") {
     // CIE version 4 at offset 0, id 0xffffffff; FDE at offset 20 points back to it with offset 0.

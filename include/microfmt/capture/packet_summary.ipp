@@ -315,7 +315,9 @@ inline void print_ethernet(microfmt::span<const std::byte> bytes, const sink &ou
   const auto to = in.octets<6>();
   const auto from = in.octets<6>();
   auto type = in.be<std::uint16_t>();
-  while (in.ok() && (type == 0x8100 || type == 0x88A8)) {
+  // Networks use two at most. Behind the fourth, the line ends with the type of the next tag: a frame of nothing but
+  // tags would fill the log.
+  for (int tags = 0; tags < 4 && in.ok() && (type == 0x8100 || type == 0x88A8); ++tags) {
     const auto tag = in.be<std::uint16_t>();
     type = in.be<std::uint16_t>();
     if (in.ok()) {

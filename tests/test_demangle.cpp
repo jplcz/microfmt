@@ -45,6 +45,13 @@ TEST(DemangleTest, UnsupportedOrMalformedTypesFallBackToTheRawName) {
   EXPECT_TYPE("", "");
 }
 
+// 2^64 - 20: a name of that length led back to its own start, and was printed for ever.
+TEST(DemangleTest, LengthsThatWrapAroundAreRefused) {
+  EXPECT_SYMBOL("_ZN18446744073709551596aE", "_ZN18446744073709551596aE");
+  EXPECT_SYMBOL("_ZN4294967276aE", "_ZN4294967276aE");
+  EXPECT_SYMBOL("_ZN99999999999999999999999999aE", "_ZN99999999999999999999999999aE");
+}
+
 TEST(DemangleTest, SymbolsFallBackWithoutPartialOutput) {
   EXPECT_SYMBOL("ns::foo(int)", "_ZN2ns3fooEi");
   EXPECT_SYMBOL("_ZN2ns3fooE?", "_ZN2ns3fooE?");

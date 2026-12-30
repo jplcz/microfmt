@@ -10,6 +10,7 @@
 #include <microfmt/parsing/number_parse.hpp>
 #include <microfmt/parsing/token_stream_formatters.hpp>
 #include <microfmt/sinks/stdio.hpp>
+#include <reloco/int_ops.hpp>
 
 namespace {
 
@@ -24,6 +25,14 @@ constexpr reloco::array<microfmt::binary_op, 5> kBinary{
 
 // Unary minus binds tighter than `*` but looser than `^`, so -2^2 == -(2^2).
 constexpr reloco::array<microfmt::prefix_op, 1> kPrefix{{{"-", 30}}};
+
+/** What an operator gives, or an error where that does not fit. */
+calc_result in_range(const reloco::result<int64_t> &value, const microfmt::token_stream &s) {
+  if (!value) {
+    return reloco::unexpected<microfmt::parse_error>(s.error_here("the result is too large"));
+  }
+  return *value;
+}
 
 calc_result evaluate(microfmt::string_view text RELOCO_LIFETIMEBOUND) {
   microfmt::lexer_rules rules;
@@ -44,11 +53,11 @@ calc_result evaluate(microfmt::string_view text RELOCO_LIFETIMEBOUND) {
                    const microfmt::token_stream &s) -> calc_result {
     switch (op.text[0]) {
     case '+':
-      return l + r;
+      return in_range(reloco::checked_add(l, r), s);
     case '-':
-      return l - r;
+      return in_range(reloco::checked_sub(l, r), s);
     case '*':
-      return l * r;
+      return in_range(reloco::checked_mul(l, r), s);
     case '/':
       if (r == 0) {
         return reloco::unexpected<microfmt::parse_error>(s.error_here("division by zero"));
@@ -57,7 +66,11 @@ calc_result evaluate(microfmt::string_view text RELOCO_LIFETIMEBOUND) {
     default: {
       int64_t result = 1;
       for (int64_t i = 0; i < r; ++i) {
-        result *= l;
+        const auto next = in_range(reloco::checked_mul(result, l), s);
+        if (!next) {
+          return next;
+        }
+        result = *next;
       }
       return result;
     }

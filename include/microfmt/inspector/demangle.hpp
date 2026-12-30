@@ -164,7 +164,10 @@ private:
       return false;
     val = 0;
     while (!eof() && peek() >= '0' && peek() <= '9') {
-      val = val * 10 + static_cast<size_t>(get() - '0');
+      const size_t digit = static_cast<size_t>(get() - '0');
+      if (val > (SIZE_MAX - digit) / 10)
+        return false;
+      val = val * 10 + digit;
     }
     return true;
   }
@@ -345,7 +348,7 @@ private:
       size_t len = 0;
       if (!parse_number(len))
         return false;
-      if (pos_ + len > src_.size())
+      if (len > src_.size() - pos_)
         return false;
       const microfmt::string_view id = src_.substr(pos_, len);
       // GCC and Clang name anonymous namespaces `_GLOBAL__N_<n>`.

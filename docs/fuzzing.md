@@ -7,7 +7,8 @@ SPDX-License-Identifier: BSD-2-Clause
 # Fuzzing
 
 microfmt reads text it does not control: format strings chosen at run time, printf formats from config files,
-input to `scan` and the number parsers, and source code for the lexer and expression parser. `fuzz/` holds
+input to `scan` and the number parsers, source code for the lexer and expression parser, packets, log files, and the
+tables that stacks are unwound with. `fuzz/` holds
 [libFuzzer](https://llvm.org/docs/LibFuzzer.html) harnesses that run them on generated inputs under AddressSanitizer
 and UndefinedBehaviorSanitizer (signed overflow traps, as in every microfmt build).
 
@@ -20,6 +21,10 @@ and UndefinedBehaviorSanitizer (signed overflow traps, as in every microfmt buil
 | `fuzz_scan` | `scan` and `scan_prefix` with runtime format and text, into integers, floats, words, characters and booleans | `consumed` stays inside the text; `scan` succeeds exactly when `scan_prefix` consumes the whole text; scanned words come from the text |
 | `fuzz_numbers` | `parse<T>` for every integer width in every radix, `float` and `double` | **Differential against `std::from_chars`**: same acceptance and value for integers, same bits for floats (an underflow, which `parse` rounds to zero as Rust does, aside) |
 | `fuzz_lexer` | The lexer under every preset (C, C++, Lua, SQL, TOML, INI, config, JSON), with and without whitespace and comment tokens; `parse_expression` over a small integer grammar | Tokens are the source's bytes at their offsets, move forward, consume input and end within size + 1 tokens; `peek()` matches `next()`; expression errors point into the source; parsing is deterministic |
+| `fuzz_captures` | Summaries of Ethernet, IP and USB packets, and files of translations (`.mo`) | A summary is one line of less than 256 characters; texts of translations lie in the file |
+| `fuzz_deferred` | Records of deferred logs that are printed on another machine, with a damaged table of formats or damaged arguments | The arguments fit their array; every record found can be printed, also in full |
+| `fuzz_gdb` | Both sides of GDB's remote protocol, C++ symbols | What is decoded lies in the buffer; a request is the same after it was written and read again; a symbol gives the same name twice |
+| `fuzz_unwind` | Stacks that are unwound with damaged tables: DWARF call frame information for six architectures, and Arm's exception tables | A step ends, and reads only the memory it was given |
 | `fuzz_sealed_log` | `log_opener` over files of encrypted batches that were cut, changed, repeated and mixed with other bytes | Only batches as they were written come out, with their numbers; the reader ends at the end of the file |
 
 Each harness starts with control bytes that pick the arguments, the type or the preset; the comment at the top of

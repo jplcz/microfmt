@@ -22,6 +22,10 @@ Needs reloco 0.14.0 or newer.
 ### Fixed
 
 - Unwinding with DWARF stops at an entry with a damaged length, which could make it look at the same entry forever.
+- Damaged DWARF tables are refused: they could stop programs that trap on overflow, repeat for ever, or give the wrong
+  caller when more states were saved than there is room for.
+- Demangling a name with a length near 2^64 ends.
+- The summary of a frame shows at most four VLAN tags; a frame of nothing but tags filled the log.
 - `struct bintime` with the least number of seconds is printed; it stopped programs that trap on overflow.
 
 ## v0.10.0

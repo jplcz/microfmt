@@ -16,6 +16,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <reloco/cell.hpp>
+#include <reloco/int_ops.hpp>
 #include <tuple>
 
 namespace microfmt {
@@ -30,12 +31,15 @@ template <typename AbiTraits> class dwarf_cfi_decoder {
 public:
   using register_type = typename AbiTraits::register_type;
 
+  /// Fails for a number that does not fit 64 bits.
   static bool read_uleb128(address_space_ref space, uintptr_t &addr, uint64_t &out_val) noexcept {
     uint64_t result = 0;
     unsigned shift = 0;
     uint8_t byte = 0;
     for (int i = 0; i < 10; ++i) {
       if (!space.read_bytes(addr++, reloco::bytes_of_mut(byte).first(1)))
+        return false;
+      if (shift == 63 && byte > 1)
         return false;
       result |= static_cast<uint64_t>(byte & 0x7F) << shift;
       if (!(byte & 0x80)) {
@@ -47,24 +51,66 @@ public:
     return false;
   }
 
+  /// Fails for a number that does not fit 64 bits.
   static bool read_sleb128(address_space_ref space, uintptr_t &addr, int64_t &out_val) noexcept {
-    int64_t result = 0;
+    uint64_t result = 0;
     unsigned shift = 0;
     uint8_t byte = 0;
     for (int i = 0; i < 10; ++i) {
       if (!space.read_bytes(addr++, reloco::bytes_of_mut(byte).first(1)))
         return false;
-      result |= static_cast<int64_t>(byte & 0x7F) << shift;
+      if (shift == 63 && byte != 0 && byte != 0x7F)
+        return false;
+      result |= static_cast<uint64_t>(byte & 0x7F) << shift;
       shift += 7;
       if (!(byte & 0x80)) {
         if ((shift < 64) && (byte & 0x40)) {
-          result |= static_cast<int64_t>(~0ULL << shift);
+          result |= ~0ULL << shift;
         }
-        out_val = result;
+        out_val = static_cast<int64_t>(result);
         return true;
       }
     }
     return false;
+  }
+
+  /// Reads the number of a register; no architecture has one that needs more than 32 bits.
+  static bool read_register(address_space_ref space, uintptr_t &addr, uint32_t &out_reg) noexcept {
+    uint64_t reg = 0;
+    if (!read_uleb128(space, addr, reg) || reg > UINT32_MAX)
+      return false;
+    out_reg = static_cast<uint32_t>(reg);
+    return true;
+  }
+
+  /// Reads an offset without a sign.
+  static bool read_offset(address_space_ref space, uintptr_t &addr, int64_t &out_offset) noexcept {
+    uint64_t offset = 0;
+    if (!read_uleb128(space, addr, offset) || offset > static_cast<uint64_t>(INT64_MAX))
+      return false;
+    out_offset = static_cast<int64_t>(offset);
+    return true;
+  }
+
+  /// Reads an offset that is stored divided by @p align. A damaged table may have one that does not fit.
+  static bool read_factored(address_space_ref space, uintptr_t &addr, bool is_signed, int64_t align,
+                            int64_t &out_offset) noexcept {
+    int64_t factored = 0;
+    if (!(is_signed ? read_sleb128(space, addr, factored) : read_offset(space, addr, factored)))
+      return false;
+    const auto product = reloco::checked_mul(factored, align);
+    if (!product)
+      return false;
+    out_offset = *product;
+    return true;
+  }
+
+  /// Skips @p length bytes at @p addr, which must not go past @p end.
+  static bool skip(uintptr_t &addr, uint64_t length, uintptr_t end) noexcept {
+    if (addr > end || length > end - addr)
+      return false;
+    addr += static_cast<uintptr_t>(length);
+    return true;
   }
 
   // ------------------------------------------------------------------------
@@ -287,7 +333,9 @@ public:
     if (!space.read_bytes(cie_addr, reloco::bytes_of_mut(length).first(4)) || length == 0 || length == 0xFFFFFFFFu)
       return false;
     out = cie_info{};
-    const uintptr_t entryEnd = cie_addr + 4 + length;
+    uintptr_t entryEnd = cie_addr;
+    if (!skip(entryEnd, uint64_t{4} + length, UINTPTR_MAX))
+      return false;
     uintptr_t p = cie_addr + 8; // past the length and the CIE id
     uint8_t version = 0;
     if (!space.read_bytes(p++, reloco::bytes_of_mut(version).first(1)))
@@ -298,7 +346,7 @@ public:
       return false;
     for (;;) {
       uint8_t c = 0;
-      if (!space.read_bytes(p++, reloco::bytes_of_mut(c).first(1)))
+      if (p >= entryEnd || !space.read_bytes(p++, reloco::bytes_of_mut(c).first(1)))
         return false;
       if (c == 0)
         break;
@@ -322,7 +370,9 @@ public:
       uint64_t augLength = 0;
       if (!read_uleb128(space, p, augLength))
         return false;
-      const uintptr_t augEnd = p + augLength;
+      uintptr_t augEnd = p;
+      if (!skip(augEnd, augLength, entryEnd))
+        return false;
       // The letters name the augmentation data, which follows the length in the same order.
       uintptr_t letter = augBegin + 1;
       for (;;) {
@@ -403,10 +453,10 @@ public:
         continue;
       }
       if (high == DW_CFA_offset) {
-        uint64_t factored = 0;
-        if (!read_uleb128(space, ip, factored))
+        int64_t offset = 0;
+        if (!read_factored(space, ip, false, cie.data_align, offset))
           return false;
-        set_offset_rule(state, low, static_cast<int64_t>(factored) * cie.data_align);
+        set_offset_rule(state, low, offset);
         continue;
       }
       if (high == DW_CFA_restore) {
@@ -442,116 +492,106 @@ public:
         break;
       }
       case DW_CFA_offset_extended: {
-        uint64_t reg = 0;
-        uint64_t factored = 0;
-        if (!read_uleb128(space, ip, reg) || !read_uleb128(space, ip, factored))
+        uint32_t reg = 0;
+        int64_t offset = 0;
+        if (!read_register(space, ip, reg) || !read_factored(space, ip, false, cie.data_align, offset))
           return false;
-        set_offset_rule(state, static_cast<uint32_t>(reg), static_cast<int64_t>(factored) * cie.data_align);
+        set_offset_rule(state, reg, offset);
         break;
       }
       case DW_CFA_offset_extended_sf: {
-        uint64_t reg = 0;
-        int64_t factored = 0;
-        if (!read_uleb128(space, ip, reg) || !read_sleb128(space, ip, factored))
+        uint32_t reg = 0;
+        int64_t offset = 0;
+        if (!read_register(space, ip, reg) || !read_factored(space, ip, true, cie.data_align, offset))
           return false;
-        set_offset_rule(state, static_cast<uint32_t>(reg), factored * cie.data_align);
+        set_offset_rule(state, reg, offset);
         break;
       }
       case DW_CFA_restore_extended: {
-        uint64_t reg = 0;
-        if (!read_uleb128(space, ip, reg))
+        uint32_t reg = 0;
+        if (!read_register(space, ip, reg))
           return false;
-        restore_rule(state, scratch.initial_state, static_cast<uint32_t>(reg));
+        restore_rule(state, scratch.initial_state, reg);
         break;
       }
       case DW_CFA_undefined:
       case DW_CFA_same_value: {
-        uint64_t reg = 0;
-        if (!read_uleb128(space, ip, reg))
+        uint32_t reg = 0;
+        if (!read_register(space, ip, reg))
           return false;
         // Undefined or unchanged rules of the tracked registers are not modelled.
-        if (is_tracked(static_cast<uint32_t>(reg)))
+        if (is_tracked(reg))
           return false;
         break;
       }
       case DW_CFA_register: {
-        uint64_t reg = 0;
-        uint64_t source = 0;
-        if (!read_uleb128(space, ip, reg) || !read_uleb128(space, ip, source))
+        uint32_t reg = 0;
+        uint32_t source = 0;
+        if (!read_register(space, ip, reg) || !read_register(space, ip, source))
           return false;
-        set_register_rule(state, static_cast<uint32_t>(reg), source);
+        set_register_rule(state, reg, source);
         break;
       }
       case DW_CFA_remember_state:
-        if (scratch.stack_depth < MaxStateStackDepth) {
-          scratch.state_stack[scratch.stack_depth++] = state;
-        }
+        if (scratch.stack_depth >= MaxStateStackDepth)
+          return false;
+        scratch.state_stack[scratch.stack_depth++] = state;
         break;
       case DW_CFA_restore_state:
         // Restores the rules only. The location keeps advancing with the program.
-        if (scratch.stack_depth > 0) {
+        if (scratch.stack_depth == 0)
+          return false;
+        {
           const uintptr_t location = state.current_loc;
           state = scratch.state_stack[--scratch.stack_depth];
           state.current_loc = location;
         }
         break;
       case DW_CFA_def_cfa: {
-        uint64_t reg = 0;
-        uint64_t offset = 0;
-        if (!read_uleb128(space, ip, reg) || !read_uleb128(space, ip, offset))
+        if (!read_register(space, ip, state.cfa_reg) || !read_offset(space, ip, state.cfa_offset))
           return false;
-        state.cfa_reg = static_cast<uint32_t>(reg);
-        state.cfa_offset = static_cast<int64_t>(offset);
         break;
       }
       case DW_CFA_def_cfa_sf: {
-        uint64_t reg = 0;
-        int64_t factored = 0;
-        if (!read_uleb128(space, ip, reg) || !read_sleb128(space, ip, factored))
+        if (!read_register(space, ip, state.cfa_reg) ||
+            !read_factored(space, ip, true, cie.data_align, state.cfa_offset))
           return false;
-        state.cfa_reg = static_cast<uint32_t>(reg);
-        state.cfa_offset = factored * cie.data_align;
         break;
       }
       case DW_CFA_def_cfa_register: {
-        uint64_t reg = 0;
-        if (!read_uleb128(space, ip, reg))
+        if (!read_register(space, ip, state.cfa_reg))
           return false;
-        state.cfa_reg = static_cast<uint32_t>(reg);
         break;
       }
       case DW_CFA_def_cfa_offset: {
-        uint64_t offset = 0;
-        if (!read_uleb128(space, ip, offset))
+        if (!read_offset(space, ip, state.cfa_offset))
           return false;
-        state.cfa_offset = static_cast<int64_t>(offset);
         break;
       }
       case DW_CFA_def_cfa_offset_sf: {
-        int64_t factored = 0;
-        if (!read_sleb128(space, ip, factored))
+        if (!read_factored(space, ip, true, cie.data_align, state.cfa_offset))
           return false;
-        state.cfa_offset = factored * cie.data_align;
         break;
       }
       case DW_CFA_expression:
       case DW_CFA_val_expression: {
-        uint64_t reg = 0;
+        uint32_t reg = 0;
         uint64_t length = 0;
-        if (!read_uleb128(space, ip, reg) || !read_uleb128(space, ip, length))
+        if (!read_register(space, ip, reg) || !read_uleb128(space, ip, length))
           return false;
-        if (is_tracked(static_cast<uint32_t>(reg)))
+        if (is_tracked(reg))
           return false;
-        ip += static_cast<uintptr_t>(length);
+        if (!skip(ip, length, end))
+          return false;
         break;
       }
       case DW_CFA_val_offset:
       case DW_CFA_val_offset_sf: {
-        uint64_t reg = 0;
+        uint32_t reg = 0;
         uint64_t operand = 0;
-        if (!read_uleb128(space, ip, reg) || !read_uleb128(space, ip, operand))
+        if (!read_register(space, ip, reg) || !read_uleb128(space, ip, operand))
           return false;
-        if (is_tracked(static_cast<uint32_t>(reg)))
+        if (is_tracked(reg))
           return false;
         break;
       }
@@ -590,7 +630,9 @@ public:
     if (!space.read_bytes(fde_addr, reloco::bytes_of_mut(length).first(4)) || length == 0 || length == 0xFFFFFFFFu)
       return false;
     const uintptr_t idField = fde_addr + 4;
-    const uintptr_t entryEnd = idField + length;
+    uintptr_t entryEnd = idField;
+    if (!skip(entryEnd, length, UINTPTR_MAX))
+      return false;
     uint32_t cieId = 0;
     if (!space.read_bytes(idField, reloco::bytes_of_mut(cieId).first(4)))
       return false;
@@ -624,7 +666,8 @@ public:
       uint64_t augLength = 0;
       if (!read_uleb128(space, p, augLength))
         return false;
-      p += static_cast<uintptr_t>(augLength);
+      if (!skip(p, augLength, entryEnd))
+        return false;
     }
     if (target_pc < initialLoc || target_pc - initialLoc >= addressRange)
       return false;

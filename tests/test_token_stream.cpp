@@ -12,6 +12,7 @@
 #include <microfmt/parsing/string_pool.hpp>
 #include <microfmt/parsing/token_stream.hpp>
 #include <reloco/cell.hpp>
+#include <reloco/int_ops.hpp>
 
 using microfmt::assoc;
 using microfmt::binary_op;
@@ -198,6 +199,14 @@ constexpr microfmt::array<prefix_op, 1> kPrefix{{{"-", 30}}};
 
 using calc_result = reloco::expected<int64_t, parse_error>;
 
+/** What an operator gives, or an error where that does not fit. */
+calc_result in_range(const reloco::result<int64_t> &value, const token_stream &s) {
+  if (!value) {
+    return reloco::unexpected<parse_error>(s.error_here("the result is too large"));
+  }
+  return *value;
+}
+
 calc_result calc(string_view text RELOCO_LIFETIMEBOUND, size_t max_depth = 64) {
   lexer_rules rules;
   rules.operators = kCalcOps;
@@ -211,11 +220,11 @@ calc_result calc(string_view text RELOCO_LIFETIMEBOUND, size_t max_depth = 64) {
   auto binary = [](const binary_op &op, int64_t l, int64_t r, const token_stream &s) -> calc_result {
     switch (op.text[0]) {
     case '+':
-      return l + r;
+      return in_range(reloco::checked_add(l, r), s);
     case '-':
-      return l - r;
+      return in_range(reloco::checked_sub(l, r), s);
     case '*':
-      return l * r;
+      return in_range(reloco::checked_mul(l, r), s);
     case '/':
       if (r == 0) {
         return reloco::unexpected<parse_error>(s.error_here("division by zero"));
@@ -224,7 +233,11 @@ calc_result calc(string_view text RELOCO_LIFETIMEBOUND, size_t max_depth = 64) {
     default: {
       int64_t result = 1;
       for (int64_t i = 0; i < r; ++i) {
-        result *= l;
+        const auto next = in_range(reloco::checked_mul(result, l), s);
+        if (!next) {
+          return next;
+        }
+        result = *next;
       }
       return result;
     }
@@ -388,7 +401,9 @@ struct mixfix_actions {
     }
     return microfmt::parse<int64_t>(s.next().text).value();
   }
-  calc_result make_binary(const binary_op &op, int64_t l, int64_t r) { return op.text == "+" ? l + r : l * r; }
+  calc_result make_binary(const binary_op &op, int64_t l, int64_t r) {
+    return op.text == "+" ? l + r : reloco::checked_mul(l, r).value();
+  }
   calc_result make_prefix(const prefix_op &, int64_t v) { return -v; }
   calc_result make_postfix(const microfmt::postfix_op &, int64_t v, token_stream &) { return v + 100; }
   calc_result make_ternary(const microfmt::ternary_op &, int64_t c, int64_t t, int64_t e) { return c != 0 ? t : e; }

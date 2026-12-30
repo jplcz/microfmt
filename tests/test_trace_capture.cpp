@@ -149,6 +149,8 @@ TEST(PacketSummaryTest, Ethernet) {
             "vlan 5 arp who has 10.0.0.2? tell 10.0.0.1");
   EXPECT_EQ(ethernet(macs + "0806 0001 0800 06 04 0002 020000000001 0a000001 000000000000 0a000002"),
             "arp 10.0.0.1 is at 02:00:00:00:00:01");
+  EXPECT_EQ(ethernet(macs + "88a8 0001 8100 0002 8100 0003 8100 0004 8100 0005 0800"),
+            "vlan 1 vlan 2 vlan 3 vlan 4 02:00:00:00:00:01 > 02:00:00:00:00:02 type 0x8100 len 4");
   EXPECT_EQ(ethernet(macs + "88cc 0102"), "02:00:00:00:00:01 > 02:00:00:00:00:02 type 0x88cc len 2");
   EXPECT_EQ(ethernet(macs + "0800 4500 0024 0001 2003 40 11 0000 0a000001 0a000002"),
             "10.0.0.1 > 10.0.0.2 protocol 17 fragment at 24 len 16");

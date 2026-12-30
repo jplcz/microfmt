@@ -11,6 +11,7 @@
 #include <microfmt/parsing/number_parse.hpp>
 #include <microfmt/parsing/operator_table.hpp>
 #include <microfmt/sinks/stdio.hpp>
+#include <reloco/int_ops.hpp>
 
 namespace {
 
@@ -32,7 +33,7 @@ struct evaluator {
       return l + r;
     }
     if (op.text == "*") {
-      return l * r;
+      return reloco::checked_mul(l, r).value();
     }
     return l - r; // "-" here, and the made-up "<+>" below
   }

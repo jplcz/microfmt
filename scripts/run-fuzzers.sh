@@ -25,7 +25,10 @@ shift $(($# >= 2 ? 2 : $#))
 readonly compiler="${CXX:-clang++}"
 readonly work_dir="${JPLCZ_MICROFMT_FUZZ_WORK:-${build_dir}/fuzz-work}"
 
-all_harnesses=(fuzz_format fuzz_printf fuzz_scan fuzz_numbers fuzz_lexer)
+all_harnesses=()
+for source in "${source_dir}"/fuzz/fuzz_*.cpp; do
+  all_harnesses+=("$(basename "${source}" .cpp)")
+done
 if (($# > 0)); then
   harnesses=("$@")
 else
@@ -98,7 +101,7 @@ if ((${#failed[@]} > 0)); then
   echo "Failed: ${failed[*]}" >&2
   for name in "${failed[@]}"; do
     echo "== ${name}" >&2
-    grep -E 'invariant failed|ERROR: |SUMMARY' "${work_dir}/${name}/log.txt" | head -5 >&2 || true
+    grep -E 'fuzz check failed|ERROR: |SUMMARY' "${work_dir}/${name}/log.txt" | head -5 >&2 || true
     ls "${work_dir}/${name}" | grep -E '^(crash|leak|timeout|oom)-' >&2 || true
   done
   exit 1
