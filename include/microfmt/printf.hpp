@@ -190,7 +190,11 @@ inline constexpr printf_ops printf_nullptr_ops{pk_ptr, 0, false, nullptr, &print
 template <typename T> struct printf_ops_for : printf_ops_common {
 private:
   static constexpr bool is_int = std::is_integral_v<T> && !std::is_same_v<T, bool> && sizeof(T) <= 8;
+#ifdef RELOCO_ENABLE_FLOAT
   static constexpr bool is_float = std::is_floating_point_v<T>;
+#else
+  static constexpr bool is_float = false;
+#endif
   static constexpr bool is_fn_ptr =
       std::is_pointer_v<T> && !std::is_same_v<T, const char *> && !std::is_same_v<T, const void *>;
   static constexpr bool is_string_like = !std::is_pointer_v<T> && !std::is_integral_v<T> && !std::is_enum_v<T> &&

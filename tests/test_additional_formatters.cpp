@@ -91,6 +91,7 @@ TEST(AnsiFormatter, EmitsStylesAttributesAndScopedValues) {
   microfmt::ansi::style::colors_enabled = previous;
 }
 
+#ifdef RELOCO_ENABLE_FLOAT
 TEST(FloatingFormatter, SupportsTypesSignsPrecisionAndAlternateForm) {
   {
     const auto result14 = microfmt::format<32>("{:.2f}", 1.25);
@@ -127,6 +128,7 @@ TEST(FloatingFormatter, HandlesLargePrecisionWithoutTruncation) {
   EXPECT_EQ(result.size(), 152U);
   EXPECT_TRUE(result.view().starts_with("1."));
 }
+#endif
 
 TEST(BinaryTimeFormatter, FormatsAllPrecisionsSignsAndRawMode) {
   const bintime_like positive{1, UINT64_C(0x8000000000000000)};

@@ -66,11 +66,13 @@ TEST(PrintfTest, StarAndPositional) {
   EXPECT_EQ(pf("100%%"), "100%");
 }
 
+#ifdef RELOCO_ENABLE_FLOAT
 TEST(PrintfTest, Floats) {
   EXPECT_EQ(pf("%.2f|%8.3f|%-8.1f|", 3.14159, 2.5, 1.25), "3.14|   2.500|1.2     |");
   EXPECT_EQ(pf("%e %g", 1500.0, 0.5f), "1.500000e+03 0.5");
   EXPECT_EQ(pf("%+.1f %08.2f", 1.0, -3.5), "+1.0 -0003.50");
 }
+#endif
 
 TEST(PrintfTest, ErrorsAreReportedNotUndefined) {
   std::string out;
@@ -96,7 +98,9 @@ TEST(PrintfTest, ErrorsAreReportedNotUndefined) {
   EXPECT_EQ(sink_to(out, "%d %1$d", 1).error, microfmt::printf_errc::bad_spec);
   EXPECT_EQ(sink_to(out, "%s", 1).error, microfmt::printf_errc::type_mismatch);
   EXPECT_EQ(sink_to(out, "%f", 1).error, microfmt::printf_errc::type_mismatch);
+#ifdef RELOCO_ENABLE_FLOAT
   EXPECT_EQ(sink_to(out, "%d", 1.5).error, microfmt::printf_errc::type_mismatch);
+#endif
 }
 
 TEST(PrintfTest, SnprintfTruncatesAndReportsFullLength) {
@@ -114,9 +118,9 @@ TEST(PrintfTest, CompileTimeCheckedOverload) {
   std::string out;
   auto it = std::back_inserter(out);
   microfmt::iterator_sink<decltype(it)> s(it);
-  auto r = microfmt::printf_to(s.as_sink(), MICROFMT_STRING("%-4d|%s|%.1f"), 7, "ok", 2.25);
+  auto r = microfmt::printf_to(s.as_sink(), MICROFMT_STRING("%-4d|%s|%.3x"), 7, "ok", 0x2AU);
   EXPECT_TRUE(r);
-  EXPECT_EQ(out, "7   |ok|2.2");
+  EXPECT_EQ(out, "7   |ok|02a");
 }
 
 TEST(PrintfTest, StdioOverlayWritesToFile) {

@@ -40,6 +40,7 @@ function(add_jplcz_microfmt_fuzzer NAME SOURCE)
     set(target jplcz_microfmt_${NAME})
     add_executable(${target} ${SOURCE})
     target_link_libraries(${target} PRIVATE jplcz_microfmt::microfmt)
+    target_compile_definitions(${target} PRIVATE RELOCO_ENABLE_FLOAT)
     jplcz_microfmt_enable_warnings(${target})
     set_target_properties(${target} PROPERTIES
         CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF

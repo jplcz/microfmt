@@ -71,7 +71,7 @@ Conversions:
 
 Like the rest of microfmt, floating-point support is not pulled in by default
 (it brings in `<cstdio>`-based conversion code). Include
-`microfmt/formatters/floating.hpp` to print `float`/`double`; without it, a
+`microfmt/formatters/floating.hpp`, with `RELOCO_ENABLE_FLOAT` defined, to print `float`/`double`; without it, a
 floating-point argument fails to compile, exactly as it does with `format_to`.
 
 ## Errors

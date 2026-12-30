@@ -28,7 +28,7 @@ Format-string reminders: `{}` auto index, `{N}`/`{N:spec}` zero-based positional
   Only **one** flag char is consumed: `{:bn}` on a tuple → `[ ]` and `n` is forwarded to the elements.
 - **Debug flag:** `?` (as first char of the spec reaching a string/char-like element) quotes+escapes. Via a delimiter flag use `{:n?}`, `{:b?}`, `{:c?}`.
 - **Unknown/unsupported spec chars** are silently ignored by int/string formatters (`{:q}` on ints prints the plain value). The int formatter accepts `[#][0][width][b|x|X]` only.
-- **Float spec caveat (floating.hpp, used by `vec`, `fixed_point`):** `.Nf`/`e`, a leading *width* and `0` padding (`{:8.2f}`, `{:08.2f}`) all work; there are no fill/alignment characters.
+- **Float spec caveat (floating.hpp, used by `vec`; needs `RELOCO_ENABLE_FLOAT`):** `.Nf`/`e`, a leading *width* and `0` padding (`{:8.2f}`, `{:08.2f}`) all work; there are no fill/alignment characters.
 - **Views borrow.** `join`, `enumerate`, `zip`, `filter`, `map_view` store pointers/references to your range; rvalue ranges are `= delete`d (compile error). `repeat`/`vec3` store by value.
 - `math.hpp` and `units.hpp` include `floating.hpp`, so `float`/`double` elements work without extra includes.
 
@@ -647,11 +647,11 @@ format_to(out, "{}", reloco::checked<int>(13));                         // -> 13
 ```
 
 ### `reloco::fixed_point<Rep, FracBits>` (arithmetic `Rep`) and wide ints
-- **fixed_point spec:** `{:<float-spec>}` forwarded to `formatter<double>` of `raw / 2^FracBits` (`.Nf`, `e`, …; leading width rejected → default).
+- **fixed_point spec:** `[+| ][#][0][width][.N][f]`, integer arithmetic only: `.N` places, correctly rounded; without it as few as tell the value from its neighbours.
 
 ```cpp
 auto fp = reloco::fixed_point<std::int32_t, 8>::from_raw(384);
-format_to(out, "{} {:.1f} {:.3f} {:8.2f}", fp, fp, fp, fp);   // -> 1.5 1.5 1.500 1.5   (width spec not honored)
+format_to(out, "{} {:.1f} {:.3f} {:8.2f}", fp, fp, fp, fp);   // -> 1.5 1.5 1.500     1.50
 ```
 - **`reloco::fixed_int<N>` / `fixed_uint<N>` wide (`detail::wide_int<N,Signed>`, widths beyond native) and non-integral `__int128`:** int spec `[#][0][width][x|X]` (same as built-in ints: `#` → `0x`/`0X` prefix, `0` zero-pad, decimal width ≤255, `x`/`X` hex). Width counts the prefix.
 
@@ -766,7 +766,7 @@ format_to(out, "{} {}", rok, rer);   // plain {} on reloco::result without this 
 | obfuscated strings | `obfuscated_string<N>`, `_ref`, `_decrypted_view<N>` | none (view: `?`) |
 | reloco pointers & cow & cell | `value_ptr`, `value_ref`, `unique_ptr`, `shared_ptr`, `rc`, `weak_*`, `cow`, `cell` | `{:<pointee spec>}`; `(null)`/`(expired)` |
 | reloco numeric wrappers | `non_zero`, `saturating`, `wrapping`, `checked`, `packed_bits` | `{:<int spec>}` |
-| `fixed_point` | `reloco::fixed_point<Rep,Bits>` | `{:.Nf}`/`e` (no width) |
+| `fixed_point` | `reloco::fixed_point<Rep,Bits>` | `[0][width][.N]` |
 | wide ints | `fixed_int<N>`, `fixed_uint<N>`, `__int128` (strict std) | `[#][0][width][x\|X]` |
 | time | `reloco::duration` / `instant` | `m/3 u/6 n/9 r/R` / none |
 | IP / socket address, `io_events` | plain value (`reloco_net.hpp`) | none |

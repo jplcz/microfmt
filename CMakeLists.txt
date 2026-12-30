@@ -497,6 +497,10 @@ if(JPLCZ_MICROFMT_BUILD_HEADER_CHECKS)
             CXX_STANDARD_REQUIRED ON
             CXX_EXTENSIONS OFF
         )
+        # C++17 without floating point, the others with it.
+        if(STANDARD GREATER_EQUAL 20)
+            target_compile_definitions(jplcz_microfmt_headers_cxx${STANDARD} PRIVATE RELOCO_ENABLE_FLOAT)
+        endif()
         target_compile_definitions(jplcz_microfmt_headers_cxx${STANDARD} PRIVATE
             MICROFMT_HEADER_CHECK_STANDARD=${STANDARD}
         )
@@ -579,12 +583,16 @@ if(JPLCZ_MICROFMT_CHECK_NO_STD_TYPES)
             "${CMAKE_CURRENT_SOURCE_DIR}/scripts/check-no-std-types.py"
             --include-dir "${CMAKE_CURRENT_SOURCE_DIR}/include"
         COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/scripts/check-no-floats.py"
+            --include-dir "${CMAKE_CURRENT_SOURCE_DIR}/include"
+        COMMAND "${Python3_EXECUTABLE}"
             "${CMAKE_CURRENT_SOURCE_DIR}/scripts/check-compile-header.py"
             "${CMAKE_CURRENT_SOURCE_DIR}/include/microfmt/microfmt_compile.hpp"
         COMMAND "${CMAKE_COMMAND}" -E touch
             "${CMAKE_CURRENT_BINARY_DIR}/jplcz_microfmt_check_no_std_types.stamp"
         DEPENDS ${JPLCZ_MICROFMT_PUBLIC_HEADERS}
             "${CMAKE_CURRENT_SOURCE_DIR}/scripts/check-no-std-types.py"
+            "${CMAKE_CURRENT_SOURCE_DIR}/scripts/check-no-floats.py"
             "${CMAKE_CURRENT_SOURCE_DIR}/scripts/check-compile-header.py"
         COMMENT "Checking include/ for disallowed std:: usage (scripts/check-no-std-types.py)"
         VERBATIM
@@ -597,7 +605,8 @@ endif()
 if(JPLCZ_MICROFMT_BUILD_TOOLS)
     add_executable(microfmt-decode tools/microfmt-decode/microfmt_decode.cpp)
     target_link_libraries(microfmt-decode PRIVATE jplcz_microfmt)
-    target_compile_definitions(microfmt-decode PRIVATE $<$<PLATFORM_ID:Windows>:NOMINMAX>)
+    # A device may send floating-point arguments.
+    target_compile_definitions(microfmt-decode PRIVATE RELOCO_ENABLE_FLOAT $<$<PLATFORM_ID:Windows>:NOMINMAX>)
     jplcz_microfmt_enable_warnings(microfmt-decode)
 
     add_executable(microfmt-logopen tools/microfmt-logopen/microfmt_logopen.cpp)
@@ -684,14 +693,12 @@ if(JPLCZ_MICROFMT_BUILD_TESTS)
         tests/test_reloco_debug.cpp
         tests/test_std_debug.cpp
         tests/test_std_types.cpp
-        tests/test_std_complex.cpp
         tests/test_numeric_views.cpp
         tests/test_sequence_views.cpp
         tests/test_chrono_calendar.cpp
         tests/test_wide_string.cpp
         tests/test_text_encoding.cpp
         tests/test_rfc3339.cpp
-        tests/test_engineering.cpp
         tests/test_checksum.cpp
         tests/test_log_rate_limit.cpp
         tests/test_demangle.cpp
@@ -702,10 +709,8 @@ if(JPLCZ_MICROFMT_BUILD_TESTS)
         tests/test_token_stream_formatters.cpp
         tests/test_mini_lang.cpp
         tests/test_number_parse.cpp
-        tests/test_number_parse_float.cpp
         tests/test_scan.cpp
         tests/test_printf.cpp
-        tests/test_debug_float.cpp
         tests/test_fmt_priority.cpp
         tests/test_source_location.cpp
         tests/test_styled.cpp
@@ -764,6 +769,30 @@ if(JPLCZ_MICROFMT_BUILD_TESTS)
 
     include(GoogleTest)
     gtest_discover_tests(jplcz_microfmt_tests)
+
+    # What there is only with RELOCO_ENABLE_FLOAT, and what has more with it.
+    add_executable(jplcz_microfmt_float_tests
+        tests/test_additional_formatters.cpp
+        tests/test_cbor.cpp
+        tests/test_core.cpp
+        tests/test_ctf_trace.cpp
+        tests/test_debug_float.cpp
+        tests/test_deferred_log.cpp
+        tests/test_engineering.cpp
+        tests/test_json.cpp
+        tests/test_number_parse_float.cpp
+        tests/test_printf.cpp
+        tests/test_reloco_formatters.cpp
+        tests/test_scan.cpp
+        tests/test_std_complex.cpp
+        tests/test_text_graphics.cpp)
+    target_link_libraries(jplcz_microfmt_float_tests PRIVATE jplcz_microfmt GTest::gtest_main
+        nlohmann_json::nlohmann_json)
+    target_compile_features(jplcz_microfmt_float_tests PRIVATE cxx_std_20)
+    target_compile_definitions(jplcz_microfmt_float_tests PRIVATE
+        RELOCO_ENABLE_FLOAT $<$<PLATFORM_ID:Windows>:NOMINMAX>)
+    jplcz_microfmt_enable_warnings(jplcz_microfmt_float_tests)
+    gtest_discover_tests(jplcz_microfmt_float_tests TEST_PREFIX "Float.")
 
     if(TARGET PkgConfig::JPLCZ_MICROFMT_SYSTEMD)
         target_sources(jplcz_microfmt_tests PRIVATE tests/test_systemd_sink.cpp)
@@ -1172,6 +1201,7 @@ if(JPLCZ_MICROFMT_BUILD_TESTS)
         add_library(jplcz_microfmt_stack_probes OBJECT
             tests/stack_probes.cpp)
         target_link_libraries(jplcz_microfmt_stack_probes PRIVATE jplcz_microfmt)
+        target_compile_definitions(jplcz_microfmt_stack_probes PRIVATE RELOCO_ENABLE_FLOAT)
         target_compile_features(jplcz_microfmt_stack_probes PRIVATE cxx_std_20)
         jplcz_microfmt_enable_warnings(jplcz_microfmt_stack_probes)
     endif()

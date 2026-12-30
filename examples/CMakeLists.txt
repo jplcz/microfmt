@@ -174,3 +174,8 @@ else()
     STATUS
       "jplcz_microfmt: Boost >= 1.77 not found - skipping UUID and Describe demos")
 endif()
+
+# Floating point is there only for who asks.
+foreach(_demo number_parse_demo ring_buffer_sink_demo variant_demo)
+  target_compile_definitions(${_demo} PRIVATE RELOCO_ENABLE_FLOAT)
+endforeach()

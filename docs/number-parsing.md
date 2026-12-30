@@ -84,7 +84,7 @@ auto huge = microfmt::parse<u256>("115792089237316195423570985008687907853269984
 
 ## Floating point (opt-in)
 
-Include `number_parse_float.hpp` only if you need it; integer-only code never
+Define `RELOCO_ENABLE_FLOAT` and include `number_parse_float.hpp` only if you need it; integer-only code never
 pulls in the C library's float parser or locale.
 
 ```cpp

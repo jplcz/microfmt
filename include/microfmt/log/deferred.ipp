@@ -24,16 +24,6 @@ MICROFMT_API void record_writer::uleb(std::uint64_t v) noexcept {
   }
   bytes(v, 1);
 }
-MICROFMT_API void record_writer::real(double v) noexcept {
-  std::uint64_t bits = 0;
-  reloco::from_ref(bits).as_writable_bytes().copy_from(reloco::from_ref(v).as_bytes());
-  bytes(bits, 8);
-}
-MICROFMT_API void record_writer::real(float v) noexcept {
-  std::uint32_t bits = 0;
-  reloco::from_ref(bits).as_writable_bytes().copy_from(reloco::from_ref(v).as_bytes());
-  bytes(bits, 4);
-}
 
 MICROFMT_API void record_writer::begin_text() noexcept {
   text_ = used_;

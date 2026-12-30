@@ -63,10 +63,12 @@ template <typename T> [[nodiscard]] constexpr kind kind_of() noexcept {
     return kind::character;
   } else if constexpr (std::is_integral_v<D> && sizeof(D) <= sizeof(std::uint64_t)) {
     return std::is_signed_v<D> ? kind::signed_integer : kind::unsigned_integer;
+#ifdef RELOCO_ENABLE_FLOAT
   } else if constexpr (std::is_same_v<D, float>) {
     return kind::single;
   } else if constexpr (std::is_same_v<D, double>) {
     return kind::number;
+#endif
   } else if constexpr (std::is_same_v<D, char *> || std::is_same_v<D, const char *> ||
                        std::is_same_v<D, microfmt::string_view>) {
     return kind::text;
@@ -155,8 +157,13 @@ public:
   void sleb(std::int64_t v) noexcept {
     uleb(static_cast<std::uint64_t>(v) << 1U ^ (v < 0 ? ~std::uint64_t{0} : std::uint64_t{0}));
   }
-  MICROFMT_API void real(double v) noexcept;
-  MICROFMT_API void real(float v) noexcept;
+#ifdef RELOCO_ENABLE_FLOAT
+  template <typename T> void real(T v) noexcept {
+    std::conditional_t<sizeof(T) == 4, std::uint32_t, std::uint64_t> bits = 0;
+    reloco::from_ref(bits).as_writable_bytes().copy_from(reloco::from_ref(v).as_bytes());
+    bytes(bits, sizeof(T));
+  }
+#endif
 
   /** @brief Between these, `write` adds to a text, which is cut when the record is full. */
   MICROFMT_API void begin_text() noexcept;
@@ -225,8 +232,10 @@ template <typename Site, std::size_t Index, typename T> void write_argument(reco
     w.sleb(static_cast<std::int64_t>(value));
   } else if constexpr (k == kind::unsigned_integer) {
     w.uleb(static_cast<std::uint64_t>(value));
+#ifdef RELOCO_ENABLE_FLOAT
   } else if constexpr (k == kind::single || k == kind::number) {
     w.real(value);
+#endif
   } else if constexpr (k == kind::pointer) {
     w.uleb(reinterpret_cast<std::uintptr_t>(static_cast<const volatile void *>(value)));
   } else {

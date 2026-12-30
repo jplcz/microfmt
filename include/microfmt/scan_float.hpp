@@ -13,11 +13,13 @@
  * Pulled in automatically when both `scan.hpp` and `parsing/number_parse_float.hpp` are included (any order);
  * never by `scan.hpp` alone, because floating-point parsing needs the hosted `strto*` functions, which
  * freestanding and embedded builds may not have. Including this header directly also works. Plain decimal numbers only
- * (`float_options` defaults).
+ * (`float_options` defaults). Only with `RELOCO_ENABLE_FLOAT`.
  */
 
 #include "parsing/number_parse_float.hpp"
 #include "scan.hpp"
+
+#ifdef RELOCO_ENABLE_FLOAT
 
 namespace microfmt {
 
@@ -37,3 +39,5 @@ template <typename T> struct scanner<T, std::enable_if_t<detail::is_parsable_flo
 };
 
 } // namespace microfmt
+
+#endif // RELOCO_ENABLE_FLOAT

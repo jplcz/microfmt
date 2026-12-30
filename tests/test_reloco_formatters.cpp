@@ -2,7 +2,12 @@
 //
 // SPDX-License-Identifier: BSD-2-Clause
 
+#include <cmath>
+#include <cstdint>
 #include <gtest/gtest.h>
+#include <iterator>
+#include <limits>
+#include <string>
 
 #include <microfmt/formatters/reloco.hpp>
 #include <microfmt/microfmt.hpp>
@@ -627,6 +632,55 @@ TEST(RelocoFormattersTest, FormatsMiscellaneousTypes) {
   EXPECT_EQ(microfmt::format_as<std::string>("{}", v), "3");
   const auto fp = reloco::fixed_point<std::int32_t, 8>::from_raw(384);
   EXPECT_EQ(microfmt::format_as<std::string>("{:.1f}", fp), "1.5");
+}
+
+TEST(RelocoFormattersTest, FixedPointWithoutFloatingPoint) {
+  using q16 = reloco::fixed_point<std::int32_t, 16>;
+  using q32 = reloco::fixed_point<std::int64_t, 32>;
+  using q63 = reloco::fixed_point<std::int64_t, 63>;
+  const auto print = [](microfmt::string_view f, auto v) {
+    std::string out;
+    auto it = std::back_inserter(out);
+    microfmt::iterator_sink<decltype(it)> s(it);
+    microfmt::vformat_args_to(s.as_sink(), f, microfmt::make_format_args(v));
+    return out;
+  };
+  // As few digits as tell it from its neighbours.
+  EXPECT_EQ(print("{}", q16::from_raw(0)), "0");
+  EXPECT_EQ(print("{}", q16::from_raw(98304)), "1.5");
+  EXPECT_EQ(print("{}", q16::from_raw(-6554)), "-0.1");
+  EXPECT_EQ(print("{}", q16::from_raw(1)), "0.00002");
+  EXPECT_EQ(print("{}", q16::from_raw(65535)), "0.99998");
+  EXPECT_EQ(print("{}", q16::from_raw((std::numeric_limits<std::int32_t>::min)())), "-32768");
+  EXPECT_EQ(print("{}", q32::from_raw(1)), "0.0000000002");
+  EXPECT_EQ(print("{}", q63::from_raw((std::numeric_limits<std::int64_t>::min)())), "-1");
+  EXPECT_EQ(print("{}", q63::from_raw((std::numeric_limits<std::int64_t>::max)())), "0.9999999999999999999");
+  EXPECT_EQ(print("{}", reloco::fixed_point<std::uint64_t, 0>::from_raw(~std::uint64_t{0})), "18446744073709551615");
+  // With a precision: exact, half to even.
+  EXPECT_EQ(print("{:.0f}", q16::from_raw(32768)), "0");
+  EXPECT_EQ(print("{:.0f}", q16::from_raw(98304)), "2");
+  EXPECT_EQ(print("{:.2f}", q16::from_raw(8192)), "0.12");
+  EXPECT_EQ(print("{:.2f}", q16::from_raw(65535)), "1.00");
+  EXPECT_EQ(print("{:.18f}", q16::from_raw(1)), "0.000015258789062500");
+  EXPECT_EQ(print("{:.70f}", q63::from_raw(1)),
+            "0.0000000000000000001084202172485504434007452800869941711425781250000000");
+  // Sign, width and padding as for `double`.
+  EXPECT_EQ(print("[{:8.2f}]", q16::from_raw(98304)), "[    1.50]");
+  EXPECT_EQ(print("[{:08.2f}]", q16::from_raw(-98304)), "[-0001.50]");
+  EXPECT_EQ(print("[{:+.1f}]", q16::from_raw(98304)), "[+1.5]");
+  EXPECT_EQ(print("[{:#.0f}]", q16::from_raw(65536)), "[1.]");
+#ifdef RELOCO_ENABLE_FLOAT
+  std::uint32_t x = 1;
+  for (int i = 0; i < 20000; ++i) {
+    x = x * 1664525U + 1013904223U;
+    const auto v = q16::from_raw(static_cast<std::int32_t>(x) >> (i % 24));
+    const double real = v.raw() / 65536.0;
+    for (const microfmt::string_view f : {"{:.0f}", "{:.3f}", "{:+012.5f}", "{:.17f}"}) {
+      ASSERT_EQ(print(f, v), print(f, real)) << v.raw();
+    }
+    ASSERT_EQ(std::lround(std::stod(print("{}", v)) * 65536.0), v.raw());
+  }
+#endif
 }
 
 TEST(RelocoFormattersTest, FormatsWideAndFixedInts) {

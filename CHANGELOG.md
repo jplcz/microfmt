@@ -4,6 +4,8 @@
 
 Needs reloco 0.14.0 or newer.
 
+- Floating point is opt-in: `float` and `double` can be printed, parsed, logged and traced only with
+  `RELOCO_ENABLE_FLOAT`. `reloco::fixed_point` is printed with integer arithmetic, and width works.
 - `sinks/packed_log_sink.hpp`: compressed log files, which `zcat` or `lz4cat` read. With `log/log_sealing.hpp` they are
   encrypted for a key that is not on the machine; `microfmt-logopen` or `log_opener` read them.
 - `sinks/flash_log_sink.hpp`: log records in flash memory that survive a loss of power, also compressed and encrypted.

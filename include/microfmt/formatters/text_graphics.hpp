@@ -21,8 +21,8 @@
  *
  * Specs: a number is the width in cells; `a` is ASCII and `u` Unicode; `p` adds the percentage to a progress
  * bar. Progress bars and bar charts default to ASCII, sparklines to Unicode (ASCII sparklines are coarse).
- * Scaling is integer arithmetic (floating-point samples aside), rounds down, and never overflows. Nothing is
- * buffered: each chart is written as it is computed.
+ * Scaling is integer arithmetic (floating-point samples, only with `RELOCO_ENABLE_FLOAT`, aside), rounds down, and
+ * never overflows. Nothing is buffered: each chart is written as it is computed.
  */
 
 #include "../microfmt.hpp"
@@ -215,11 +215,14 @@ template <typename T> struct formatter<sparkline_view<T>> {
     const uint64_t levels = spec.unicode ? 8U : ramp.size();
     for (const T x : v.values) {
       uint64_t level = 0;
+#ifdef RELOCO_ENABLE_FLOAT
       if constexpr (std::is_floating_point_v<T>) {
         if (high > low) {
           level = static_cast<uint64_t>((x - low) / (high - low) * static_cast<T>(levels - 1U));
         }
-      } else {
+      } else
+#endif
+      {
         const uint64_t range = detail::text_graphics::offset(high, low);
         if (range != 0) {
           // floor(offset * (levels - 1) / range), with the last level reached only by the maximum.

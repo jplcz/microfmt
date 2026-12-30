@@ -123,7 +123,9 @@ TEST_F(DeferredLogTest, PrintsWhatTheDeviceWouldHave) {
   EXPECT_SAME("{} {}", (std::numeric_limits<std::int64_t>::min)(), (std::numeric_limits<std::int64_t>::max)());
   EXPECT_SAME("{} {}", std::int8_t{-128}, std::uint16_t{65535});
   EXPECT_SAME("{} {:?} {}", 'x', '\n', true);
+#ifdef RELOCO_ENABLE_FLOAT
   EXPECT_SAME("{} {:.2f} {}", 1.5F, 3.14159, -0.0);
+#endif
   EXPECT_SAME("{1} before {0}, {{braces}}", "one", "two");
   EXPECT_SAME("{} {}", microfmt::string_view("view"), static_cast<const char *>("pointer"));
   EXPECT_SAME("{:x} and {}", point{16, 17}, point{1, 2}); // printed by the device

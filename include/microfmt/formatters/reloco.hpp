@@ -1430,20 +1430,105 @@ template <typename T, typename AuthPolicy> struct formatter<reloco::masked_point
   }
 };
 
+namespace detail {
+
+/** @brief Multiplies @p fraction, in units of 2^-64, by ten. @return The digit that leaves it. */
+constexpr unsigned next_decimal_digit(std::uint64_t &fraction) noexcept {
+  const std::uint64_t low = (fraction & 0xFFFFFFFFU) * 10U;
+  const std::uint64_t high = (fraction >> 32U) * 10U + (low >> 32U);
+  fraction = high << 32U | (low & 0xFFFFFFFFU);
+  return static_cast<unsigned>(high >> 32U);
+}
+
 /**
- * @brief Formatter for `reloco::fixed_point<Rep, FracBits>` with a built-in integral `Rep`.
+ * @brief Writes `whole + fraction / 2^64` with integer arithmetic only.
+ * @param half_step Half the distance between two values, in the units of @p fraction: without a precision, there are
+ * as many digits as tell the value from its neighbours.
+ */
+MICROFMT_NOINLINE inline void write_fixed_binary(const sink &out, bool negative, std::uint64_t whole,
+                                                 std::uint64_t fraction, std::uint64_t half_step,
+                                                 const parsed_float_spec &spec) noexcept {
+  constexpr std::size_t point = 20; // the digits of a 64-bit number are before it
+  constexpr std::uint64_t half = std::uint64_t{1} << 63U;
+  constexpr std::size_t most = 64; // after that many digits nothing is left of the fraction
+  reloco::array<char, point + most> digits{};
+  std::size_t used = 0;
+  bool up = false;
+  if (spec.precision >= 0) {
+    const auto precision = static_cast<std::size_t>(spec.precision);
+    while (used < precision && used < most) {
+      digits[point + used++] = static_cast<char>('0' + next_decimal_digit(fraction));
+    }
+    // Half to even, as printf does it.
+    const std::uint64_t last = used == 0 ? whole : static_cast<std::uint64_t>(digits[point + used - 1] - '0');
+    up = fraction > half || (fraction == half && last % 2U != 0);
+  } else {
+    while (fraction > half_step && std::uint64_t{0} - fraction >= half_step && used < most) {
+      digits[point + used++] = static_cast<char>('0' + next_decimal_digit(fraction));
+      half_step = half_step > ~std::uint64_t{0} / 10U ? ~std::uint64_t{0} : half_step * 10U;
+    }
+    up = fraction > half;
+  }
+  for (std::size_t i = used; up && i-- > 0;) {
+    up = digits[point + i] == '9';
+    digits[point + i] = up ? '0' : static_cast<char>(digits[point + i] + 1);
+  }
+  whole += up ? 1U : 0U;
+  std::size_t start = point;
+  do {
+    digits[--start] = static_cast<char>('0' + whole % 10U);
+    whole /= 10U;
+  } while (whole != 0);
+
+  const std::size_t places = spec.precision >= 0 ? static_cast<std::size_t>(spec.precision) : used;
+  const bool has_point = places != 0 || spec.alt_form;
+  const char sign = negative ? '-' : spec.sign;
+  const std::size_t size = (sign != '\0' ? 1U : 0U) + (point - start) + (has_point ? 1U : 0U) + places;
+  const auto width = static_cast<std::size_t>(spec.width);
+  const auto fill = [&out](char c, std::size_t count) noexcept {
+    for (; count != 0; --count) {
+      out.put(c);
+    }
+  };
+  const std::size_t padding = width > size ? width - size : 0;
+  fill(' ', spec.zero_pad ? 0 : padding);
+  if (sign != '\0') {
+    out.put(sign);
+  }
+  fill('0', spec.zero_pad ? padding : 0);
+  out.write(microfmt::string_view::from_bytes(digits.as_span().subspan(start, point - start)));
+  if (has_point) {
+    out.put('.');
+  }
+  out.write(microfmt::string_view::from_bytes(digits.as_span().subspan(point, used)));
+  fill('0', places - used);
+}
+
+} // namespace detail
+
+/**
+ * @brief Formatter for `reloco::fixed_point<Rep, FracBits>` with an integer `Rep` of at most 64 bits.
  *
- * Formats the value as a decimal number; the specifier is forwarded to `double`'s formatter
- * (e.g. `{:.3f}`).
+ * Writes the value as a decimal number, with integer arithmetic only: `{:.3f}` with so many places, correctly
+ * rounded, and `{}` with as few as tell it from the values next to it. Sign, `#`, `0` and width are as for `double`.
  */
 template <typename Rep, unsigned FracBits>
-struct formatter<reloco::fixed_point<Rep, FracBits>, std::enable_if_t<std::is_arithmetic_v<Rep>>> {
-  formatter<double> underlying_formatter;
+struct formatter<reloco::fixed_point<Rep, FracBits>, std::enable_if_t<std::is_integral_v<Rep> && sizeof(Rep) <= 8>> {
+  detail::parsed_float_spec spec_{};
 
-  constexpr void parse(format_parse_context &ctx) noexcept { underlying_formatter.parse(ctx); }
+  constexpr void parse(format_parse_context &ctx) noexcept { spec_ = detail::parse_float_spec(ctx.spec()); }
 
   void format(const reloco::fixed_point<Rep, FracBits> &value, const sink &out) const noexcept {
-    underlying_formatter.format(static_cast<double>(value.raw()) / static_cast<double>(Rep{1} << FracBits), out);
+    const Rep raw = value.raw();
+    const bool negative = raw < Rep{0};
+    const auto bits = static_cast<std::uint64_t>(raw);
+    const std::uint64_t magnitude = negative ? std::uint64_t{0} - bits : bits;
+    if constexpr (FracBits == 0) {
+      detail::write_fixed_binary(out, negative, magnitude, 0, 0, spec_);
+    } else {
+      detail::write_fixed_binary(out, negative, magnitude >> FracBits, magnitude << (64U - FracBits),
+                                 std::uint64_t{1} << (63U - FracBits), spec_);
+    }
   }
 };
 

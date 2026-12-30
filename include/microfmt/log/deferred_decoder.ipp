@@ -109,12 +109,14 @@ MICROFMT_NOINLINE void print_one(const T &value, microfmt::string_view spec, con
   f.parse(ctx);
   print_parsed(f, value, out);
 }
+#ifdef RELOCO_ENABLE_FLOAT
 template <typename T, typename Bits> [[nodiscard]] T real_of(Bits bits) noexcept {
   static_assert(sizeof(T) == sizeof(Bits), "the same size");
   T v{};
   reloco::from_ref(v).as_writable_bytes().copy_from(reloco::from_ref(bits).as_bytes());
   return v;
 }
+#endif
 
 MICROFMT_NOINLINE inline void print_argument(const deferred_record::argument &a, microfmt::string_view spec,
                                              const sink &out) noexcept {
@@ -132,12 +134,17 @@ MICROFMT_NOINLINE inline void print_argument(const deferred_record::argument &a,
   case kind::unsigned_integer:
     print_one<std::uint64_t>(a.bits, spec, out);
     break;
+#ifdef RELOCO_ENABLE_FLOAT
   case kind::single:
     print_one<float>(real_of<float>(static_cast<std::uint32_t>(a.bits)), spec, out);
     break;
   case kind::number:
     print_one<double>(real_of<double>(a.bits), spec, out);
     break;
+#else
+  case kind::single: // only its bits
+  case kind::number:
+#endif
   case kind::pointer:
     microfmt::format_to(out, "{:#x}", a.bits); // the size of the device's pointers is not that of ours
     break;

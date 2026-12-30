@@ -9,6 +9,7 @@
 /** @file std_complex.hpp
  * @brief Display formatter for `std::complex<T>`. Split from `std_types.hpp`
  * because it depends on the floating-point formatters.
+ * Only with `RELOCO_ENABLE_FLOAT`; without it this header is empty.
  */
 
 #include "../microfmt.hpp"
@@ -16,6 +17,8 @@
 #include <cmath>
 #include <complex>
 #include <type_traits>
+
+#ifdef RELOCO_ENABLE_FLOAT
 
 namespace microfmt {
 
@@ -47,3 +50,5 @@ template <typename T> struct formatter<std::complex<T>, std::enable_if_t<std::is
 };
 
 } // namespace microfmt
+
+#endif // RELOCO_ENABLE_FLOAT

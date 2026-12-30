@@ -73,8 +73,10 @@ TEST(TextGraphicsTest, Sparklines) {
   EXPECT_EQ(fmt("{:a}", microfmt::sparkline(flat.as_span())), "   ");
   EXPECT_EQ(fmt("{}", microfmt::sparkline(microfmt::span<const int>())), "");
 
+#ifdef RELOCO_ENABLE_FLOAT
   const reloco::array<double, 3> real{0.0, 0.5, 1.0};
   EXPECT_EQ(fmt("{:a}", microfmt::sparkline(real.as_span())), " =@");
+#endif
 }
 
 TEST(TextGraphicsTest, BarCharts) {

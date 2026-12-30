@@ -1028,9 +1028,9 @@ TEST(FormatArgsTest, VFormatArgsToSpanSink) {
   microfmt::span_sink s_sink{microfmt::span<char>(buffer)};
 
   // Note: Argument order swapped to match the expected string output
-  microfmt::vformat_args_to(s_sink.as_sink(), "{} is approximately {}", microfmt::make_format_args("Pi", 3.14));
+  microfmt::vformat_args_to(s_sink.as_sink(), "{} is approximately {}", microfmt::make_format_args("Pi", 3));
 
-  EXPECT_EQ(s_sink.view(), "Pi is approximately 3.14");
+  EXPECT_EQ(s_sink.view(), "Pi is approximately 3");
 }
 
 TEST(FormatArgsTest, NonTemplatedBoundary) {
@@ -1076,6 +1076,7 @@ TEST(CoreIntegers, BinaryTypeFlagOrderAndWideWidths) {
   }
 }
 
+#ifdef RELOCO_ENABLE_FLOAT
 TEST(CoreFloats, LongerThanTheStackBuffer) {
   // 1e300 in fixed notation needs 301 digits plus ".00": past the 128-byte stack buffer, so the heap path prints it.
   const auto r = microfmt::format<512>("{:.2f}", 1e300);
@@ -1112,3 +1113,4 @@ TEST(CoreFloats, WidthAndZeroPadding) {
     EXPECT_EQ(r.view(), "[1.000]");
   }
 }
+#endif

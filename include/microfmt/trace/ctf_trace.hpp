@@ -109,6 +109,7 @@ template <typename T> struct field<ctf_hex<T>> {
   static void write(packet_writer &w, ctf_hex<T> v) noexcept { field<T>::write(w, v.value); }
   static void describe(const sink &out, microfmt::string_view name) noexcept { field<T>::describe(out, name, 16); }
 };
+#ifdef RELOCO_ENABLE_FLOAT
 template <typename T> struct field<T, std::enable_if_t<std::is_same_v<T, float> || std::is_same_v<T, double>>> {
   using type = T;
   static_assert(sizeof(float) == 4 && sizeof(double) == 8, "ctf_event: IEEE 754 numbers");
@@ -122,6 +123,7 @@ template <typename T> struct field<T, std::enable_if_t<std::is_same_v<T, float> 
                         sizeof(T) == 4 ? 8 : 11, sizeof(T) == 4 ? 24 : 53, name);
   }
 };
+#endif
 template <> struct field<microfmt::string_view> {
   using type = microfmt::string_view;
   static void write(packet_writer &w, microfmt::string_view v) noexcept {

@@ -26,12 +26,16 @@
  * whenever the `%g` output has neither a `.` nor an `e`/`E` exponent and
  * isn't one of the `inf`/`nan` special values (which never take a
  * trailing `.0` either way).
+ *
+ * Only with `RELOCO_ENABLE_FLOAT`; without it this header is empty.
  */
 
 #include <cstddef>
 #include <cstdio>
 #include <microfmt/microfmt.hpp>
 #include <type_traits>
+
+#ifdef RELOCO_ENABLE_FLOAT
 
 namespace reloco {
 
@@ -88,3 +92,5 @@ template <> struct Debug<long double> {
 };
 
 } // namespace reloco
+
+#endif // RELOCO_ENABLE_FLOAT

@@ -147,7 +147,7 @@ public:
   // Floating point and pointers would otherwise silently convert to bool.
   template <typename T,
             typename std::enable_if<
-                std::is_floating_point<T>::value ||
+                (std::is_arithmetic<T>::value && !std::is_integral<T>::value) ||
                     (std::is_pointer<T>::value &&
                      !std::is_same<typename std::remove_cv<typename std::remove_pointer<T>::type>::type, char>::value),
                 int>::type = 0>
@@ -247,7 +247,7 @@ public:
   // Floating point and pointers would otherwise silently convert to bool.
   template <typename T,
             typename std::enable_if<
-                std::is_floating_point<T>::value ||
+                (std::is_arithmetic<T>::value && !std::is_integral<T>::value) ||
                     (std::is_pointer<T>::value &&
                      !std::is_same<typename std::remove_cv<typename std::remove_pointer<T>::type>::type, char>::value),
                 int>::type = 0>

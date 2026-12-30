@@ -7,6 +7,8 @@
  * Kept separate from `number_parse.hpp` so code that only needs integers never depends on libc float parsing
  * or the C locale. The syntax is validated here first, so `strto*` extras (leading whitespace, `nan(...)`,
  * hex floats, `inf`) are accepted only when the options allow them. Guide: docs/number-parsing.md.
+ *
+ * Only with `RELOCO_ENABLE_FLOAT`; without it this header is empty.
  */
 
 #include "number_parse.hpp"
@@ -18,6 +20,8 @@
 #include <reloco/array.hpp>
 
 // std-interop-file: wraps the hosted C library strto* / localeconv functions
+
+#ifdef RELOCO_ENABLE_FLOAT
 
 namespace microfmt {
 
@@ -240,3 +244,5 @@ template <typename T, typename = std::enable_if_t<detail::is_parsable_float_v<T>
 #ifdef MICROFMT_SCAN_INCLUDED
 #include "../scan_float.hpp"
 #endif
+
+#endif // RELOCO_ENABLE_FLOAT

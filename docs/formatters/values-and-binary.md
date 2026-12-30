@@ -117,6 +117,11 @@ See `examples/fixedpoint_demo.cpp`.
 
 ## `floating.hpp`
 
+Floating point is opt-in in this library: whatever uses it is there only when
+`RELOCO_ENABLE_FLOAT` is defined (this header, `debug_float.hpp`, `engineering.hpp`,
+`std_complex.hpp`, `parsing/number_parse_float.hpp`, and such arguments of `printf`,
+deferred logs and CTF events). `reloco::fixed_point` is printed without it.
+
 This header adds direct formatters for `float`, `double`, and `long double`.
 Its syntax follows the supported `printf` floating-point subset:
 

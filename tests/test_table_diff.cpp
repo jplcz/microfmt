@@ -4,7 +4,7 @@
 
 #include <gtest/gtest.h>
 
-#include <microfmt/formatters/floating.hpp>
+#include <microfmt/formatters/reloco.hpp>
 #include <microfmt/formatters/table.hpp>
 #include <microfmt/formatters/text_diff.hpp>
 
@@ -39,8 +39,10 @@ TEST(TextWidthTest, CountsColumns) {
 }
 
 TEST(TableTest, FitsColumnsToTheirCells) {
-  using row = std::tuple<const char *, int, double>;
-  const reloco::array<row, 2> rows{{row{"idle", 0, 97.46}, row{"net-worker", 12, 2.5}}};
+  using percent = reloco::fixed_point<std::int32_t, 8>;
+  using row = std::tuple<const char *, int, percent>;
+  const reloco::array<row, 2> rows{{row{"idle", 0, percent::from_raw(24950)}, // 97.46
+                                    row{"net-worker", 12, percent::from_raw(640)}}};
   const reloco::array<table_column, 3> columns{
       {{"task"}, {"prio", text_align::right}, {"cpu", text_align::right, 0, ".1f"}}};
   EXPECT_EQ(fmt("{}", microfmt::table(columns, rows.as_span())), "+------------+------+------+\n"

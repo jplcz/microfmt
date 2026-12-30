@@ -148,6 +148,7 @@ TEST(ScanTest, QuotedStringView) {
   EXPECT_EQ(microfmt::scan("\"open", "{:q}", text).error().code, microfmt::scan_errc::eof);
 }
 
+#ifdef RELOCO_ENABLE_FLOAT
 TEST(ScanTest, FloatingPoint) {
   double value = 0;
   float small = 0;
@@ -155,6 +156,7 @@ TEST(ScanTest, FloatingPoint) {
   EXPECT_DOUBLE_EQ(value, 2.5);
   EXPECT_FLOAT_EQ(small, -100.0F);
 }
+#endif
 
 TEST(ScanTest, OwningStringUnescapes) {
   reloco::string plain, quoted;

@@ -4,12 +4,15 @@
 
 #pragma once
 
-/** @file floating.hpp @brief Floating-point formatting backed by printf-style
- * specifiers. */
+/** @file floating.hpp
+ * @brief Floating-point formatting backed by printf-style specifiers, only with `RELOCO_ENABLE_FLOAT`. Without it
+ * a `double` has no formatter. `reloco::fixed_point` needs neither: its formatter calculates with integers. */
 
 #include "../microfmt.hpp"
 #include <cstddef>
+#ifdef RELOCO_ENABLE_FLOAT
 #include <cstdio>
+#endif
 #include <reloco/array.hpp>
 #include <reloco/span.hpp>
 #include <reloco/vector.hpp>
@@ -114,6 +117,12 @@ inline constexpr parsed_float_spec parse_float_spec(microfmt::string_view spec) 
 
   return res;
 }
+
+} // namespace detail
+
+#ifdef RELOCO_ENABLE_FLOAT
+
+namespace detail {
 
 /**
  * @brief Builds a `printf`-style format string such as `%+#.*f` or `%*Lg`.
@@ -289,5 +298,7 @@ template <> struct formatter<long double> {
     detail::format_float_via_printf<long double>(val, spec_, out);
   }
 };
+
+#endif // RELOCO_ENABLE_FLOAT
 
 } // namespace microfmt

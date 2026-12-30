@@ -43,7 +43,14 @@ std::uint64_t number(const std::string &s, std::size_t from, std::size_t size) {
 
 constexpr trace::ctf_event<std::uint32_t, string_view> received(7, "net_rx", "bytes", "from");
 constexpr trace::ctf_event<> tick(8, "tick");
-constexpr trace::ctf_event<bool, std::int8_t, trace::ctf_hex<std::uint64_t>, float, double,
+#ifdef RELOCO_ENABLE_FLOAT
+using single = float;
+using number_type = double;
+#else // their bits
+using single = std::uint32_t;
+using number_type = std::uint64_t;
+#endif
+constexpr trace::ctf_event<bool, std::int8_t, trace::ctf_hex<std::uint64_t>, single, number_type,
                            microfmt::span<const std::byte>>
     all(9, "all \"kinds\"", "b", "i", "h", "f", "d", "data");
 
@@ -129,9 +136,16 @@ TEST(CtfTrace, Metadata) {
 TEST(CtfTrace, AllKinds) {
   target out;
   const reloco::array<std::byte, 3> data{{std::byte{1}, std::byte{2}, std::byte{0xFF}}};
+#ifdef RELOCO_ENABLE_FLOAT
+  const single f = 1.5F;
+  const number_type d = -2.25;
+#else
+  const single f = 0x3FC00000U;
+  const number_type d = 0xC002000000000000U;
+#endif
   {
     trace::ctf_stream stream(out);
-    stream.event(at(1), all, true, std::int8_t{-2}, trace::ctf_hex<std::uint64_t>{0xABC}, 1.5F, -2.25, data.as_span());
+    stream.event(at(1), all, true, std::int8_t{-2}, trace::ctf_hex<std::uint64_t>{0xABC}, f, d, data.as_span());
     stream.event(at(2), trace::ctf_sched_switch, trace::ctf_task_name{"a task with a long name"}, 5, 0, 1,
                  trace::ctf_task_name{"idle"}, 0, 20);
   }

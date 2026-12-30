@@ -139,7 +139,7 @@ int cc=3; ns::buffer_sink<32> vb; ns::vformat_args_to(vb.as_sink(), "{} {}", ns:
 
 ## `floating.hpp` — `float`/`double`/`long double` via snprintf
 ### `formatter<float>`, `formatter<double>`, `formatter<long double>`
-- **Include:** `<microfmt/formatters/floating.hpp>` (float is promoted to double; `long double` uses `%Lg`).
+- **Needs `RELOCO_ENABLE_FLOAT`**, as everything here with floating point. **Include:** `<microfmt/formatters/floating.hpp>` (float is promoted to double; `long double` uses `%Lg`).
 - **Spec (strict order):** `[+| |-][#][0][width][.N][f|F|e|E|g|G|a|A]`
 
 | Token | Meaning |

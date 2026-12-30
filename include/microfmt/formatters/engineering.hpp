@@ -13,6 +13,7 @@
  * mantissa that would round to 1000 moves to the next prefix (`999.996` -> `1.00 k`, not `1000.00`). The SI
  * prefixes span quecto (1e-30) to quetta (1e30); `eng` switches to scientific notation outside that range.
  * Formatting goes through the same `snprintf` path as `formatter<double>` (see `floating.hpp`).
+ * Only with `RELOCO_ENABLE_FLOAT`; without it this header is empty.
  */
 
 #include "../microfmt.hpp"
@@ -20,6 +21,8 @@
 #include <cstdint>
 #include <limits>
 #include <type_traits>
+
+#ifdef RELOCO_ENABLE_FLOAT
 
 namespace microfmt {
 
@@ -209,3 +212,5 @@ template <> struct formatter<eng_view> {
 };
 
 } // namespace microfmt
+
+#endif // RELOCO_ENABLE_FLOAT
