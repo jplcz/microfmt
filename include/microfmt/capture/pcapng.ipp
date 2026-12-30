@@ -26,16 +26,16 @@ MICROFMT_API std::uint32_t pcapng_writer::add_interface(microfmt::string_view na
   return interfaces_++;
 }
 
-MICROFMT_API void pcapng_writer::packet(std::uint32_t interface, reloco::duration time,
+MICROFMT_API void pcapng_writer::packet(std::uint32_t interface_id, reloco::duration time,
                                         microfmt::span<const std::byte> data, std::size_t original,
                                         direction way) noexcept {
-  RELOCO_ASSERT(interface < interfaces_, "pcapng: a packet of an interface that was not added");
+  RELOCO_ASSERT(interface_id < interfaces_, "pcapng: a packet of an interface that was not added");
   const bool flags = way != direction::unknown;
   const std::uint32_t total = block_size(20 + padded(data.size()) + (flags ? option_size(4) + 4 : 0));
   const std::uint64_t nanos = time.as_secs() * 1'000'000'000U + time.subsec_nanos();
   u32(6);
   u32(total);
-  u32(interface);
+  u32(interface_id);
   u32(static_cast<std::uint32_t>(nanos >> 32U));
   u32(static_cast<std::uint32_t>(nanos & 0xFFFFFFFFU));
   u32(static_cast<std::uint32_t>(data.size()));

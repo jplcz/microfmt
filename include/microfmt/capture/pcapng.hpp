@@ -75,7 +75,7 @@ public:
    * @param time Since 1970; since the start is also understood by the tools.
    * @param original How long the packet was, if @p data is only its beginning.
    */
-  MICROFMT_API void packet(std::uint32_t interface, reloco::duration time, microfmt::span<const std::byte> data,
+  MICROFMT_API void packet(std::uint32_t interface_id, reloco::duration time, microfmt::span<const std::byte> data,
                            std::size_t original = 0, direction way = direction::unknown) noexcept;
 
 private:
