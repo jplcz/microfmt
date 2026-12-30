@@ -80,7 +80,7 @@ constexpr bool is_finite_double(double v) noexcept {
 
 constexpr double scale_by_1000(double magnitude, int exponent3) noexcept {
   return exponent3 >= 0 ? magnitude / powers_of_1000[static_cast<std::size_t>(exponent3)]
-                        : magnitude * powers_of_1000[static_cast<std::size_t>(-exponent3)];
+                        : magnitude * powers_of_1000[std::size_t{0} - static_cast<std::size_t>(exponent3)];
 }
 
 /** @brief Splits finite @p value into mantissa and power of 1000, with the rounding carry described above. */

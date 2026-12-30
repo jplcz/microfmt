@@ -22,6 +22,7 @@ Needs reloco 0.14.0 or newer.
 ### Fixed
 
 - Unwinding with DWARF stops at an entry with a damaged length, which could make it look at the same entry forever.
+- `struct bintime` with the least number of seconds is printed; it stopped programs that trap on overflow.
 
 ## v0.10.0
 

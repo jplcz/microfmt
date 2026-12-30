@@ -19,6 +19,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <string>
 
 namespace {
@@ -153,6 +154,11 @@ TEST(BinaryTimeFormatter, FormatsAllPrecisionsSignsAndRawMode) {
   {
     const auto result3 = microfmt::format<32>("{:3}", negative);
     EXPECT_EQ(result3.view(), "-2.500s");
+  }
+  {
+    const bintime_like least{std::numeric_limits<int64_t>::min(), 0};
+    const auto result8 = microfmt::format<40>("{}", least);
+    EXPECT_EQ(result8.view(), "-9223372036854775808.000000000s");
   }
 
   const int64_t positive_sbt = (INT64_C(1) << 32) | INT64_C(0x80000000);

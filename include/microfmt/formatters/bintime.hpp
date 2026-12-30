@@ -186,7 +186,7 @@ template <typename T> struct formatter<T, std::enable_if_t<is_bintime_v<T>>> {
 
     if (sec < 0) {
       out.put('-');
-      detail::format_unsigned<detail::radix::decimal>(out, static_cast<uint64_t>(-sec), false, 0);
+      detail::format_unsigned<detail::radix::decimal>(out, uint64_t{0} - static_cast<uint64_t>(sec), false, 0);
     } else {
       detail::format_unsigned<detail::radix::decimal>(out, static_cast<uint64_t>(sec), false, 0);
     }
