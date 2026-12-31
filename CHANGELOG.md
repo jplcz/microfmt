@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v0.11.0
+
 Needs reloco 0.15.0 or newer.
 
 - Floating point is opt-in: `float` and `double` can be printed, parsed, logged and traced only with
