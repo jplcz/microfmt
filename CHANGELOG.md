@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-Needs reloco 0.14.0 or newer.
+Needs reloco 0.15.0 or newer.
 
 - Floating point is opt-in: `float` and `double` can be printed, parsed, logged and traced only with
   `RELOCO_ENABLE_FLOAT`. `reloco::fixed_point` is printed with integer arithmetic, and width works.
