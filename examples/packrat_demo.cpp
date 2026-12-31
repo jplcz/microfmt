@@ -57,10 +57,15 @@ struct grammar {
 
   depth_result body(token_stream &ts, memo_type &memo) {
     ++body_runs;
+    // Every alternative needs the grammar and the table, so parse_choice lends them to one at a time.
+    struct lent {
+      grammar &rules;
+      memo_type &memo;
+    } both{*this, memo};
     return microfmt::parse_choice(
-        ts, [this, &memo](token_stream &s) -> depth_result { return wrapped(s, "!", memo); },
-        [this, &memo](token_stream &s) -> depth_result { return wrapped(s, "?", memo); },
-        [](token_stream &s) -> depth_result {
+        ts, both, [](token_stream &s, lent &l) -> depth_result { return l.rules.wrapped(s, "!", l.memo); },
+        [](token_stream &s, lent &l) -> depth_result { return l.rules.wrapped(s, "?", l.memo); },
+        [](token_stream &s, lent &) -> depth_result {
           if (auto x = s.expect(token_kind::identifier, "x", "expected 'x'"); !x) {
             return reloco::unexpected<parse_error>(x.error());
           }

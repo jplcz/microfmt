@@ -864,10 +864,14 @@ struct nested_grammar {
 
   result body(token_stream &ts, memo_type &memo) {
     ++body_runs;
+    struct lent { // to one alternative at a time
+      nested_grammar &rules;
+      memo_type &memo;
+    } both{*this, memo};
     return microfmt::parse_choice(
-        ts, [this, &memo](token_stream &s) -> result { return wrapped(s, memo, "!"); },
-        [this, &memo](token_stream &s) -> result { return wrapped(s, memo, "?"); },
-        [](token_stream &s) -> result {
+        ts, both, [](token_stream &s, lent &l) -> result { return l.rules.wrapped(s, l.memo, "!"); },
+        [](token_stream &s, lent &l) -> result { return l.rules.wrapped(s, l.memo, "?"); },
+        [](token_stream &s, lent &) -> result {
           if (auto x = s.expect(token_kind::identifier, "x", "expected 'x'"); !x) {
             return reloco::unexpected<parse_error>(x.error());
           }
