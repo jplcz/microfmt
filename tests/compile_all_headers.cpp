@@ -132,6 +132,8 @@
 #include <microfmt/sinks/stdio.hpp>
 #include <microfmt/sinks/styled_sink.hpp>
 #include <microfmt/sinks/tee_sink.hpp>
+#include <microfmt/test.hpp>
+#include <microfmt/test_main.hpp>
 
 #if MICROFMT_HEADER_CHECK_STANDARD >= 20
 #include <microfmt/coredump/arch_aarch64.hpp>

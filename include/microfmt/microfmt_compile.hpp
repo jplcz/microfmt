@@ -83,6 +83,8 @@
 #include "log/otlp.hpp"
 #include "log/syslog5424.hpp"
 #include "printf.hpp"
+#include "test.hpp"
+#include "test_main.hpp"
 
 // fallible_address_space.hpp's MICROFMT_API recovery-context accessors
 // (and the thread-local slot behind them). The header needs POSIX signals,

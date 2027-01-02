@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+Needs a reloco newer than 0.17.0.
+
+- `test.hpp`: the unit tests of reloco (`reloco/test.hpp`), whose failures print each value that has a formatter, bytes as
+  hex, and `MICROFMT_CHECK_FMT("0x2a", "{:#x}", 42)` for formatted texts (`docs/testing.md`).
+- `test_main.hpp`: `MICROFMT_TEST_MAIN()`, a program of tests that prints in colours on a terminal.
+
 ## v0.11.0
 
 Needs reloco 0.15.0 or newer.

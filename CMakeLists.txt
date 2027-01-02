@@ -770,6 +770,14 @@ if(JPLCZ_MICROFMT_BUILD_TESTS)
     include(GoogleTest)
     gtest_discover_tests(jplcz_microfmt_tests)
 
+    # microfmt/test.hpp is tested with itself, in a program without GoogleTest.
+    add_executable(jplcz_microfmt_framework_tests tests/framework/main.cpp tests/framework/test_painter.cpp
+        tests/framework/test_printer.cpp)
+    target_link_libraries(jplcz_microfmt_framework_tests PRIVATE jplcz_microfmt)
+    target_compile_features(jplcz_microfmt_framework_tests PRIVATE cxx_std_17)
+    jplcz_microfmt_enable_warnings(jplcz_microfmt_framework_tests)
+    reloco_discover_tests(jplcz_microfmt_framework_tests TEST_PREFIX "Framework.")
+
     # What there is only with RELOCO_ENABLE_FLOAT, and what has more with it.
     add_executable(jplcz_microfmt_float_tests
         tests/test_additional_formatters.cpp
