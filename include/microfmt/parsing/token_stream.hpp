@@ -1643,11 +1643,12 @@ template <typename Context, typename Rule,
 
 namespace detail {
 
-template <typename R, typename Rule, typename... Rest>
-RELOCO_CONSTEXPR20 R choice_step(token_stream &ts, const token_stream &saved, reloco::optional<parse_error> best,
-                                 Rule &&rule, Rest &&...rest) noexcept {
+/** @brief Tries @p rule, and the rest if it fails. @p call calls one: it alone holds what the rules share. */
+template <typename R, typename Call, typename Rule, typename... Rest>
+RELOCO_CONSTEXPR20 R choice_step(Call &call, token_stream &ts, const token_stream &saved,
+                                 reloco::optional<parse_error> best, Rule &&rule, Rest &&...rest) noexcept {
   ts = saved;
-  R result = rule(ts);
+  R result = call(rule, ts);
   if (result) {
     return result;
   }
@@ -1659,7 +1660,7 @@ RELOCO_CONSTEXPR20 R choice_step(token_stream &ts, const token_stream &saved, re
     ts = saved;
     return R(reloco::unexpected<parse_error>(*best));
   } else {
-    return choice_step<R>(ts, saved, std::move(best), rest...);
+    return choice_step<R>(call, ts, saved, std::move(best), rest...);
   }
 }
 
@@ -1679,7 +1680,8 @@ template <typename First, typename... Rest, std::enable_if_t<std::is_invocable_v
     -> std::decay_t<decltype(first(ts))> {
   using result_type = std::decay_t<decltype(first(ts))>;
   const token_stream saved = ts;
-  return detail::choice_step<result_type>(ts, saved, reloco::optional<parse_error>{}, first, rest...);
+  auto call = [](auto &rule, token_stream &s) -> result_type { return rule(s); };
+  return detail::choice_step<result_type>(call, ts, saved, reloco::optional<parse_error>{}, first, rest...);
 }
 
 /** @brief `parse_choice` for rules that also take a context: each is called as `rule(ts, ctx)`, one at a time. */
@@ -1687,9 +1689,10 @@ template <typename Context, typename First, typename... Rest,
           std::enable_if_t<std::is_invocable_v<First &, token_stream &, Context &>, int> = 0>
 [[nodiscard]] RELOCO_CONSTEXPR20 auto parse_choice(token_stream &ts, Context &ctx, First &&first,
                                                    Rest &&...rest) noexcept -> std::decay_t<decltype(first(ts, ctx))> {
-  return parse_choice(
-      ts, [&first, &ctx](token_stream &s) { return first(s, ctx); },
-      [&rest, &ctx](token_stream &s) { return rest(s, ctx); }...);
+  using result_type = std::decay_t<decltype(first(ts, ctx))>;
+  const token_stream saved = ts;
+  auto call = [&ctx](auto &rule, token_stream &s) -> result_type { return rule(s, ctx); };
+  return detail::choice_step<result_type>(call, ts, saved, reloco::optional<parse_error>{}, first, rest...);
 }
 
 /**
